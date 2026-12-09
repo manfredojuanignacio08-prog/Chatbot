@@ -27,7 +27,7 @@ export function crearD1Falsa() {
 
   return {
     prepare: (sql) => sentencia(sql),
-    exec: async (sql) => {
+    exec(sql) {
       bd.exec(sql);
       return { count: 1 };
     },

@@ -5,13 +5,13 @@ import { crearEntorno } from '../ayudas/entorno.mjs';
 import { crearD1Falsa } from '../ayudas/d1.mjs';
 
 test('una ruta /api desconocida responde 404 en JSON', async () => {
-  const r = await worker.fetch(new Request('https://q.test/api/nada'), await crearEntorno());
+  const r = await worker.fetch(new Request('https://q.test/api/nada'), crearEntorno());
   assert.equal(r.status, 404);
   assert.deepEqual(await r.json(), { error: 'no-encontrado', mensaje: 'No existe esa ruta.' });
 });
 
 test('lo que no es /api lo sirven los archivos estáticos', async () => {
-  const r = await worker.fetch(new Request('https://q.test/'), await crearEntorno());
+  const r = await worker.fetch(new Request('https://q.test/'), crearEntorno());
   assert.equal(await r.text(), 'estatico');
 });
 

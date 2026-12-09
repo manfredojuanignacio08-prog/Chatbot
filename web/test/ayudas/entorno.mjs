@@ -4,9 +4,9 @@ import { crearD1Falsa } from './d1.mjs';
 
 const RUTA_ESQUEMA = fileURLToPath(new URL('../../schema.sql', import.meta.url));
 
-export async function crearEntorno({ fetchSimulado, ai, ...otros } = {}) {
+export function crearEntorno({ fetchSimulado, ai, ...otros } = {}) {
   const DB = crearD1Falsa();
-  if (existsSync(RUTA_ESQUEMA)) await DB.exec(readFileSync(RUTA_ESQUEMA, 'utf8'));
+  if (existsSync(RUTA_ESQUEMA)) DB.exec(readFileSync(RUTA_ESQUEMA, 'utf8'));
   return {
     DB,
     AI: ai ?? {
