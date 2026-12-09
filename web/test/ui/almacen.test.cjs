@@ -23,7 +23,7 @@ async function enPagina(fn, { sinIndexedDB = false } = {}) {
   try {
     const pagina = await contexto.newPage();
     if (sinIndexedDB) await pagina.addInitScript(() => { delete window.indexedDB; });
-    await pagina.goto(servidor.url + '/');
+    await pagina.goto(servidor.url + '/__prueba');
     return await pagina.evaluate(fn);
   } finally {
     await contexto.close();
