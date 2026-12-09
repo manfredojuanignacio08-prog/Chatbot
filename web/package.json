@@ -1,0 +1,14 @@
+{
+  "name": "quantum",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --no-warnings --test \"test/**/*.test.mjs\"",
+    "test:ui": "node --test \"test/ui/*.test.cjs\"",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.0"
+  }
+}

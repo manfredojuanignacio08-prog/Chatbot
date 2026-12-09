@@ -1,0 +1,45 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../../src/index.js';
+import { crearEntorno } from '../ayudas/entorno.mjs';
+import { CATALOGO, PROVEEDORES } from '../../src/modelos.js';
+
+test('los ids son únicos y tienen la forma proveedor:modelo', () => {
+  const ids = CATALOGO.map((m) => m.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const m of CATALOGO) {
+    assert.equal(m.id, `${m.proveedor}:${m.modelo}`);
+    assert.ok(m.modelo.length > 0);
+  }
+});
+
+test('todo modelo apunta a un proveedor de la casa', () => {
+  for (const m of CATALOGO) {
+    assert.ok(PROVEEDORES[m.proveedor], `falta el proveedor ${m.proveedor}`);
+    assert.equal(PROVEEDORES[m.proveedor].casa, true);
+  }
+});
+
+test('pesado es true solo con neuronas >= 250', () => {
+  for (const m of CATALOGO) assert.equal(m.pesado, m.neuronas >= 250, m.id);
+});
+
+test('todo proveedor con clave propia tiene base https, linkClave https, desbloquea y recomendado', () => {
+  const propios = Object.entries(PROVEEDORES).filter(([, p]) => !p.casa);
+  assert.ok(propios.length > 0);
+  for (const [id, p] of propios) {
+    assert.ok(p.base?.startsWith('https://'), `${id} base`);
+    assert.ok(p.linkClave?.startsWith('https://'), `${id} linkClave`);
+    assert.ok(p.desbloquea, `${id} desbloquea`);
+    assert.ok(p.recomendado, `${id} recomendado`);
+  }
+});
+
+test('GET /api/modelos no devuelve ningún campo "secreto"', async () => {
+  const r = await worker.fetch(new Request('https://q.test/api/modelos'), crearEntorno());
+  assert.equal(r.status, 200);
+  const cuerpo = await r.json();
+  assert.ok(!JSON.stringify(cuerpo).includes('secreto'));
+  assert.equal(cuerpo.modelos.length, CATALOGO.length);
+  assert.ok(cuerpo.proveedores.find((p) => p.id === 'groq'));
+});
