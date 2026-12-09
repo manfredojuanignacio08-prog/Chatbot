@@ -1,7 +1,10 @@
-import { errorJson } from './respuestas.js';
+import { errorJson, json } from './respuestas.js';
+import { catalogoPublico } from './modelos.js';
 
 // Las tareas siguientes registran acá sus rutas: 'GET /api/modelos': fn(request, env, ctx)
-export const RUTAS = {};
+export const RUTAS = {
+  'GET /api/modelos': async () => json(catalogoPublico()),
+};
 
 export default {
   async fetch(request, env, ctx) {
