@@ -1,0 +1,10 @@
+# La clave de Groq nunca se sube a GitHub
+.streamlit/secrets.toml
+
+# Archivos que crea Python al ejecutar
+__pycache__/
+*.pyc
+
+# Entornos virtuales
+.venv/
+venv/
