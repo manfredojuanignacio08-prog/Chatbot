@@ -4,7 +4,7 @@ import groq
 altura_contenedor_chat = 600
 stream_status = True
 
-MODELOS=["llama-3.1-8b-instant", "openai/gpt-oss-20b","meta-llama/llama-guard-4-12b"]
+MODELOS=["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
 
 def configurar_pagina():
      
