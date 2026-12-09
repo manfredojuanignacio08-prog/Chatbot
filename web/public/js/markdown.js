@@ -1,5 +1,5 @@
 // Markdown seguro: marked genera HTML y DOMPurify lo sanitiza antes de que llegue al DOM.
-import { marked } from '../vendor/marked.esm.js';
+import { Marked } from '../vendor/marked.esm.js';
 import DOMPurify from '../vendor/purify.es.mjs';
 import hljs from '../vendor/highlight.min.js';
 
@@ -8,6 +8,20 @@ const IMAGEN_PERMITIDA = /^(?:https:|data:image\/)/i;
 const MS_COPIADO = 1500;
 
 let purificador = null;
+
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapar = (t) => t.replace(/[&<>"']/g, (c) => ESCAPES[c]);
+
+// El HTML crudo de una respuesta se muestra como texto literal; DOMPurify queda como segunda capa.
+const marcado = new Marked({
+  gfm: true,
+  async: false,
+  renderer: {
+    html({ text, block }) {
+      return block ? `<p>${escapar(text.trim())}</p>\n` : escapar(text);
+    },
+  },
+});
 
 function obtenerPurificador() {
   if (purificador) return purificador;
@@ -32,12 +46,12 @@ function obtenerPurificador() {
 }
 
 export function renderizarMarkdown(texto) {
-  const html = marked.parse(String(texto ?? ''), { gfm: true, async: false });
+  const html = marcado.parse(String(texto ?? ''));
   return obtenerPurificador().sanitize(html, {
     USE_PROFILES: { html: true },
     ALLOWED_URI_REGEXP: ESQUEMAS_LINK,
-    FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'],
-    FORBID_ATTR: ['style'],
+    FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select', 'video', 'audio', 'source', 'picture', 'track'],
+    FORBID_ATTR: ['style', 'srcset', 'poster', 'background'],
   });
 }
 

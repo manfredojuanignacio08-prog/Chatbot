@@ -60,10 +60,52 @@ test('renderiza títulos, listas, tablas y código', async () => {
 });
 
 test('un <script> o un onerror no se ejecutan y se ven como texto', async () => {
-  const r = await renderizar('<img src=x onerror="window.pwned=1"><script>window.pwned=2</script>');
-  await new Promise((ok) => setTimeout(ok, 0));
+  const r = await enPagina(async () => {
+    const { renderizarMarkdown } = await import('/js/markdown.js');
+    const div = document.createElement('div');
+    div.innerHTML = renderizarMarkdown('<img src=x onerror="window.pwned=1"><script>window.pwned=2</script>\n\nUsa la etiqueta <div> y <script>alert(1)</script> aqui');
+    document.body.append(div);
+    await new Promise((ok) => setTimeout(ok, 50));
+    return { pwned: window.pwned, texto: div.textContent, divs: div.querySelectorAll('div, script, img').length };
+  });
   assert.equal(r.pwned, undefined);
-  assert.doesNotMatch(r.html, /<script|onerror/i);
+  assert.equal(r.divs, 0);
+  assert.ok(r.texto.includes('<div>'));
+  assert.ok(r.texto.includes('<script>alert(1)</script>'));
+  assert.ok(r.texto.includes('<img src=x onerror="window.pwned=1">'));
+});
+
+test('el código con HTML, los links y las listas siguen funcionando', async () => {
+  const r = await enPagina(async () => {
+    const { renderizarMarkdown } = await import('/js/markdown.js');
+    const div = document.createElement('div');
+    div.innerHTML = renderizarMarkdown('`<b>x</b>` y [l](https://e.com)\n\n- a\n- b\n\n```html\n<div>hi</div>\n```');
+    return { code: div.querySelector('p > code').textContent, a: div.querySelectorAll('a').length, li: div.querySelectorAll('li').length, pre: div.querySelector('pre code').textContent.trim() };
+  });
+  assert.deepEqual(r, { code: '<b>x</b>', a: 1, li: 2, pre: '<div>hi</div>' });
+});
+
+test('srcset, source, video, audio y background no permiten cargar recursos http', async () => {
+  const casos = [
+    '<img src=https://ok.com/a.png srcset="http://t.com/x.png 1x">',
+    '<picture><source srcset="http://t.com/x.png"></picture>',
+    '<video src="http://t.com/v.mp4" poster="http://t.com/p.png"></video>',
+    '<audio src="http://t.com/a.mp3"></audio>',
+    '<table background="http://t.com/b.png"><tr><td>x</td></tr></table>',
+  ];
+  const r = await enPagina(async (cs) => {
+    const { renderizarMarkdown } = await import('/js/markdown.js');
+    return cs.map((c) => {
+      const div = document.createElement('div');
+      div.innerHTML = renderizarMarkdown(c);
+      return { html: renderizarMarkdown(c), elementos: div.querySelectorAll('img, source, video, audio, picture, [srcset], [poster], [background]').length };
+    });
+  }, casos);
+  for (const x of r) {
+    // El HTML crudo se muestra escapado (texto), así que 'http://t.com' solo puede aparecer como texto visible.
+    assert.doesNotMatch(x.html, /<(img|source|video|audio|picture|table|track)\b/i, x.html);
+    assert.equal(x.elementos, 0, x.html);
+  }
 });
 
 test('el HTML peligroso queda neutralizado en el DOM', async () => {
@@ -83,10 +125,10 @@ test('los links se abren en otra pestaña con rel="noopener noreferrer"', async 
   const r = await enPagina(async () => {
     const { renderizarMarkdown } = await import('/js/markdown.js');
     const div = document.createElement('div');
-    div.innerHTML = renderizarMarkdown('[a](https://ejemplo.com) y [b](mailto:x@y.com) y <a href="https://z.com">c</a>');
+    div.innerHTML = renderizarMarkdown('[a](https://ejemplo.com) y [b](mailto:x@y.com)');
     return [...div.querySelectorAll('a')].map((a) => ({ href: a.getAttribute('href'), target: a.target, rel: a.rel }));
   });
-  assert.equal(r.length, 3);
+  assert.equal(r.length, 2);
   for (const a of r) {
     assert.equal(a.target, '_blank');
     assert.equal(a.rel, 'noopener noreferrer');
@@ -115,8 +157,14 @@ test('solo se permiten imágenes https y data:image, con loading="lazy"', async 
 });
 
 test('la salida no contiene atributos style', async () => {
-  const r = await renderizar('<p style="color:red">hola</p>\n\n<span style="x">y</span> ![a](https://e.com/a.png)\n\n```js\nlet a;\n```');
-  assert.doesNotMatch(r.html, /style\s*=/i);
+  const r = await enPagina(async () => {
+    const { renderizarMarkdown } = await import('/js/markdown.js');
+    const div = document.createElement('div');
+    div.innerHTML = renderizarMarkdown('<p style="color:red">hola</p>\n\n<span style="x">y</span> ![a](https://e.com/a.png)\n\n```js\nlet a;\n```');
+    return { elementos: div.querySelectorAll('[style]').length, hayImagen: !!div.querySelector('img') };
+  });
+  assert.equal(r.elementos, 0);
+  assert.equal(r.hayImagen, true);
 });
 
 test('Copiar copia el código del bloque', async () => {
