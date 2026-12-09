@@ -1,0 +1,90 @@
+// Adaptadores de proveedores: envían el pedido y devuelven el Response en streaming sin tocarlo.
+import { PROVEEDORES } from './modelos.js';
+
+const MAX_DETALLE = 300;
+const ROLES = { usuario: 'user', asistente: 'assistant' };
+
+export class ErrorProveedor extends Error {
+  constructor(proveedor, estado, detalle) {
+    super(`${proveedor} ${estado}: ${detalle}`);
+    this.name = 'ErrorProveedor';
+    this.proveedor = proveedor;
+    this.estado = estado;
+    this.detalle = detalle;
+  }
+}
+
+const aRoles = (mensajes) => mensajes.map((m) => ({ role: ROLES[m.rol] ?? 'user', content: m.texto }));
+
+export function aMensajesOpenAI(sistema, mensajes) {
+  const lista = aRoles(mensajes);
+  return sistema ? [{ role: 'system', content: sistema }, ...lista] : lista;
+}
+
+async function enviar(proveedor, fetchImpl, url, init) {
+  let res;
+  try {
+    res = await fetchImpl(url, init);
+  } catch (e) {
+    throw new ErrorProveedor(proveedor, 0, String(e?.message ?? e).slice(0, MAX_DETALLE));
+  }
+  if (!res.ok) {
+    let detalle = '';
+    try {
+      detalle = (await res.text()).slice(0, MAX_DETALLE);
+    } catch {
+      // cuerpo ilegible: se usa el texto de estado
+    }
+    throw new ErrorProveedor(proveedor, res.status, detalle || res.statusText || `HTTP ${res.status}`);
+  }
+  return res;
+}
+
+export function pedirOpenAICompat({
+  proveedor = 'openai', base, clave, modelo, sistema, mensajes, maxTokens, signal, fetchImpl = fetch,
+}) {
+  return enviar(proveedor, fetchImpl, `${base}/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${clave}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: modelo, messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens,
+    }),
+    signal,
+  });
+}
+
+export function pedirAnthropic({ clave, modelo, sistema, mensajes, maxTokens, signal, fetchImpl = fetch }) {
+  const cuerpo = { model: modelo, messages: aRoles(mensajes), stream: true, max_tokens: maxTokens };
+  if (sistema) cuerpo.system = sistema;
+  return enviar('anthropic', fetchImpl, 'https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify(cuerpo),
+    signal,
+  });
+}
+
+export async function pedirWorkersAI({ ai, modelo, sistema, mensajes, maxTokens }) {
+  let flujo;
+  try {
+    flujo = await ai.run(modelo, {
+      messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens,
+    });
+  } catch (e) {
+    const estado = [e?.status, e?.code].find((n) => Number.isInteger(n) && n >= 100 && n < 600) ?? 0;
+    throw new ErrorProveedor('cloudflare', estado, String(e?.message ?? e).slice(0, MAX_DETALLE));
+  }
+  return new Response(flujo, { headers: { 'content-type': 'text/event-stream' } });
+}
+
+export async function pedir({ proveedor, clave, modelo, sistema, mensajes, maxTokens, signal, env, fetchImpl }) {
+  const def = PROVEEDORES[proveedor];
+  if (!def) throw new Error(`Proveedor desconocido: ${proveedor}`);
+  if (def.tipo === 'workers-ai') return pedirWorkersAI({ ai: env.AI, modelo, sistema, mensajes, maxTokens });
+  if (def.tipo === 'anthropic') {
+    return pedirAnthropic({ clave, modelo, sistema, mensajes, maxTokens, signal, fetchImpl });
+  }
+  return pedirOpenAICompat({
+    proveedor, base: def.base, clave, modelo, sistema, mensajes, maxTokens, signal, fetchImpl,
+  });
+}
