@@ -3,6 +3,7 @@ import { armarCadena, clasificarConIA, detectarIntencion } from './auto.js';
 import {
   consumir, devolver, devolverNeuronas, diaUTC, estadoCupo, LIMITES, quienEs, reservarNeuronas,
 } from './cupo.js';
+import { leerClaves } from './claves.js';
 import { CATALOGO, PROVEEDORES } from './modelos.js';
 import { ErrorProveedor, pedir } from './proveedores.js';
 import { errorJson } from './respuestas.js';
@@ -61,26 +62,6 @@ async function leerPedido(request) {
 }
 
 const esPropio = (proveedor) => Object.hasOwn(PROVEEDORES, proveedor) && PROVEEDORES[proveedor].casa === false;
-
-// x-quantum-claves: base64 de JSON UTF-8 { [proveedor]: clave }. Si está mal formado, es como no tener claves.
-function leerClaves(request) {
-  const claves = new Map();
-  const crudo = request.headers.get('x-quantum-claves');
-  if (!crudo) return claves;
-  let datos;
-  try {
-    const bytes = Uint8Array.from(atob(crudo), (c) => c.charCodeAt(0));
-    datos = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-  } catch {
-    return claves;
-  }
-  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return claves;
-  for (const [proveedor, clave] of Object.entries(datos)) {
-    const limpia = typeof clave === 'string' ? clave.trim() : '';
-    if (esPropio(proveedor) && ASCII_VISIBLE.test(limpia)) claves.set(proveedor, limpia);
-  }
-  return claves;
-}
 
 const fichaDe = (paso) => (paso.casa ? CATALOGO.find((m) => m.id === paso.id) : undefined);
 const nombreDe = (paso) => fichaDe(paso)?.nombre ?? PROVEEDORES[paso.proveedor].nombre;
