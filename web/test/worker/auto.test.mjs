@@ -95,6 +95,8 @@ test('clasificarConIA devuelve codigo si Groq contesta "codigo"', async () => {
   const cuerpo = JSON.parse(pedido.init.body);
   assert.equal(cuerpo.stream, false);
   assert.equal(cuerpo.model, 'openai/gpt-oss-20b');
+  assert.equal(cuerpo.max_tokens, 64);
+  assert.equal(cuerpo.reasoning_effort, 'low');
 });
 
 test('clasificarConIA normaliza acentos, mayúsculas y puntuación', async () => {
@@ -115,4 +117,11 @@ test('clasificarConIA devuelve charla si Groq tarda más de 1,5 s', async () => 
   assert.equal(await clasificarConIA('x', env(), f), 'charla');
   assert.ok(Date.now() - t0 < 2500);
   assert.equal(senal.aborted, true);
+});
+
+test('los patrones de código respetan límites de palabra', () => {
+  assert.notEqual(detectarIntencion('first class seats'), 'codigo');
+  assert.notEqual(detectarIntencion('please select one'), 'codigo');
+  assert.equal(detectarIntencion('hola, ¿cómo andás?'), 'charla');
+  assert.equal(detectarIntencion('def hola():'), 'codigo');
 });

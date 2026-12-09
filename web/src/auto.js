@@ -4,13 +4,13 @@ import { CATALOGO, PROVEEDORES } from './modelos.js';
 const normalizar = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 const PALABRAS_CODIGO = /\b(codigo|error|bug|funcion|script|python|javascript|html|css|sql)\b/;
-const PATRONES_CODIGO = /(function |def |class |const |import |select |<div)/;
+const PATRONES_CODIGO = /(\bfunction |\bdef |\bclass \w+\s*[({:]|\bconst |\bimport |\bSELECT |<div)/;
 const PALABRAS_RAZONAR = /\b(analiza|compara|paso a paso|plan|estrategia|por que)\b/;
 
 export function detectarIntencion(texto) {
   const original = String(texto ?? '');
   const t = normalizar(original);
-  if (original.includes('```') || PALABRAS_CODIGO.test(t) || PATRONES_CODIGO.test(t)) return 'codigo';
+  if (original.includes('```') || PALABRAS_CODIGO.test(t) || PATRONES_CODIGO.test(original)) return 'codigo';
   if (original.length > 1200 || PALABRAS_RAZONAR.test(t)) return 'razonar';
   if (original.length < 200) return 'charla';
   return null;
@@ -34,7 +34,8 @@ export async function clasificarConIA(texto, env, fetchImpl = fetch) {
       body: JSON.stringify({
         model: MODELO_CLASIFICADOR,
         stream: false,
-        max_tokens: 8,
+        max_tokens: 64,
+        reasoning_effort: 'low',
         temperature: 0,
         messages: [
           { role: 'system', content: 'Clasificá el mensaje del usuario. Respondé con exactamente una palabra: codigo (programación o errores técnicos), razonar (análisis, planes o preguntas que piden pensar mucho) o charla (conversación simple).' },
