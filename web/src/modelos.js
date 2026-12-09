@@ -15,7 +15,7 @@ export const PROVEEDORES = {
   openai: propio('OpenAI', 'https://api.openai.com/v1', 'https://platform.openai.com/api-keys',
     'GPT y los modelos de OpenAI', 'gpt-6.2-astra'),
   anthropic: propio('Anthropic (Claude)', 'https://api.anthropic.com/v1', 'https://platform.claude.com/settings/keys',
-    'Claude, el de Anthropic', 'claude-opus-5-5', 'anthropic'),
+    'Claude, el de Anthropic', 'claude-sonnet-5-5', 'anthropic'),
   google: propio('Google (Gemini)', 'https://generativelanguage.googleapis.com/v1beta/openai',
     'https://aistudio.google.com/apikey', 'Gemini con tu propia cuota de Google', 'gemini-3.8-flash'),
   xai: propio('xAI (Grok)', 'https://api.x.ai/v1', 'https://console.x.ai/team/default/api-keys',
@@ -64,14 +64,12 @@ export const CATALOGO = [
   modelo('groq', 'qwen/qwen3.8-27b', 'Qwen 3.8', 'Alibaba', 'Texto e imágenes', TI),
   modelo('gemini', 'gemini-3.8-flash', 'Gemini 3.8 Flash', 'Google', 'Textos largos, PDF e imágenes', TI),
   modelo('gemini', 'gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 'Google', 'Lo más liviano de Google', TI),
-  modelo('cloudflare', '@cf/zai-org/glm-5.3-flash', 'GLM 5.3 Flash', 'Z.ai', 'Rápido y multilingüe', TI, 50),
   modelo('cloudflare', '@cf/deepseek-ai/deepseek-v4.1-flash-1017', 'DeepSeek V4.1 Flash', 'DeepSeek', 'Razonar y programar', TI, 120),
   modelo('cloudflare', '@cf/mistralai/mistral-small-3.1-24b-instruct', 'Mistral Small 3.1', 'Mistral', 'Europeo, prolijo para escribir', TI, 85),
   modelo('cloudflare', '@cf/meta/llama-4-scout-17b-16e-instruct', 'Llama 4 Scout', 'Meta', 'Meta, texto e imágenes', TI, 90),
   modelo('cloudflare', '@cf/google/gemma-4-26b-a4b-it', 'Gemma 4', 'Google', 'Google abierto, liviano', TI, 35),
   modelo('cloudflare', '@cf/moonshotai/kimi-k2.7-code', 'Kimi K2.7 Code', 'Moonshot', 'Programar a fondo', TI, 390),
   modelo('cloudflare', '@cf/moonshotai/kimi-k2.6', 'Kimi K2.6', 'Moonshot', 'Tareas largas y complejas', TI, 390),
-  modelo('cloudflare', '@cf/deepseek-ai/deepseek-v4-pro-0813', 'DeepSeek V4 Pro', 'DeepSeek', 'El más fuerte de DeepSeek', T, 430),
   modelo('cloudflare', '@cf/zai-org/glm-5.3', 'GLM 5.3', 'Z.ai', 'Código y agentes', T, 470),
 ];
 
