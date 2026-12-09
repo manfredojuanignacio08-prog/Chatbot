@@ -142,3 +142,12 @@ test('proveedor desconocido es un Error común', async () => {
     (e) => e instanceof Error && !(e instanceof ErrorProveedor),
   );
 });
+
+test('Workers AI: un error con status 404 y code 5007 igual da estado 0', async () => {
+  const error = Object.assign(new Error('modelo retirado'), { status: 404, code: 5007 });
+  const env = crearEntorno({ ai: { run: async () => { throw error; } } });
+  await assert.rejects(
+    pedir({ proveedor: 'cloudflare', modelo: '@cf/x', sistema: '', mensajes, maxTokens: 1, env }),
+    (e) => e instanceof ErrorProveedor && e.proveedor === 'cloudflare' && e.estado === 0,
+  );
+});

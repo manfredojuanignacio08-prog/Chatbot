@@ -71,8 +71,7 @@ export async function pedirWorkersAI({ ai, modelo, sistema, mensajes, maxTokens 
       messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens,
     });
   } catch (e) {
-    const estado = [e?.status, e?.code].find((n) => Number.isInteger(n) && n >= 100 && n < 600) ?? 0;
-    throw new ErrorProveedor('cloudflare', estado, String(e?.message ?? e).slice(0, MAX_DETALLE));
+    throw new ErrorProveedor('cloudflare', 0, String(e?.message ?? e).slice(0, MAX_DETALLE));
   }
   return new Response(flujo, { headers: { 'content-type': 'text/event-stream' } });
 }
