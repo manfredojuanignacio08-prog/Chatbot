@@ -2,6 +2,11 @@
 // En el HTML, los elementos piden su texto con data-t (contenido), data-t-aria (aria-label),
 // data-t-title (title) y data-t-placeholder (placeholder).
 
+// En una Mac los atajos usan ⌘ en lugar de Ctrl.
+export const ES_MAC = typeof navigator !== 'undefined'
+  && /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || '');
+const mod = () => (ES_MAC ? '⌘' : 'Ctrl');
+
 export const TEXTOS = {
   app: {
     nombre: 'Quantum',
@@ -63,8 +68,11 @@ export const TEXTOS = {
     mandar: 'Mandar',
   },
   atajos: {
-    nuevo: 'Ctrl ⇧ O',
-    buscar: 'Ctrl K',
+    nuevo: () => `${mod()} ⇧ O`,
+    buscar: () => `${mod()} K`,
+    barra: () => `${mod()} B`,
+    // "Plegar la barra (Ctrl B)"
+    conAtajo: (accion, atajo) => `${accion} (${atajo})`,
   },
   avisos: {
     elegiste: (nombre) => `Elegiste ${nombre}`,

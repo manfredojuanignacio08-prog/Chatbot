@@ -163,7 +163,19 @@ export function abrirMenu(boton, items, { arriba = false, derecha = false, ancho
 }
 
 // ---- avisos ----
+const MS_FUNDIDO = 220; // lo que dura la salida (--d-2)
 let tAviso = 0;
+let tLimpiar = 0;
+let msAviso = MS_AVISO;
+let avisoConListeners = null;
+const encima = { foco: false, puntero: false };
+
+// Cuenta de nuevo el tiempo del aviso, salvo que el foco o el puntero estén encima.
+function programarAviso(ms) {
+  clearTimeout(tAviso);
+  if (encima.foco || encima.puntero) return;
+  tAviso = setTimeout(ocultarAviso, ms);
+}
 
 function obtenerAviso() {
   let el = document.getElementById('aviso');
@@ -174,21 +186,56 @@ function obtenerAviso() {
     el.setAttribute('role', 'status');
     (document.getElementById('principal') || document.body).append(el);
   }
+  if (avisoConListeners !== el) {
+    avisoConListeners = el;
+    // Mientras el foco o el puntero están encima, no se va.
+    el.addEventListener('focusin', () => {
+      encima.foco = true;
+      clearTimeout(tAviso);
+    });
+    el.addEventListener('focusout', (ev) => {
+      if (el.contains(ev.relatedTarget)) return;
+      encima.foco = false;
+      programarAviso(msAviso / 2);
+    });
+    el.addEventListener('pointerenter', () => {
+      encima.puntero = true;
+      clearTimeout(tAviso);
+    });
+    el.addEventListener('pointerleave', () => {
+      encima.puntero = false;
+      programarAviso(msAviso / 2);
+    });
+  }
   return el;
 }
 
+// Saca el aviso y, después de la salida, lo vacía: así el botón "Deshacer" invisible
+// no queda ni en el orden del Tab ni para el lector de pantalla.
 function ocultarAviso() {
   clearTimeout(tAviso);
-  document.getElementById('aviso')?.classList.remove('ver');
+  clearTimeout(tLimpiar);
+  const el = document.getElementById('aviso');
+  if (!el) return;
+  if (el.contains(document.activeElement)) document.getElementById('texto')?.focus({ preventScroll: true });
+  encima.foco = false;
+  encima.puntero = false;
+  el.classList.remove('ver');
+  if (movimientoReducido()) el.replaceChildren();
+  else tLimpiar = setTimeout(() => el.replaceChildren(), MS_FUNDIDO);
 }
 
 // Un aviso corto abajo; con deshacer, suma el botón "Deshacer" y dura más.
 export function aviso(texto, { deshacer } = {}) {
   const el = obtenerAviso();
+  clearTimeout(tLimpiar);
   const span = document.createElement('span');
   span.textContent = texto;
+  const conFoco = el.contains(document.activeElement);
   el.replaceChildren(span);
-  const ms = deshacer ? MS_AVISO_DESHACER : MS_AVISO;
+  if (conFoco) document.getElementById('texto')?.focus({ preventScroll: true });
+  encima.foco = false;
+  msAviso = deshacer ? MS_AVISO_DESHACER : MS_AVISO;
   if (deshacer) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -200,21 +247,19 @@ export function aviso(texto, { deshacer } = {}) {
     el.append(b);
   }
   el.classList.add('ver');
-  clearTimeout(tAviso);
-  tAviso = setTimeout(ocultarAviso, ms);
-  // Mientras el puntero o el foco están encima, no se va.
-  el.onpointerenter = el.onfocusin = () => clearTimeout(tAviso);
-  el.onpointerleave = el.onfocusout = () => {
-    clearTimeout(tAviso);
-    tAviso = setTimeout(ocultarAviso, ms / 2);
-  };
+  programarAviso(msAviso);
 }
 
 // Cambios de vista y de panel con View Transitions; sin soporte o con "reducir movimiento", directo.
 export function conTransicion(fn) {
   if (document.startViewTransition && !movimientoReducido() && document.visibilityState === 'visible') {
     try {
-      return document.startViewTransition(fn).updateCallbackDone;
+      const vt = document.startViewTransition(fn);
+      // Si empieza otra transición, esta se salta (el cambio igual se aplica): no es un error.
+      vt.ready.catch(() => {});
+      vt.finished.catch(() => {});
+      // Un error del cambio mismo se informa como cualquier error, sin dejar la promesa rechazada.
+      return vt.updateCallbackDone.catch((err) => reportError(err));
     } catch {
       // El navegador no pudo empezar la transición: se hace el cambio sin animar.
     }

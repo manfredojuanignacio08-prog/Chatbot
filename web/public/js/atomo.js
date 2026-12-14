@@ -19,6 +19,18 @@ const NUCLEO = Array.from({ length: 9 }, (_, k) => {
 // Orden de los colores del anillo iridiscente del núcleo (índices de IA, se recortan a las que hay).
 const IRIDISCENCIA = [0, 2, 4, 7, 8, 6, 9, 0];
 
+const mcd = (a, b) => (b ? mcd(b, a % b) : a);
+
+// El latido salta de a varias IAs para que dos seguidas no estén pegadas; el salto no comparte
+// divisores con la cantidad de IAs, así recorre todas (con 10 IAs, saltar de a 5 visitaría solo 2).
+export function pasoDeLatido(n) {
+  if (n <= 2) return 1;
+  for (let paso = 5; paso < 5 + n; paso++) {
+    if (mcd(paso % n, n) === 1) return paso % n;
+  }
+  return 1;
+}
+
 const numeros = (color) => (color.match(/[\d.]+/g) || ['0', '0', '0']).slice(0, 3).map(Number);
 const alfa = (color, a) => {
   const [r, g, b] = numeros(color);
@@ -68,6 +80,7 @@ export function crearAtomo(canvas, { ias = [], alElegir, alResaltar } = {}) {
   });
   const ondas = [];
   const pos2d = [];
+  const saltoLatido = pasoDeLatido(n);
 
   const radio = () => Math.min(W, H * 1.15) * 0.4;
 
@@ -373,7 +386,7 @@ export function crearAtomo(canvas, { ias = [], alElegir, alResaltar } = {}) {
     if (n && s.obj === 1 && s.elegida < 0 && reloj > proximoLatido) {
       proximoLatido = reloj + LATIDO;
       ondas.push({ i: latido, t: 0, suave: true });
-      latido = (latido + 5) % n;
+      latido = (latido + saltoLatido) % n;
     }
     for (let k = ondas.length - 1; k >= 0; k--) {
       ondas[k].t += dt / (ondas[k].suave ? 1.1 : 0.6);

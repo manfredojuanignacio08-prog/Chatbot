@@ -214,6 +214,7 @@ svg.i{width:18px;height:18px;flex:none}
 .aviso button{font-weight:800;color:var(--fondo);padding:3px 10px;border-radius:var(--r-pastilla);background:color-mix(in oklab,var(--fondo) 16%,transparent)}
 .aviso button:focus-visible{outline-color:var(--fondo)}
 .aviso.ver{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+@starting-style{.aviso.ver{opacity:0;transform:translate(-50%,10px)}}
 
 /* ---- compu: la barra y el panel ocupan su columna de la grilla ---- */
 @media (min-width:721px){

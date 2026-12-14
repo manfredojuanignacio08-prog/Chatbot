@@ -437,3 +437,238 @@ test('abrirMenu se maneja con flechas, Enter y Escape y devuelve el foco', async
     assert.equal(await pagina.evaluate(() => window.__deshecho), true);
   });
 });
+
+// ---- arreglos de la revisión ----
+
+test('dos cambios de vista seguidos (en la misma tarea) terminan coherentes', async () => {
+  await abrirApp(async (pagina) => {
+    const estadoVista = () => pagina.evaluate(() => ({
+      app: document.querySelector('#app').dataset.vista,
+      pestana: document.querySelector('[role="tab"][aria-selected="true"]').dataset.vista,
+      guardada: localStorage.getItem('quantum.vista'),
+      barra: getComputedStyle(document.querySelector('#barra')).display !== 'none',
+    }));
+    const tocar = (a, b) => pagina.evaluate(([x, y]) => {
+      document.querySelector(`[role="tab"][data-vista="${x}"]`).click();
+      document.querySelector(`[role="tab"][data-vista="${y}"]`).click();
+    }, [a, b]);
+
+    await tocar('enfoque', 'normal');
+    await pagina.waitForTimeout(600);
+    assert.deepEqual(await estadoVista(), { app: 'normal', pestana: 'normal', guardada: 'normal', barra: true });
+
+    await tocar('enfoque', 'detallada');
+    await pagina.waitForTimeout(600);
+    assert.deepEqual(await estadoVista(), { app: 'detallada', pestana: 'detallada', guardada: 'detallada', barra: true });
+
+    await tocar('normal', 'enfoque');
+    await pagina.waitForTimeout(600);
+    assert.deepEqual(await estadoVista(), { app: 'enfoque', pestana: 'enfoque', guardada: 'enfoque', barra: false });
+
+    // Con las flechas: derecha e izquierda en la misma tarea vuelven a la de partida.
+    await tocar('enfoque', 'normal');
+    await pagina.waitForTimeout(600);
+    await pagina.evaluate(() => {
+      const tecla = (key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      document.querySelector('[role="tab"][data-vista="normal"]').focus();
+      tecla('ArrowRight');
+      tecla('ArrowLeft');
+    });
+    await pagina.waitForTimeout(600);
+    assert.deepEqual(await estadoVista(), { app: 'normal', pestana: 'normal', guardada: 'normal', barra: true });
+  });
+});
+
+test('cambios rápidos de vista y Ctrl+B no dejan errores, y dos Ctrl+B seguidos vuelven al principio', async () => {
+  await abrirApp(async (pagina, errores) => {
+    // Elegir una vista y apretar Ctrl+B enseguida: dos transiciones que se pisan.
+    for (const vista of ['detallada', 'normal']) {
+      await pagina.evaluate((v) => {
+        document.querySelector(`[role="tab"][data-vista="${v}"]`).click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true }));
+      }, vista);
+    }
+    await pagina.getByRole('tab', { name: 'Normal' }).focus();
+    await pagina.keyboard.press('ArrowRight');
+    await pagina.keyboard.press('ArrowRight');
+    await pagina.waitForTimeout(800);
+    assert.deepEqual(errores, []);
+
+    // Dos Ctrl+B en la misma tarea dejan la barra como estaba (en Normal: en Enfoque Ctrl+B vuelve a Normal).
+    await pagina.getByRole('tab', { name: 'Normal' }).click();
+    await pagina.waitForFunction(() => document.querySelector('#app').dataset.vista === 'normal');
+    const antes = await pagina.evaluate(() => ({
+      barra: document.querySelector('#app').dataset.barra ?? null, guardada: localStorage.getItem('quantum.barra'),
+    }));
+    await pagina.evaluate(() => {
+      for (let k = 0; k < 2; k++) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true }));
+    });
+    await pagina.waitForTimeout(600);
+    const despues = await pagina.evaluate(() => ({
+      barra: document.querySelector('#app').dataset.barra ?? null, guardada: localStorage.getItem('quantum.barra'),
+    }));
+    assert.deepEqual(despues, antes);
+    assert.deepEqual(errores, []);
+  });
+});
+
+test('Ctrl+B en Enfoque vuelve a Normal y muestra la barra, sin trabar la página', async () => {
+  // Celular (700 px): la barra se abre como capa; Escape la cierra y la caja se puede usar.
+  await abrirApp(async (pagina) => {
+    await pagina.getByRole('tab', { name: 'Enfoque' }).click();
+    await pagina.waitForFunction(() => document.querySelector('#app').dataset.vista === 'enfoque');
+    await pagina.keyboard.press('Control+b');
+    await pagina.waitForFunction(() => document.querySelector('#app').dataset.vista === 'normal');
+    await pagina.waitForFunction(() => document.querySelector('#barra').getBoundingClientRect().left >= 0);
+    assert.equal(await visible(pagina, '#barra'), true);
+    assert.equal(await visible(pagina, '#velo'), true);
+    assert.equal(await pagina.evaluate(() => document.querySelector('#barra').contains(document.activeElement)), true);
+    await pagina.keyboard.press('Escape');
+    await pagina.waitForFunction(() => !document.querySelector('#principal').inert);
+    await pagina.locator('#texto').click();
+    await pagina.keyboard.type('hola');
+    assert.equal(await pagina.inputValue('#texto'), 'hola');
+  }, { ancho: 700, alto: 800 });
+
+  // Compu: vuelve a Normal y la barra se ve desplegada, sin guardar "plegada".
+  await abrirApp(async (pagina) => {
+    await pagina.getByRole('tab', { name: 'Enfoque' }).click();
+    await pagina.waitForFunction(() => document.querySelector('#app').dataset.vista === 'enfoque');
+    await pagina.keyboard.press('Control+b');
+    await pagina.waitForFunction(() => document.querySelector('#app').dataset.vista === 'normal');
+    await pagina.waitForFunction(() => document.querySelector('#barra').getBoundingClientRect().width === 260);
+    assert.equal(await pagina.evaluate(() => localStorage.getItem('quantum.barra')), null);
+    assert.equal(await pagina.evaluate(() => document.querySelector('#principal').inert), false);
+  });
+});
+
+test('el aviso no se va mientras tiene el foco, y al irse no queda nada que se pueda tocar', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.clock.install();
+    await pagina.evaluate(async () => {
+      const { aviso } = await import('/js/flotantes.js');
+      aviso('Chat eliminado', { deshacer: () => { window.__deshecho = true; } });
+    });
+    await pagina.getByRole('button', { name: 'Deshacer' }).focus();
+    await pagina.clock.fastForward(10000);
+    assert.equal(await pagina.evaluate(() => document.querySelector('#aviso').classList.contains('ver')), true);
+    assert.equal(await pagina.evaluate(() => document.activeElement.textContent), 'Deshacer');
+
+    await pagina.locator('#texto').focus();
+    await pagina.clock.fastForward(10000);
+    await pagina.clock.fastForward(1000); // la salida (fundido) termina y el aviso se vacía
+    const r = await pagina.evaluate(() => ({
+      ver: document.querySelector('#aviso').classList.contains('ver'),
+      botones: document.querySelectorAll('#aviso button').length,
+      contenido: document.querySelector('#aviso').textContent,
+    }));
+    assert.deepEqual(r, { ver: false, botones: 0, contenido: '' });
+    assert.equal(await pagina.evaluate(() => window.__deshecho), undefined);
+
+    // El puntero encima también lo frena.
+    await pagina.evaluate(async () => {
+      const { aviso } = await import('/js/flotantes.js');
+      aviso('Movido a Trabajo');
+    });
+    await pagina.locator('#aviso').hover();
+    await pagina.clock.fastForward(10000);
+    assert.equal(await pagina.evaluate(() => document.querySelector('#aviso').classList.contains('ver')), true);
+    await pagina.mouse.move(5, 5);
+    await pagina.clock.fastForward(10000);
+    await pagina.clock.fastForward(1000);
+    assert.equal(await pagina.evaluate(() => document.querySelector('#aviso').textContent), '');
+
+    // Deshacer con el foco adentro: el foco vuelve a la caja, no se pierde.
+    await pagina.evaluate(async () => {
+      const { aviso } = await import('/js/flotantes.js');
+      aviso('Chat archivado', { deshacer: () => { window.__deshecho = true; } });
+    });
+    await pagina.getByRole('button', { name: 'Deshacer' }).focus();
+    await pagina.keyboard.press('Enter');
+    assert.equal(await pagina.evaluate(() => window.__deshecho), true);
+    assert.equal(await pagina.evaluate(() => document.activeElement.id), 'texto');
+  });
+});
+
+test('en la capa del celular, un botón que abre un menú no cierra la barra', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.getByRole('button', { name: 'Abrir la barra' }).click();
+    await pagina.waitForFunction(() => document.querySelector('#barra').getBoundingClientRect().left >= 0);
+    await pagina.evaluate(() => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'menu-de-chat';
+      b.setAttribute('aria-haspopup', 'menu');
+      b.textContent = '⋯';
+      document.querySelector('#lista').append(b);
+    });
+    await pagina.locator('#menu-de-chat').click();
+    assert.equal(await pagina.evaluate(() => document.querySelector('#app').hasAttribute('data-barra-abierta')), true);
+    await pagina.locator('#barra [data-pagina="chats"]').click();
+    assert.equal(await pagina.evaluate(() => document.querySelector('#app').hasAttribute('data-barra-abierta')), false);
+  }, { ancho: 390, alto: 844 });
+});
+
+test('el latido del átomo pasa por todas las IAs, sea cual sea su cantidad', async () => {
+  await abrirApp(async (pagina) => {
+    const faltan = await pagina.evaluate(async () => {
+      const { pasoDeLatido } = await import('/js/atomo.js');
+      const malos = [];
+      for (let n = 1; n <= 30; n++) {
+        const paso = pasoDeLatido(n);
+        const vistos = new Set();
+        let i = 0;
+        for (let k = 0; k < n; k++) { vistos.add(i); i = (i + paso) % n; }
+        if (vistos.size !== n) malos.push(n);
+      }
+      return malos;
+    });
+    assert.deepEqual(faltan, []);
+  });
+});
+
+test('el globo del átomo no mide la página en cada cuadro', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.evaluate(() => {
+      window.__lecturas = 0;
+      const contar = (el, prop, proto) => {
+        const original = Object.getOwnPropertyDescriptor(proto, prop).get;
+        Object.defineProperty(el, prop, { configurable: true, get() { window.__lecturas++; return original.call(this); } });
+      };
+      contar(document.querySelector('#globo'), 'offsetWidth', HTMLElement.prototype);
+      contar(document.querySelector('#lienzo'), 'clientWidth', Element.prototype);
+    });
+    await pagina.locator('#ias .ia', { hasText: 'Kimi K2.6' }).hover();
+    await pagina.waitForFunction(() => document.querySelector('#globo').classList.contains('ver'));
+    await pagina.waitForTimeout(600); // decenas de cuadros con la IA resaltada
+    assert.ok(await pagina.evaluate(() => window.__lecturas) <= 2, 'a lo sumo una medida al cambiar de IA');
+  });
+});
+
+const comoMac = (pagina) => pagina.addInitScript(() => {
+  Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' });
+  Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ platform: 'macOS' }) });
+});
+
+test('los atajos dicen Ctrl, o ⌘ en una Mac', async () => {
+  await abrirApp(async (pagina) => {
+    assert.equal(await pagina.textContent('#b-buscar kbd'), 'Ctrl K');
+    assert.equal(await pagina.getAttribute('#b-plegar', 'title'), 'Plegar la barra (Ctrl B)');
+    assert.match(await pagina.getAttribute('#b-plegar', 'aria-keyshortcuts'), /Control\+B/);
+  });
+  await abrirApp(async (pagina) => {
+    assert.equal(await pagina.textContent('#b-buscar kbd'), '⌘ K');
+    assert.equal(await pagina.textContent('#b-nuevo kbd'), '⌘ ⇧ O');
+    assert.equal(await pagina.getAttribute('#b-plegar', 'title'), 'Plegar la barra (⌘ B)');
+    assert.match(await pagina.getAttribute('#b-plegar', 'aria-keyshortcuts'), /Meta\+B/);
+    // En la Mac, ⌘B también pliega la barra.
+    await pagina.keyboard.press('Meta+b');
+    await pagina.waitForFunction(() => document.querySelector('#barra').getBoundingClientRect().width === 64);
+  }, { antes: comoMac });
+});
+
+test('la Q del favicon cambia de tinta en modo oscuro', () => {
+  const svg = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'favicon.svg'), 'utf8');
+  assert.match(svg, /@media\s*\(prefers-color-scheme:\s*dark\)/);
+  assert.match(svg, /#ECEEFA/i);
+});
