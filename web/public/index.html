@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Quantum</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fuentes/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fuentes/atkinson-hyperlegible-next-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/app.css">
+<script src="/js/tema-inicial.js"></script>
+<script type="module" src="/js/app.js"></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="espectro" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0"/><stop offset=".22"/><stop offset=".42"/><stop offset=".6"/><stop offset=".8"/><stop offset="1"/>
+    </linearGradient>
+  </defs>
+</svg>
+
+<div class="app" id="app" data-vista="normal">
+  <aside class="barra" id="barra" data-t-aria="barra.etiqueta">
+    <div class="fila-top">
+      <a class="marca" href="#/"><i data-q></i><span class="txt" data-t="app.nombre"></span></a>
+      <button type="button" class="icono" id="b-plegar" aria-controls="barra" aria-expanded="true" aria-keyshortcuts="Control+B" data-t-aria="barra.plegar"><i data-icono="panelIzq"></i></button>
+    </div>
+    <div class="acciones">
+      <button type="button" class="nav-b nuevo luz" id="b-nuevo" aria-keyshortcuts="Control+Shift+O"><i data-icono="mas"></i><span class="txt" data-t="barra.nuevo"></span><kbd aria-hidden="true" data-t="atajos.nuevo"></kbd></button>
+      <button type="button" class="nav-b luz" id="b-buscar" aria-keyshortcuts="Control+K"><i data-icono="buscar"></i><span class="txt" data-t="barra.buscar"></span><kbd aria-hidden="true" data-t="atajos.buscar"></kbd></button>
+      <button type="button" class="nav-b luz" data-pagina="chats"><i data-icono="chats"></i><span class="txt" data-t="barra.chats"></span></button>
+      <button type="button" class="nav-b luz" data-pagina="proyectos"><i data-icono="carpeta"></i><span class="txt" data-t="barra.proyectos"></span></button>
+      <button type="button" class="nav-b luz" data-pagina="artefactos"><i data-icono="cubos"></i><span class="txt" data-t="barra.artefactos"></span></button>
+      <button type="button" class="nav-b luz" data-pagina="plugins"><i data-icono="plug"></i><span class="txt" data-t="barra.plugins"></span><span class="insignia suave" id="n-plugins" hidden></span></button>
+      <button type="button" class="nav-b luz" data-pagina="tareas" hidden><i data-icono="reloj"></i><span class="txt" data-t="barra.tareas"></span></button>
+    </div>
+    <nav class="lista" id="lista" data-t-aria="barra.lista">
+      <section class="grupo-chats" data-grupo="fijados" hidden>
+        <h2 class="grupo" data-t="barra.fijados"></h2>
+        <ul class="chats"></ul>
+      </section>
+      <div data-grupo="proyectos"></div>
+      <section class="grupo-chats" data-grupo="recientes">
+        <h2 class="grupo" data-t="barra.recientes"></h2>
+        <ul class="chats"></ul>
+        <p class="lista-vacia" data-t="barra.vacia"></p>
+      </section>
+    </nav>
+    <div class="pie-barra" id="pie-barra"></div>
+  </aside>
+
+  <main class="principal" id="principal">
+    <header class="arriba">
+      <button type="button" class="icono abrir-barra" id="b-abrir" aria-controls="barra" aria-expanded="false" data-t-aria="barra.abrir"><i data-icono="panelIzq"></i></button>
+      <button type="button" class="titulo-chat" id="b-titulo" hidden><span id="titulo-texto"></span><i data-icono="abajo"></i></button>
+      <div class="der">
+        <div class="vistas" role="tablist" data-t-aria="arriba.vistas">
+          <span class="indicador" aria-hidden="true"></span>
+          <button type="button" role="tab" data-vista="normal" aria-selected="true" data-t="arriba.normal"></button>
+          <button type="button" role="tab" data-vista="detallada" aria-selected="false" tabindex="-1" data-t="arriba.detallada"></button>
+          <button type="button" role="tab" data-vista="enfoque" aria-selected="false" tabindex="-1" data-t="arriba.enfoque"></button>
+        </div>
+        <button type="button" class="compartir" id="b-compartir" hidden><i data-icono="compartir"></i><span class="txt" data-t="arriba.compartir"></span></button>
+      </div>
+    </header>
+
+    <div class="charla" id="charla">
+      <section class="inicio mesa" id="inicio" aria-labelledby="titulo-inicio">
+        <div class="lienzo" id="lienzo">
+          <canvas id="atomo" role="img" data-t-aria="inicio.atomo"></canvas>
+          <div class="globo" id="globo" aria-hidden="true"></div>
+        </div>
+        <h1 class="titulo-luz" id="titulo-inicio" data-t="inicio.titulo"></h1>
+        <p class="leyenda" id="leyenda"></p>
+        <div class="centro" id="centro">
+          <form class="caja" id="caja" autocomplete="off">
+            <div class="adjuntos" id="adjuntos" hidden></div>
+            <textarea id="texto" rows="1" data-t-aria="caja.etiqueta" data-t-placeholder="caja.placeholder"></textarea>
+            <div class="fila">
+              <button type="button" class="icono" id="b-mas" aria-expanded="false" data-t-aria="caja.mas"><i data-icono="mas"></i></button>
+              <div class="activos" id="activos"></div>
+              <button type="button" class="modelo" id="modelo" aria-describedby="modelo-texto" data-t-aria="caja.modelo"><i data-q></i><span class="txt-m" id="modelo-texto" data-t="caja.auto"></span><i data-icono="abajo"></i></button>
+              <button type="submit" class="boton mandar" id="mandar" disabled data-t-aria="caja.mandar"><i data-icono="subir"></i></button>
+            </div>
+          </form>
+        </div>
+        <div class="sugerencias" id="sugerencias" role="group" data-t-aria="inicio.sugerencias"></div>
+        <div class="ias" id="ias" role="group" data-t-aria="inicio.ias"></div>
+        <p class="pie-legal"><span data-t="inicio.pieLegal"></span> <a href="/terminos/" data-t="inicio.terminos"></a> · <a href="/privacidad/" data-t="inicio.privacidad"></a></p>
+      </section>
+      <div class="hilo" id="hilo" hidden></div>
+    </div>
+
+    <div class="abajo" id="abajo" hidden>
+      <p class="nota"><span data-t="conversacion.nota"></span> <a href="/terminos/" data-t="inicio.terminos"></a> · <a href="/privacidad/" data-t="inicio.privacidad"></a></p>
+    </div>
+    <div class="pagina" id="pagina" hidden></div>
+    <div class="aviso" id="aviso" role="status"></div>
+  </main>
+
+  <aside class="panel" id="panel" hidden></aside>
+  <div class="velo" id="velo"></div>
+  <div class="flota" id="flota" popover></div>
+</div>
+<noscript><p class="sin-js">Quantum necesita JavaScript para funcionar.</p></noscript>
+</body>
+</html>
