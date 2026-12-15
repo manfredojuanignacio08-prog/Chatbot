@@ -156,6 +156,7 @@ export const TEXTOS = {
     cupo: 'Se terminó tu cupo gratis de hoy.',
     clave: (proveedor) => `Tu clave de ${proveedor} no funciona.`,
     entrada: 'No pude mandar ese pedido.',
+    vacia: 'La IA terminó sin escribir una respuesta.',
     agregarClave: 'Agregá tu clave',
     tusClaves: 'Tus claves',
     sinConfiguracion: 'Todavía no se pueden cargar claves en esta versión.',

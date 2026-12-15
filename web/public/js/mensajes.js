@@ -175,10 +175,11 @@ function describirError(error) {
   const reintentar = ['reintentar', t('chat.reintentar')];
   const otro = ['otro', t('chat.probarOtro')];
   switch (error.tipo) {
-    case 'cupo': return [error.mensaje || t('errores.cupo'), '', [['claves', t('errores.agregarClave')]]];
+    case 'cupo': return [error.mensaje || t('errores.cupo'), '', [['claves', t('errores.agregarClave')], otro]];
     case 'clave': return [t('errores.clave', nombreDeProveedor(error.proveedor)), '', [['claves', t('errores.tusClaves'), error.proveedor]]];
     case 'entrada': return [t('errores.entrada'), error.mensaje, [otro]];
     case 'red': return [t('errores.red'), '', [reintentar, otro]];
+    case 'vacia': return [t('errores.proveedor'), t('errores.vacia'), [reintentar, otro]];
     default: return [t('errores.proveedor'), error.mensaje, [reintentar, otro]];
   }
 }
@@ -199,9 +200,11 @@ function crearError(error) {
   return caja;
 }
 
+// Cortada por la red: Reintentar. Detenida por la persona: Reintentar solo si no llegó nada
+// (con texto ya están las herramientas del mensaje).
 function crearCortado(m) {
   const p = el('p', 'cortado', m.detenido ? t('chat.detenido') : t('chat.cortado'));
-  if (!m.detenido) p.append(' ', boton('reintentar', 'enlace', t('chat.reintentar')));
+  if (!m.detenido || !m.texto) p.append(' ', boton('reintentar', 'enlace', t('chat.reintentar')));
   return p;
 }
 
@@ -222,12 +225,12 @@ function crearRamas(m) {
   return g;
 }
 
-function crearHerramientas(m, { completas }) {
+function crearHerramientas(m, { completas, leyendo = false }) {
   const h = el('div', 'herr');
   if (completas) {
     h.append(
       botonIcono('copiar', 'copiar', t('mensaje.copiar')),
-      botonIcono('voz', 'voz', t('mensaje.voz'), { presionado: false }),
+      botonIcono('voz', 'voz', t('mensaje.voz'), { presionado: leyendo }),
       botonIcono('bien', 'bien', t('mensaje.bien'), { presionado: m.valoracion === 'bien' }),
       botonIcono('mal', 'mal', t('mensaje.mal'), { presionado: m.valoracion === 'mal' }),
       botonIcono('reintentar-con', 'reintentar', t('mensaje.reintentarCon')),
@@ -308,7 +311,7 @@ export function crearPropio(m) {
   return d;
 }
 
-export function crearRespuesta(m, { comparacion = null } = {}) {
+export function crearRespuesta(m, { comparacion = null, leyendo = false } = {}) {
   const a = el('article', 'msg ia-msg');
   a.dataset.id = m.id;
   const ficha = m.modelo ? fichaDeModelo(m.modelo) : null;
@@ -316,9 +319,9 @@ export function crearRespuesta(m, { comparacion = null } = {}) {
   a.setAttribute('aria-label', ficha ? t('chat.respuestaDe', ficha.nombre) : t('chat.respuesta'));
   if (m.pendiente) a.setAttribute('aria-busy', 'true');
   if (m.error) a.classList.add('con-error');
-  if (ficha && !m.error) a.append(crearChip(m, ficha));
+  if (ficha) a.append(crearChip(m, ficha));
   if (m.recortado && !m.error) a.append(el('p', 'recorte', t('chat.recortado')));
-  if (m.razonamiento && !m.error) a.append(crearRazon(m));
+  if (m.razonamiento) a.append(crearRazon(m));
   if (m.pendiente && !m.texto) a.append(crearPiensa(ficha));
   if (m.texto && !m.error) {
     const cuerpo = el('div', 'cuerpo');
@@ -330,7 +333,7 @@ export function crearRespuesta(m, { comparacion = null } = {}) {
   if (comparacion) a.append(crearComparacion(comparacion));
   if (ficha && !m.pendiente && !m.error) a.append(crearMeta(m, ficha));
   if (!m.pendiente) {
-    const h = crearHerramientas(m, { completas: Boolean(m.texto) && !m.error });
+    const h = crearHerramientas(m, { completas: Boolean(m.texto) && !m.error, leyendo });
     if (h) a.append(h);
   }
   return a;

@@ -62,7 +62,7 @@ function sse(textos, { razonamiento = [], sinFin = false, ...opciones } = {}) {
 const error = (estado, cuerpo) => ({ status: estado, contentType: 'application/json', body: JSON.stringify(cuerpo) });
 
 // ---- la app ----
-async function abrirApp(fn, { ancho = 1280, alto = 860, reducido = false, contexto: opciones = {}, antes, cupo = CUPO } = {}) {
+async function abrirApp(fn, { ancho = 1280, alto = 860, reducido = false, contexto: opciones = {}, antes, cupo = CUPO, retrasoCupo = 0 } = {}) {
   const contexto = await navegador.newContext({
     viewport: { width: ancho, height: alto }, reducedMotion: reducido ? 'reduce' : 'no-preference', ...opciones,
   });
@@ -73,7 +73,10 @@ async function abrirApp(fn, { ancho = 1280, alto = 860, reducido = false, contex
     pagina.on('console', (msj) => { if (msj.type() === 'error') errores.push(msj.text()); });
     pagina.on('pageerror', (err) => errores.push(err.message));
     await pagina.route('**/api/modelos', (ruta) => ruta.fulfill({ json: CATALOGO }));
-    await pagina.route('**/api/cupo', (ruta) => ruta.fulfill({ json: cupo }));
+    await pagina.route('**/api/cupo', async (ruta) => {
+      if (retrasoCupo) await new Promise((r) => setTimeout(r, retrasoCupo));
+      await ruta.fulfill({ json: cupo });
+    });
     await pagina.route((url) => url.pathname === '/', async (ruta) => {
       const respuesta = await ruta.fetch();
       await ruta.fulfill({ response: respuesta, headers: { ...respuesta.headers(), 'content-security-policy': CSP } });
@@ -409,6 +412,7 @@ test('un 429 de cupo muestra Agregá tu clave', async () => {
     const caja = pagina.locator('#hilo .error-msg');
     await caja.waitFor();
     assert.match(await caja.textContent(), /Se terminó tu cupo gratis de hoy/);
+    assert.equal(await caja.getByRole('button', { name: 'Probar con otro' }).count(), 1);
     await pagina.evaluate(() => window.addEventListener('quantum:abrir-claves', (ev) => {
       window.__claves = ev.detail;
       ev.preventDefault();
@@ -868,4 +872,177 @@ test('a 390 px no hay scroll horizontal, ni con código ancho, tablas, comparar 
     assert.ok(panel.x >= 0 && panel.x + panel.width <= 390);
     assert.deepEqual(errores, []);
   }, { ancho: 390, alto: 844 });
+});
+
+// ---- ronda de arreglos 1 ----
+
+test('doble clic en Comparar manda solo dos pedidos y Detener corta los dos', async () => {
+  const columnas = [];
+  servidor.ponerApi(async (req, res) => {
+    let cuerpo = '';
+    for await (const c of req) cuerpo += c;
+    const { modelo } = JSON.parse(cuerpo);
+    if (modelo === 'auto') {
+      res.writeHead(200, encabezados({ modelo: GPT120, motivo: 'porque pide pensar más', intencion: 'razonar' }));
+      res.end(trozo('La de Auto.') + FIN);
+      return;
+    }
+    const registro = { modelo, cerrado: false };
+    columnas.push(registro);
+    res.on('close', () => { registro.cerrado = true; });
+    res.writeHead(200, encabezados({ modelo, motivo: 'elegido a mano', intencion: null }));
+    res.flushHeaders();
+    res.write(trozo(`Empieza ${modelo}. `));
+  });
+  await abrirApp(async (pagina) => {
+    await mandar(pagina, 'armame un plan');
+    await esperarRespuesta(pagina);
+    await herramienta(pagina, 'Comparar con otras IAs').dblclick();
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col .cuerpo').length === 2);
+    await pagina.waitForTimeout(400);
+    assert.deepEqual(columnas.map((c) => c.modelo).sort(), [DEEPSEEK, GEMINI].sort());
+    assert.equal(await pagina.getAttribute('#mandar', 'aria-label'), 'Detener');
+    await pagina.getByRole('button', { name: 'Detener' }).click();
+    await esperarRespuesta(pagina);
+    const limite = Date.now() + 3000;
+    while (columnas.some((c) => !c.cerrado) && Date.now() < limite) await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(columnas.map((c) => c.cerrado), [true, true]);
+    assert.deepEqual(await textosDe(pagina, '#hilo .comparar .col .cortado'), ['Detuviste la respuesta.', 'Detuviste la respuesta.']);
+  }, { retrasoCupo: 150 });
+});
+
+test('mientras se prepara Comparar, Enter no manda otro mensaje', async () => {
+  await abrirApp(async (pagina) => {
+    const pedidos = await simularChat(pagina, (cuerpo) => (cuerpo.modelo === 'auto'
+      ? sse('La de Auto.', { modelo: GPT120, motivo: 'porque pide pensar más', intencion: 'razonar' })
+      : sse('Otra.', { modelo: cuerpo.modelo, motivo: 'elegido a mano', intencion: null })));
+    await mandar(pagina, 'armame un plan');
+    await esperarRespuesta(pagina);
+    await herramienta(pagina, 'Comparar con otras IAs').click();
+    await mandar(pagina, 'otra cosa');
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar [data-accion="quedarme"]:not([hidden])').length === 2);
+    await esperarRespuesta(pagina);
+    assert.deepEqual(pedidos.map((p) => p.modelo).filter((m) => m === 'auto'), ['auto']);
+    assert.equal(pedidos.length, 3);
+    assert.equal(await pagina.inputValue('#texto'), 'otra cosa');
+  }, { retrasoCupo: 300 });
+});
+
+test('una respuesta que termina solo con lo que pensó muestra No pude responder y conserva Cómo lo pensó', async () => {
+  await abrirApp(async (pagina) => {
+    const pedidos = await simularChat(pagina, [sse('', { razonamiento: ['Pensé mucho y no llegué.'] }), sse('Ahora sí.')]);
+    await mandar(pagina, 'hola');
+    await esperarRespuesta(pagina);
+    const caja = pagina.locator('#hilo .error-msg');
+    assert.match(await caja.textContent(), /No pude responder/);
+    assert.equal(await caja.getByRole('button', { name: 'Reintentar' }).count(), 1);
+    assert.equal(await caja.getByRole('button', { name: 'Probar con otro' }).count(), 1);
+    assert.equal(await pagina.locator('#hilo .ia-msg details.razon .razon-texto').textContent(), 'Pensé mucho y no llegué.');
+    await esperarGuardado(pagina, (c) => c[0]?.mensajes[1]?.error?.tipo === 'vacia');
+    await caja.getByRole('button', { name: 'Reintentar' }).click();
+    await esperarRespuesta(pagina);
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .cuerpo'), 'Ahora sí.');
+    assert.equal(await pagina.locator('#hilo .error-msg').count(), 0);
+    assert.equal(pedidos.length, 2);
+  });
+});
+
+test('una respuesta que termina sin nada muestra No pude responder', async () => {
+  await abrirApp(async (pagina) => {
+    await simularChat(pagina, [sse('')]);
+    await mandar(pagina, 'hola');
+    await esperarRespuesta(pagina);
+    const caja = pagina.locator('#hilo .error-msg');
+    assert.match(await caja.textContent(), /No pude responder/);
+    assert.equal(await caja.getByRole('button', { name: 'Probar con otro' }).count(), 1);
+    assert.equal(await pagina.locator('#hilo .ia-msg .cuerpo').count(), 0);
+  });
+});
+
+test('Detener antes del primer pedacito deja Reintentar', async () => {
+  let n = 0;
+  servidor.ponerApi(async (req, res) => {
+    for await (const c of req) void c;
+    n++;
+    res.writeHead(200, encabezados());
+    res.flushHeaders();
+    if (n > 1) res.end(trozo('Ahora sí.') + FIN);
+  });
+  await abrirApp(async (pagina) => {
+    await mandar(pagina, 'hola');
+    await pagina.locator('#hilo .ia-msg .chip .n-ia').waitFor();
+    await pagina.getByRole('button', { name: 'Detener' }).click();
+    await esperarRespuesta(pagina);
+    const cortado = pagina.locator('#hilo .ia-msg .cortado');
+    assert.match(await cortado.textContent(), /Detuviste la respuesta\./);
+    await cortado.getByRole('button', { name: 'Reintentar' }).click();
+    await esperarRespuesta(pagina);
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .cuerpo'), 'Ahora sí.');
+  });
+});
+
+test('Deshacer después de irse y volver al chat devuelve el mensaje en su lugar', async () => {
+  await abrirApp(async (pagina) => {
+    let n = 0;
+    await simularChat(pagina, () => { n++; return sse(`R${n}.`); });
+    await mandar(pagina, 'uno');
+    await esperarRespuesta(pagina);
+    await mandar(pagina, 'dos');
+    await esperarRespuesta(pagina, 2);
+    const id = await pagina.evaluate(() => location.hash);
+    await menuDeMas(pagina, 'Eliminar', 0);
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .ia-msg').length === 1);
+    await pagina.hover('#aviso'); // el aviso no se va mientras el puntero está encima
+    await pagina.evaluate(() => { location.hash = '#/'; });
+    await pagina.waitForFunction(() => !document.querySelector('#inicio').hidden);
+    await pagina.evaluate((h) => { location.hash = h; }, id);
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .msg').length === 3);
+    await mandar(pagina, 'tres');
+    await esperarRespuesta(pagina, 2);
+    await pagina.locator('#aviso').getByRole('button', { name: 'Deshacer' }).click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .ia-msg').length === 3);
+    assert.deepEqual(await textosDe(pagina, '#hilo .msg .burbuja, #hilo .msg .cuerpo'), ['uno', 'R1.', 'dos', 'R2.', 'tres', 'R3.']);
+    await esperarGuardado(pagina, (c) => c[0]?.mensajes.map((m) => m.texto).join() === 'uno,R1.,dos,R2.,tres,R3.');
+  });
+});
+
+test('tocando Quitar el anclado o Guardar y responder, el foco no va a la caja (no abre el teclado)', async () => {
+  await abrirApp(async (pagina) => {
+    await simularChat(pagina, [sse('Importante.'), sse('Nueva.')]);
+    await mandar(pagina, 'hola');
+    await esperarRespuesta(pagina);
+    await herramienta(pagina, 'Más opciones').tap();
+    await pagina.locator('#flota').getByRole('menuitem', { name: 'Anclar arriba del chat' }).tap();
+    await pagina.locator('#anclado').waitFor();
+    await pagina.getByRole('button', { name: 'Quitar el anclado' }).tap();
+    await pagina.waitForFunction(() => document.querySelector('#anclado').hidden);
+    assert.notEqual(await pagina.evaluate(() => document.activeElement.id), 'texto');
+
+    await pagina.locator('#hilo .yo').getByRole('button', { name: 'Editar' }).tap();
+    await pagina.getByRole('textbox', { name: 'Editar mensaje' }).fill('hola de nuevo');
+    await pagina.getByRole('button', { name: 'Guardar y responder' }).tap();
+    await esperarRespuesta(pagina);
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .cuerpo'), 'Nueva.');
+    assert.notEqual(await pagina.evaluate(() => document.activeElement.id), 'texto');
+  }, { ancho: 390, alto: 844, contexto: { hasTouch: true } });
+});
+
+test('leer en voz alta sigue marcado al repintar y se calla al archivar ese mensaje', async () => {
+  await abrirApp(async (pagina) => {
+    await simularChat(pagina, [sse('Para escuchar.')]);
+    await mandar(pagina, 'hola');
+    await esperarRespuesta(pagina);
+    await herramienta(pagina, 'Leer en voz alta').click();
+    await pagina.evaluate(() => window.dispatchEvent(new CustomEvent('quantum:modelos'))); // repinta el hilo
+    assert.equal(await herramienta(pagina, 'Leer en voz alta').getAttribute('aria-pressed'), 'true');
+    await menuDeMas(pagina, 'Archivar');
+    await pagina.locator('#hilo .archivado').waitFor();
+    assert.equal(await pagina.evaluate(() => window.__cancelados), 1);
+  }, {
+    antes: (pagina) => pagina.addInitScript(() => {
+      window.__cancelados = 0;
+      window.speechSynthesis.speak = () => {};
+      window.speechSynthesis.cancel = () => { window.__cancelados++; };
+    }),
+  });
 });

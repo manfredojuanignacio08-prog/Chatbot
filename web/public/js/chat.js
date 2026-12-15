@@ -32,7 +32,7 @@ let almacen = null; // Promise<Almacen>
 let actual = null; // el chat que se ve; null en el inicio
 let naciente = null; // el chat que se está creando desde el inicio y todavía no se ve (momento Quantum)
 const vivos = new Map(); // id -> chat en memoria: el que se ve y los que tienen una respuesta en curso
-const enCurso = new Map(); // chatId -> { controles: AbortController[] }
+const enCurso = new Map(); // chatId -> envío en curso { control: AbortController } (uno por chat)
 const comparaciones = new Map(); // mensajeId -> { columnas }
 let hablando = null; // { mensajeId, voz }
 let avisoSinGuardar = false;
@@ -147,6 +147,23 @@ export const chatActual = () => actual;
 // Si el chat tiene una respuesta (o una comparación) en curso: antes de borrarlo, detener(id).
 export const respondiendo = (id) => enCurso.has(id);
 
+// Marca el chat como ocupado en el momento, antes de cualquier await: así un doble clic, un Enter
+// o un reintento no arrancan un segundo pedido. Un solo AbortController corta todo el envío (la
+// respuesta o las columnas de comparar). Devuelve null si ya estaba ocupado.
+function ocupar(chatId) {
+  if (enCurso.has(chatId)) return null;
+  const envio = { control: new AbortController() };
+  enCurso.set(chatId, envio);
+  actualizarEstadoCaja();
+  return envio;
+}
+
+// Solo lo libera el envío que lo ocupó.
+function liberar(chatId, envio) {
+  if (enCurso.get(chatId) === envio) enCurso.delete(chatId);
+  actualizarEstadoCaja();
+}
+
 // Los mensajes que viajan para responder al mensaje i: los de antes que tienen texto.
 function mensajesParaPedir(chat, i) {
   return chat.mensajes.slice(0, i)
@@ -173,7 +190,7 @@ const chatDeLaCaja = () => actual ?? naciente;
 function crearTurno(m) {
   if (m.archivado) return crearArchivado(m);
   if (m.rol === 'usuario') return crearPropio(m);
-  return crearRespuesta(m, { comparacion: comparaciones.get(m.id) });
+  return crearRespuesta(m, { comparacion: comparaciones.get(m.id), leyendo: hablando?.mensajeId === m.id });
 }
 
 function marcarUltimo() {
@@ -288,6 +305,10 @@ export async function enviar(texto) {
   if (!limpio || (chatDeLaCaja() && enCurso.has(chatDeLaCaja().id))) return;
   const desdeInicio = !actual;
   const chat = actual ?? crearChat(limpio);
+  // El chat nuevo es "naciente" hasta que se ve: la caja ya lo trata como suyo (Detener, sin otro Enter).
+  if (desdeInicio) naciente = chat;
+  const envio = ocupar(chat.id);
+  if (!envio) return;
   vivos.set(chat.id, chat);
   const modelo = estado.modelo || 'auto';
   chat.modelo = modelo;
@@ -299,19 +320,16 @@ export async function enviar(texto) {
 
   // El momento Quantum: el primer mensaje desde el inicio, en Auto y con movimiento.
   const momento = desdeInicio && modelo === 'auto' && Boolean(estado.atomo) && !movimientoReducido();
-  if (desdeInicio && momento) {
-    naciente = chat;
-    actualizarEstadoCaja();
-  } else if (desdeInicio) {
+  if (desdeInicio && !momento) {
     await mostrarChatNuevo(chat);
-  } else {
+  } else if (!desdeInicio) {
     const turnos = chat.mensajes.slice(-2).map(crearTurno);
     for (const turno of turnos) turno.classList.add('entra');
     $('hilo').append(...turnos);
     marcarUltimo();
     irAlFinal();
   }
-  await responder(chat, respuesta, {
+  await responder(chat, respuesta, envio, {
     modelo, origen: modelo === 'auto' ? 'auto' : 'manual', momento,
     alMostrar: momento ? () => (naciente === chat ? mostrarChatNuevo(chat) : null) : null,
   });
@@ -372,10 +390,9 @@ async function lanzarRayo(origen, m, color) {
 }
 
 // Pide la respuesta del mensaje m (que ya está en el chat, pendiente) y la recibe en vivo.
-async function responder(chat, m, { modelo, origen, momento = false, alMostrar = null }) {
-  const control = new AbortController();
-  enCurso.set(chat.id, { controles: [control] });
-  actualizarEstadoCaja();
+// envio: el de ocupar(chat.id); terminar() lo libera.
+async function responder(chat, m, envio, { modelo, origen, momento = false, alMostrar = null }) {
+  const { control } = envio;
   anunciar('');
   const inicio = performance.now();
   const pedido = {
@@ -396,7 +413,7 @@ async function responder(chat, m, { modelo, origen, momento = false, alMostrar =
     else m.error = r ? await leerError(r) : { tipo: 'red', mensaje: '' };
     delete m.pendiente;
     await alMostrar?.();
-    terminar(chat, m);
+    terminar(chat, m, envio);
     return;
   }
 
@@ -442,15 +459,17 @@ async function responder(chat, m, { modelo, origen, momento = false, alMostrar =
     m.cortado = true; // se cortó la red o la persona tocó Detener
   }
   if (control.signal.aborted) Object.assign(m, { cortado: true, detenido: true });
+  // Terminó bien pero sin texto (por ejemplo, gastó todo pensando o el proveedor lo bloqueó):
+  // es un error con Reintentar y Probar con otro, nunca una burbuja vacía. Lo que pensó queda.
+  else if (!m.texto) m.error = { tipo: m.cortado ? 'red' : 'vacia', mensaje: '' };
   m.ms = Math.round(performance.now() - inicio);
   delete m.pendiente;
-  terminar(chat, m);
+  terminar(chat, m, envio);
 }
 
-function terminar(chat, m) {
+function terminar(chat, m, envio) {
   porPintar.delete(m.id);
-  enCurso.delete(chat.id);
-  actualizarEstadoCaja();
+  liberar(chat.id, envio);
   guardar(chat, { tocar: true });
   if (mostrando(chat)) {
     const seguir = cercaDelFinal();
@@ -468,14 +487,16 @@ function terminar(chat, m) {
 }
 
 export function detener(chatId = chatDeLaCaja()?.id) {
-  for (const c of enCurso.get(chatId)?.controles ?? []) c.abort();
+  enCurso.get(chatId)?.control.abort();
 }
 
 // Vuelve a pedir la respuesta m: si no tenía texto (error, vacía) se reemplaza; si tenía, suma una versión.
 async function regenerar(chat, m, { modelo, origen }) {
-  if (enCurso.has(chat.id)) return;
   const i = chat.mensajes.indexOf(m);
   if (i < 0) return;
+  const envio = ocupar(chat.id);
+  if (!envio) return;
+  if (hablando?.mensajeId === m.id) callarVoz();
   comparaciones.delete(m.id);
   const campos = { texto: '', fecha: Date.now(), pedido: modelo };
   if (m.texto) {
@@ -489,7 +510,7 @@ async function regenerar(chat, m, { modelo, origen }) {
   pintarHilo(chat);
   rescatarFoco(antes);
   irAlFinal();
-  await responder(chat, m, { modelo, origen });
+  await responder(chat, m, envio, { modelo, origen });
 }
 
 // ---- comparar ----
@@ -535,6 +556,7 @@ async function pedirColumna(chat, m, col, { mensajes, instrucciones, signal }) {
       else if (ev.cortado) col.cortado = true;
       if (ev.tipo !== 'fin') programarPintado(col.id, () => { if (col.pendiente) pintar(); });
     }
+    if (!col.texto && !col.error) col.error = { tipo: col.cortado ? 'red' : 'vacia', mensaje: '' };
   } catch {
     col.cortado = true;
     if (signal.aborted) col.detenido = true;
@@ -548,36 +570,38 @@ async function pedirColumna(chat, m, col, { mensajes, instrucciones, signal }) {
 }
 
 async function comparar(chat, m) {
-  if (enCurso.has(chat.id) || !m.texto) return;
+  if (!m.texto) return;
   if (comparaciones.has(m.id)) {
     turnoDe(m.id)?.querySelector('.comparar')?.scrollIntoView({ block: 'nearest' });
     return;
   }
-  const modelos = await modelosParaComparar(m);
-  if (modelos === null) {
-    aviso(t('comparar.sinCupo'));
-    return;
+  const envio = ocupar(chat.id); // antes de esperar /api/cupo: un doble clic no compara dos veces
+  if (!envio) return;
+  const { signal } = envio.control;
+  try {
+    const modelos = await modelosParaComparar(m);
+    if (signal.aborted) return;
+    if (modelos === null) {
+      aviso(t('comparar.sinCupo'));
+      return;
+    }
+    if (!modelos.length) {
+      aviso(t('comparar.sinOtras'));
+      return;
+    }
+    const i = chat.mensajes.indexOf(m);
+    const mensajes = mensajesParaPedir(chat, i);
+    const instrucciones = await instruccionesDe(chat);
+    if (signal.aborted) return;
+    const comparacion = { columnas: modelos.map((modelo) => ({ id: nuevoId(), modelo, texto: '', pendiente: true })) };
+    comparaciones.set(m.id, comparacion);
+    repintar(chat, m);
+    turnoDe(m.id)?.querySelector('.comparar')?.scrollIntoView({ block: 'nearest' });
+    await Promise.all(comparacion.columnas.map((col) => pedirColumna(chat, m, col, { mensajes, instrucciones, signal })));
+  } finally {
+    liberar(chat.id, envio);
+    if (!mostrando(chat) && !enCurso.has(chat.id)) vivos.delete(chat.id);
   }
-  if (!modelos.length) {
-    aviso(t('comparar.sinOtras'));
-    return;
-  }
-  const i = chat.mensajes.indexOf(m);
-  const mensajes = mensajesParaPedir(chat, i);
-  const instrucciones = await instruccionesDe(chat);
-  const comparacion = { columnas: modelos.map((modelo) => ({ id: nuevoId(), modelo, texto: '', pendiente: true })) };
-  const controles = comparacion.columnas.map(() => new AbortController());
-  comparaciones.set(m.id, comparacion);
-  enCurso.set(chat.id, { controles });
-  actualizarEstadoCaja();
-  repintar(chat, m);
-  turnoDe(m.id)?.querySelector('.comparar')?.scrollIntoView({ block: 'nearest' });
-  await Promise.all(comparacion.columnas.map((col, k) => pedirColumna(chat, m, col, {
-    mensajes, instrucciones, signal: controles[k].signal,
-  })));
-  enCurso.delete(chat.id);
-  actualizarEstadoCaja();
-  if (!mostrando(chat)) vivos.delete(chat.id);
 }
 
 // "Quedarme con esta": la columna pasa a ser una versión nueva de la respuesta.
@@ -686,14 +710,19 @@ async function menuMas(boton, chat, m) {
 }
 
 function anclar(chat, id) {
+  const antes = focoActual();
   chat.anclado = id;
   guardar(chat);
   pintarAnclado(chat);
-  if (!id) $('texto').focus({ preventScroll: true });
+  // Si el foco estaba en la barra que se fue: con teclado, a la caja; tocando, se suelta.
+  if (id || !$('anclado').contains(antes.el)) return;
+  if (antes.teclado) $('texto').focus({ preventScroll: true });
+  else antes.el.blur();
 }
 
 function archivar(chat, m, si) {
   const antes = focoActual();
+  if (si && hablando?.mensajeId === m.id) callarVoz();
   if (si) m.archivado = true; else delete m.archivado;
   guardar(chat);
   pintarHilo(chat);
@@ -710,6 +739,8 @@ async function eliminar(chat, m) {
   }
   const k = chat.mensajes.indexOf(m);
   if (k < 0) return;
+  if (hablando?.mensajeId === m.id) callarVoz();
+  const vecino = chat.mensajes[k - 1]?.id ?? null; // el mensaje de antes: ahí vuelve con Deshacer
   chat.mensajes.splice(k, 1);
   const eraAnclado = chat.anclado === m.id;
   if (eraAnclado) chat.anclado = null;
@@ -717,14 +748,20 @@ async function eliminar(chat, m) {
   guardar(chat);
   if (mostrando(chat)) pintarHilo(chat);
   rescatarFoco(antes);
-  aviso(t('chat.eliminado'), {
-    deshacer: () => {
-      chat.mensajes.splice(Math.min(k, chat.mensajes.length), 0, m);
-      if (eraAnclado) chat.anclado = m.id;
-      guardar(chat);
-      if (mostrando(chat)) pintarHilo(chat);
-    },
+  aviso(t('chat.eliminado'), { deshacer: () => restaurar(chat.id, m, { vecino, posicion: k, eraAnclado }) });
+}
+
+// Deshacer un borrado. El chat puede haberse vuelto a cargar desde que se borró (se fue y volvió):
+// se busca el de ahora por su id y el mensaje vuelve después del que tenía antes.
+async function restaurar(chatId, m, { vecino, posicion, eraAnclado }) {
+  const chat = await cambiarChat(chatId, (vivo) => {
+    if (vivo.mensajes.some((x) => x.id === m.id)) return;
+    const despuesDe = vecino ? vivo.mensajes.findIndex((x) => x.id === vecino) : -1;
+    const lugar = vecino === null ? 0 : despuesDe >= 0 ? despuesDe + 1 : Math.min(posicion, vivo.mensajes.length);
+    vivo.mensajes.splice(lugar, 0, m);
+    if (eraAnclado && !vivo.anclado) vivo.anclado = m.id;
   });
+  if (chat && mostrando(chat)) pintarHilo(chat);
 }
 
 function ramificar(chat, m) {
@@ -755,11 +792,13 @@ function editar(chat, m, turno) {
   area.setSelectionRange(area.value.length, area.value.length);
   const cerrar = (nuevo) => {
     const limpio = nuevo?.trim();
-    if (!limpio || limpio === m.texto || enCurso.has(chat.id)) {
+    const envio = limpio && limpio !== m.texto ? ocupar(chat.id) : null;
+    if (!envio) {
       turno.replaceWith(crearTurno(m));
       turnoDe(m.id)?.querySelector('[data-accion="editar"]')?.focus({ preventScroll: true });
       return;
     }
+    const antes = focoActual();
     const i = chat.mensajes.indexOf(m);
     nuevaVersion(chat, i, { texto: limpio, fecha: Date.now() });
     const modelo = estado.modelo || 'auto';
@@ -768,8 +807,8 @@ function editar(chat, m, turno) {
     guardar(chat, { tocar: true });
     pintarHilo(chat);
     irAlFinal();
-    $('texto').focus({ preventScroll: true });
-    responder(chat, respuesta, { modelo, origen: modelo === 'auto' ? 'auto' : 'manual' });
+    rescatarFoco(antes); // con Enter en el editor, a la caja; tocando "Guardar y responder", se suelta
+    responder(chat, respuesta, envio, { modelo, origen: modelo === 'auto' ? 'auto' : 'manual' });
   };
   area.addEventListener('input', crecer);
   area.addEventListener('keydown', (ev) => {
@@ -793,6 +832,7 @@ function editar(chat, m, turno) {
 function irAVersion(chat, m, accion) {
   const i = chat.mensajes.indexOf(m);
   if (!cambiarVersion(chat, i, m.version + (accion === 'anterior' ? -1 : 1))) return;
+  if (hablando?.mensajeId === m.id) callarVoz();
   comparaciones.delete(m.id);
   guardar(chat);
   pintarHilo(chat);
