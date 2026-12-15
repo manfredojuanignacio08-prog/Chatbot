@@ -149,7 +149,7 @@ test('exportar e importar devuelve lo mismo', async () => {
   });
   assert.equal(r.tipo, 'application/json');
   assert.equal(r.version, 1);
-  assert.deepEqual(r.contados, { proyectos: 1, chats: 1 });
+  assert.deepEqual(r.contados, { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 0 } });
   assert.deepEqual(r.despues, r.antes);
 });
 
@@ -165,7 +165,7 @@ test('importar no pisa ids existentes', async () => {
     const titulos = Object.fromEntries((await a.chats.listar()).map((c) => [c.id, c.titulo]));
     return { contados, titulos };
   });
-  assert.deepEqual(r.contados, { proyectos: 0, chats: 1 });
+  assert.deepEqual(r.contados, { proyectos: 0, chats: 1, repetidos: { proyectos: 0, chats: 1 } });
   assert.deepEqual(r.titulos, { c: 'Local', d: 'Nuevo' });
 });
 
@@ -230,8 +230,10 @@ test('guarda versiones por mensaje, archivado y anclado tal cual, y obtener los 
     await a.chats.guardar(chat);
     return { obtenido: await a.chats.obtener('r'), listado: (await a.chats.listar())[0], falta: await a.chats.obtener('no-existe') };
   }, { arg: conRamas() });
-  assert.deepEqual(r.obtenido, conRamas());
-  assert.deepEqual(r.listado, conRamas());
+  // Al leer se completan los campos de la barra (Tarea 14) que este chat no tenía.
+  const esperado = { ...conRamas(), noLeido: false, archivado: false };
+  assert.deepEqual(r.obtenido, esperado);
+  assert.deepEqual(r.listado, esperado);
   assert.equal(r.falta, null);
 });
 
@@ -280,4 +282,120 @@ test('sin IndexedDB, obtener y las versiones también andan en memoria', async (
   assert.equal(r.c.mensajes[0].versiones.length, 2);
   assert.equal(r.c.modelo, 'auto');
   assert.equal(r.buscar, 1);
+});
+
+// ---- Barra lateral: no leído, fijado y archivado por chat; importar con validación (Tarea 14) ----
+
+test('un chat se lee con noLeido, fijado y archivado en false si no los tenía', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    await a.chats.guardar({ id: 'v', proyectoId: null, titulo: 'Viejo', mensajes: [], creado: 1, actualizado: 1 });
+    await a.chats.guardar({ id: 'n', proyectoId: null, titulo: 'Nuevo', fijado: true, noLeido: true, archivado: true,
+      mensajes: [], creado: 1, actualizado: 1 });
+    return { viejo: await a.chats.obtener('v'), nuevo: (await a.chats.listar()).find((c) => c.id === 'n') };
+  });
+  assert.equal(r.viejo.noLeido, false);
+  assert.equal(r.viejo.fijado, false);
+  assert.equal(r.viejo.archivado, false);
+  assert.equal(r.nuevo.noLeido, true);
+  assert.equal(r.nuevo.fijado, true);
+  assert.equal(r.nuevo.archivado, true);
+});
+
+test('listar con archivados false los deja afuera y con true trae solo esos', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const base = { proyectoId: null, titulo: 't', mensajes: [], creado: 1, actualizado: 1 };
+    await a.chats.guardar({ ...base, id: 'vivo' });
+    await a.chats.guardar({ ...base, id: 'guardado', archivado: true });
+    const ids = async (o) => (await a.chats.listar(o)).map((c) => c.id).sort();
+    return { todos: await ids({}), sin: await ids({ archivados: false }), solo: await ids({ archivados: true }) };
+  });
+  assert.deepEqual(r.todos, ['guardado', 'vivo']);
+  assert.deepEqual(r.sin, ['vivo']);
+  assert.deepEqual(r.solo, ['guardado']);
+});
+
+test('importar rechaza un archivo demasiado grande sin leerlo', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen, MAX_BYTES_IMPORTAR } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    try {
+      await a.importar(new Blob([new Uint8Array(MAX_BYTES_IMPORTAR + 1)]));
+      return null;
+    } catch (e) {
+      return { mensaje: e.message, chats: (await a.chats.listar()).length };
+    }
+  });
+  assert.ok(r, 'tenía que fallar');
+  assert.match(r.mensaje, /grande/);
+  assert.equal(r.chats, 0);
+});
+
+test('importar rechaza proyectos, chats o mensajes con un formato inesperado y no guarda nada', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const chat = { id: 'c', proyectoId: null, titulo: 'T', mensajes: [{ id: 'm', rol: 'usuario', texto: 'hola' }], creado: 1, actualizado: 1 };
+    const malos = {
+      idNumero: { chats: [{ ...chat, id: 5 }] },
+      tituloObjeto: { chats: [{ ...chat, titulo: { a: 1 } }] },
+      mensajesNoLista: { chats: [{ ...chat, mensajes: 'hola' }] },
+      mensajeSinTexto: { chats: [{ ...chat, mensajes: [{ id: 'm', rol: 'usuario' }] }] },
+      modeloNumero: { chats: [{ ...chat, mensajes: [{ id: 'm', rol: 'asistente', texto: 'x', modelo: 3 }] }] },
+      versionRota: { chats: [{ ...chat, mensajes: [{ id: 'm', rol: 'usuario', texto: 'x', versiones: [{ texto: 1 }] }] }] },
+      fijadoTexto: { chats: [{ ...chat, fijado: 'sí' }] },
+      artefactoRoto: { chats: [{ ...chat, artefactos: [{ id: 'a', nombre: 'x.py', codigo: 7 }] }] },
+      proyectoSinNombre: { proyectos: [{ id: 'p', instrucciones: '' }] },
+      listaNoLista: { chats: { c: chat } },
+      bueno: { chats: [chat] }, // el control: este sí entra
+    };
+    const salida = {};
+    for (const [k, datos] of Object.entries(malos)) {
+      if (k === 'bueno') continue;
+      try {
+        await a.importar(new Blob([JSON.stringify({ version: 1, proyectos: [], chats: [], ...datos })]));
+        salida[k] = 'entró';
+      } catch (e) {
+        salida[k] = e.message;
+      }
+    }
+    const antes = (await a.chats.listar()).length;
+    const bueno = await a.importar(new Blob([JSON.stringify({ version: 1, proyectos: [], ...malos.bueno })]));
+    return { salida, antes, bueno };
+  });
+  for (const [k, v] of Object.entries(r.salida)) assert.match(v, /formato/, k);
+  assert.equal(r.antes, 0);
+  assert.equal(r.bueno.chats, 1);
+});
+
+test('importar cuenta los repetidos sin pisarlos y un chat de un proyecto que no existe queda sin proyecto', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const base = { fijado: false, mensajes: [], creado: 1, actualizado: 1 };
+    await a.proyectos.guardar({ id: 'p', nombre: 'Local', instrucciones: 'mías', creado: 1, actualizado: 1 });
+    await a.chats.guardar({ ...base, id: 'c', proyectoId: 'p', titulo: 'Local' });
+    const archivo = new Blob([JSON.stringify({
+      version: 1,
+      proyectos: [{ id: 'p', nombre: 'Importado', instrucciones: 'otras', creado: 1, actualizado: 9 }],
+      chats: [
+        { ...base, id: 'c', proyectoId: null, titulo: 'Importado' },
+        { ...base, id: 'd', proyectoId: 'fantasma', titulo: 'Huérfano' },
+        { ...base, id: 'e', proyectoId: 'p', titulo: 'Del proyecto' },
+      ],
+    })]);
+    const contados = await a.importar(archivo);
+    const chats = Object.fromEntries((await a.chats.listar()).map((c) => [c.id, c]));
+    return { contados, proyecto: (await a.proyectos.listar())[0], chats };
+  });
+  assert.deepEqual(r.contados, { proyectos: 0, chats: 2, repetidos: { proyectos: 1, chats: 1 } });
+  assert.equal(r.proyecto.nombre, 'Local');
+  assert.equal(r.proyecto.instrucciones, 'mías');
+  assert.equal(r.chats.c.titulo, 'Local');
+  assert.equal(r.chats.c.proyectoId, 'p');
+  assert.equal(r.chats.d.proyectoId, null);
+  assert.equal(r.chats.e.proyectoId, 'p');
 });
