@@ -373,8 +373,15 @@ test('el modo oscuro de data-tema cambia el fondo', async () => {
 test('las rutas #/ y #/chat/<id> cambian entre el inicio y la conversación', async () => {
   await abrirApp(async (pagina) => {
     assert.equal(await visible(pagina, '#inicio'), true);
+    // Un chat guardado (uno que no existe vuelve al inicio: lo prueba chat.test.cjs).
+    await pagina.evaluate(async () => {
+      const { abrirAlmacen } = await import('/js/almacen.js');
+      await (await abrirAlmacen()).chats.guardar({ id: 'abc', proyectoId: null, titulo: 'Un chat', fijado: false,
+        mensajes: [{ id: 'm', rol: 'usuario', texto: 'hola', fecha: 1 }], creado: 1, actualizado: 1 });
+    });
     await pagina.evaluate(() => { location.hash = '#/chat/abc'; });
     await pagina.waitForFunction(() => document.querySelector('#inicio').hidden);
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .msg').length === 1);
     assert.equal(await visible(pagina, '#hilo'), true);
     assert.equal(await pagina.evaluate(() => document.querySelector('#abajo').contains(document.querySelector('#caja'))), true);
     await pagina.evaluate(() => { location.hash = '#/'; });

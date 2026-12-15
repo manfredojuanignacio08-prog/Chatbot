@@ -9,6 +9,7 @@
 <link rel="preload" href="/fuentes/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fuentes/atkinson-hyperlegible-next-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/vendor/highlight.css">
 <link rel="stylesheet" href="/css/app.css">
 <script src="/js/tema-inicial.js"></script>
 <script type="module" src="/js/app.js"></script>
@@ -91,6 +92,11 @@
         <div class="ias" id="ias" role="group" data-t-aria="inicio.ias"></div>
         <p class="pie-legal"><span data-t="inicio.pieLegal"></span> <a href="/terminos/" data-t="inicio.terminos"></a> · <a href="/privacidad/" data-t="inicio.privacidad"></a></p>
       </section>
+      <div class="anclado" id="anclado" hidden>
+        <i data-icono="anclar"></i>
+        <button type="button" class="anclado-ir" id="anclado-ir" data-t-title="chat.irAlAnclado"><span class="solo-lector" data-t="chat.anclado"></span> <span id="anclado-texto"></span></button>
+        <button type="button" class="icono" id="b-desanclar" data-t-aria="chat.quitarAnclado" data-t-title="chat.quitarAnclado"><i data-icono="cerrar"></i></button>
+      </div>
       <div class="hilo" id="hilo" hidden></div>
     </div>
 
@@ -99,6 +105,7 @@
     </div>
     <div class="pagina" id="pagina" hidden></div>
     <div class="aviso" id="aviso" role="status"></div>
+    <div class="solo-lector" id="anuncio" aria-live="polite"></div>
   </main>
 
   <aside class="panel" id="panel" hidden></aside>

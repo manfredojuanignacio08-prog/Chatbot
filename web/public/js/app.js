@@ -1,11 +1,18 @@
 // Arranque de Quantum: textos e íconos, tema, vistas, barra lateral, rutas y el inicio con el átomo.
-// La conversación (Tarea 13), la lista de chats (14), el selector y la configuración (15) y los
-// plugins (16) se montan sobre este armazón.
+// La conversación (Tarea 13, chat.js), la lista de chats (14), el selector y la configuración (15)
+// y los plugins (16) se montan sobre este armazón.
+//
+// Eventos que manda en window: quantum:ruta { nombre: 'inicio' } | { nombre: 'chat', id },
+// quantum:vista { vista } (ya aplicada en <div class="app" data-vista>) y quantum:modelos (llegó
+// /api/modelos: estado.modelos, estado.ias, estado.proveedores y estado.cadenas ya están).
 import { t, TEXTOS, ES_MAC, aplicarTextos } from './textos.js';
 import { icono, ponerIconos } from './marca.js';
 import { iniciarLuz, ambiente, alCambiarMovimiento } from './luz.js';
 import { crearAtomo } from './atomo.js';
 import { aviso, conTransicion } from './flotantes.js';
+import { api } from './api.js';
+// chat.js también importa de este módulo: solo usa lo de acá adentro de funciones, después del arranque.
+import { iniciarConversacion } from './chat.js';
 
 const CLAVES = { tema: 'quantum.tema', vista: 'quantum.vista', barra: 'quantum.barra', movimiento: 'quantum.movimiento' };
 const VISTAS = ['normal', 'detallada', 'enfoque'];
@@ -19,6 +26,8 @@ export const colorDeEmpresa = (empresa) => COLOR_EMPRESA[empresa] || '--ia-propi
 // Estado compartido con las demás partes de la app.
 export const estado = {
   modelos: [], // tal como llegan de /api/modelos
+  proveedores: [], // de /api/modelos: [{ id, nombre, casa, ... }]
+  cadenas: {}, // de /api/modelos: las listas de Auto por intención { codigo: [ids], razonar: [...], charla: [...] }
   ias: [], // [{ id, nombre, para, empresa, color }], en el mismo orden que los electrones
   elegida: -1, // índice en ias, -1 = Auto
   modelo: 'auto', // id del modelo elegido o 'auto'
@@ -26,6 +35,7 @@ export const estado = {
   barraPlegada: false, // en la compu
   ruta: { nombre: 'inicio' },
   atomo: null,
+  enviando: false, // la caja está esperando una respuesta (Mandar es Detener)
 };
 
 const $ = (id) => document.getElementById(id);
@@ -110,6 +120,7 @@ function aplicarVista() {
   if (app.dataset.vista === estado.vista) return;
   app.dataset.vista = estado.vista;
   actualizarBarra();
+  window.dispatchEvent(new CustomEvent('quantum:vista', { detail: { vista: estado.vista } }));
 }
 
 function iniciarVistas() {
@@ -255,7 +266,9 @@ function leerRuta() {
   return { nombre: 'inicio' };
 }
 
-function mostrarRuta() {
+// Lee la ruta de la dirección y la muestra. Quien cambia la dirección con history.pushState (sin
+// hashchange) la llama a mano, por ejemplo dentro de una View Transition.
+export function mostrarRuta() {
   const ruta = leerRuta();
   estado.ruta = ruta;
   const enChat = ruta.nombre === 'chat';
@@ -267,7 +280,10 @@ function mostrarRuta() {
   // La caja baja a la conversación o vuelve al centro del inicio; mover un nodo le saca el foco.
   if (enChat) $('abajo').prepend(caja); else $('centro').append(caja);
   conFoco?.focus({ preventScroll: true });
-  if (!enChat) estado.atomo?.reiniciar();
+  if (!enChat) {
+    estado.atomo?.reiniciar();
+    ambiente(ambienteBase);
+  }
   window.dispatchEvent(new CustomEvent('quantum:ruta', { detail: ruta }));
 }
 
@@ -372,19 +388,19 @@ function iniciarEtiquetas() {
 
 async function traerModelos() {
   try {
-    const r = await fetch('/api/modelos');
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const datos = await r.json();
-    return Array.isArray(datos?.modelos) ? datos.modelos : [];
+    const datos = await api.modelos();
+    return datos && typeof datos === 'object' ? datos : {};
   } catch {
     return null;
   }
 }
 
 async function iniciarIAs() {
-  const modelos = await traerModelos();
-  if (!modelos) aviso(t('avisos.sinModelos'));
-  estado.modelos = modelos || [];
+  const datos = await traerModelos();
+  if (!datos) aviso(t('avisos.sinModelos'));
+  estado.modelos = Array.isArray(datos?.modelos) ? datos.modelos : [];
+  estado.proveedores = Array.isArray(datos?.proveedores) ? datos.proveedores : [];
+  estado.cadenas = datos?.cadenas && typeof datos.cadenas === 'object' ? datos.cadenas : {};
   estado.ias = estado.modelos.map((m) => ({
     id: m.id, nombre: m.nombre, para: m.para, empresa: m.empresa, color: colorDeEmpresa(m.empresa),
   }));
@@ -399,6 +415,7 @@ async function iniciarIAs() {
     alElegir: (i) => elegirIA(i === estado.elegida ? -1 : i),
     alResaltar,
   });
+  window.dispatchEvent(new CustomEvent('quantum:modelos'));
 }
 
 function crecer(texto) {
@@ -406,16 +423,16 @@ function crecer(texto) {
   texto.style.height = `${Math.min(texto.scrollHeight, 200)}px`;
 }
 
+// Ajusta el alto de la caja y el botón Mandar (que mientras responde es Detener y sigue activo).
+export function actualizarCaja() {
+  const texto = $('texto');
+  crecer(texto);
+  $('mandar').disabled = !texto.value.trim() && !estado.enviando;
+}
+
 function iniciarCaja() {
   const texto = $('texto');
-  const mandar = $('mandar');
-  const actualizar = () => {
-    crecer(texto);
-    mandar.disabled = !texto.value.trim();
-  };
-  texto.addEventListener('input', actualizar);
-  // Mandar lo conecta la Tarea 13.
-  $('caja').addEventListener('submit', (ev) => ev.preventDefault());
+  texto.addEventListener('input', actualizarCaja);
 
   const sugerencias = $('sugerencias');
   sugerencias.replaceChildren(...TEXTOS.sugerencias.map(([ic, etiqueta], k) => {
@@ -431,7 +448,7 @@ function iniciarCaja() {
     const b = ev.target.closest('button');
     if (!b) return;
     texto.value = TEXTOS.sugerencias[Number(b.dataset.k)][2];
-    actualizar();
+    actualizarCaja();
     texto.focus();
     texto.setSelectionRange(texto.value.length, texto.value.length);
   });
@@ -463,6 +480,7 @@ function arrancar() {
   iniciarTeclado();
   iniciarCaja();
   iniciarEtiquetas();
+  iniciarConversacion();
   window.addEventListener('hashchange', mostrarRuta);
   mostrarRuta();
 

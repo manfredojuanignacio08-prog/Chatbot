@@ -38,10 +38,15 @@ function responder404(res) {
 // Página en blanco solo para pruebas: nunca vive en public/.
 const PAGINA_PRUEBA = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>prueba</title></head><body></body></html>';
 
+// ponerApi(fn) deja que una prueba atienda /api/* desde el servidor (por ejemplo, un streaming
+// que llega de a poco y que se puede cortar); con null vuelve a responder 404.
 function iniciarServidor() {
+  let api = null;
   const servidor = http.createServer((req, res) => {
+    const ruta = new URL(req.url, 'http://x').pathname;
+    if (api && ruta.startsWith('/api/')) return api(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') return responder404(res);
-    if (new URL(req.url, 'http://x').pathname === '/__prueba') {
+    if (ruta === '/__prueba') {
       res.writeHead(200, { 'content-type': TIPOS['.html'], 'cache-control': 'no-store' });
       return res.end(req.method === 'HEAD' ? undefined : PAGINA_PRUEBA);
     }
@@ -63,6 +68,7 @@ function iniciarServidor() {
       const { port } = servidor.address();
       resolve({
         url: `http://127.0.0.1:${port}`,
+        ponerApi: (fn) => { api = fn; },
         cerrar: () => new Promise((ok) => {
           servidor.closeAllConnections();
           servidor.close(() => ok());

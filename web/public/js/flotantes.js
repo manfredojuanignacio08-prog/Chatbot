@@ -21,7 +21,6 @@ function obtenerFlota() {
     (document.getElementById('app') || document.body).append(flota);
   }
   flota.popover = 'auto';
-  flota.setAttribute('role', 'menu');
   flota.addEventListener('toggle', (ev) => {
     if (ev.newState === 'closed') terminar(null, { devolverFoco: flota.contains(document.activeElement) });
   });
@@ -37,6 +36,14 @@ function obtenerFlota() {
 const opciones = () => [...flota.querySelectorAll('[data-accion]:not(:disabled)')];
 
 function alTeclado(ev) {
+  if (ev.key === 'Escape' || ev.key === 'Tab') {
+    // Escape cierra solo el menú: no llega a la app (que cerraría la barra, por ejemplo).
+    ev.preventDefault();
+    ev.stopPropagation();
+    cerrarMenu();
+    return;
+  }
+  if (flota.getAttribute('role') !== 'menu') return;
   const lista = opciones();
   const i = lista.indexOf(document.activeElement);
   const ir = (k) => { ev.preventDefault(); lista[(k + lista.length) % lista.length]?.focus(); };
@@ -44,12 +51,6 @@ function alTeclado(ev) {
   else if (ev.key === 'ArrowUp') ir(i < 0 ? -1 : i - 1);
   else if (ev.key === 'Home') ir(0);
   else if (ev.key === 'End') ir(-1);
-  else if (ev.key === 'Escape' || ev.key === 'Tab') {
-    // Escape cierra solo el menú: no llega a la app (que cerraría la barra, por ejemplo).
-    ev.preventDefault();
-    ev.stopPropagation();
-    cerrarMenu();
-  }
 }
 
 // Saca el menú de la pantalla y resuelve la promesa pendiente.
@@ -134,21 +135,33 @@ function ubicar(boton, { arriba = false, derecha = false } = {}) {
 //         | { separador: true } | { titulo }]
 // Devuelve la acción elegida, o null si se cerró sin elegir (Escape, clic afuera, Tab).
 // Tocar otra vez el botón que lo abrió lo cierra.
-export function abrirMenu(boton, items, { arriba = false, derecha = false, ancho = 0, etiqueta } = {}) {
+export function abrirMenu(boton, items, opciones = {}) {
+  return mostrar(boton, items.map(crearOpcion), 'menu', opciones);
+}
+
+// Un cartel con contenido propio (por ejemplo, el "por qué" de una respuesta) en el mismo popover,
+// como diálogo: se cierra con Escape, Tab o clic afuera y devuelve el foco al botón.
+export function abrirInfo(boton, nodos, opciones = {}) {
+  return mostrar(boton, nodos, 'dialog', opciones);
+}
+
+function mostrar(boton, nodos, rol, { arriba = false, derecha = false, ancho = 0, etiqueta } = {}) {
   obtenerFlota();
   if (abierto?.boton === boton) {
     cerrarMenu();
     return Promise.resolve(null);
   }
   if (abierto) terminar(null, { devolverFoco: false });
-  flota.replaceChildren(...items.map(crearOpcion));
+  flota.replaceChildren(...nodos);
+  flota.setAttribute('role', rol);
   flota.setAttribute('aria-label', etiqueta || boton.getAttribute('aria-label') || t('flotantes.menu'));
+  if (rol === 'menu') flota.removeAttribute('tabindex'); else flota.tabIndex = -1;
   if (ancho) flota.style.setProperty('--ancho', `${ancho}px`);
   else flota.style.removeProperty('--ancho');
 
   return new Promise((resolver) => {
     abierto = { boton, resolver };
-    boton.setAttribute('aria-haspopup', 'menu');
+    boton.setAttribute('aria-haspopup', rol);
     boton.setAttribute('aria-expanded', 'true');
     // Con source, el botón queda como "invocador": tocarlo no cierra el menú por clic afuera.
     try {
@@ -157,7 +170,9 @@ export function abrirMenu(boton, items, { arriba = false, derecha = false, ancho
       flota.showPopover();
     }
     ubicar(boton, { arriba, derecha });
-    const primera = flota.querySelector('[aria-checked="true"]:not(:disabled)') || opciones()[0];
+    const primera = rol === 'menu'
+      ? flota.querySelector('[aria-checked="true"]:not(:disabled)') || opciones()[0]
+      : flota;
     primera?.focus({ preventScroll: true });
   });
 }

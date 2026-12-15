@@ -2,6 +2,7 @@
 import { Marked } from '../vendor/marked.esm.js';
 import DOMPurify from '../vendor/purify.es.mjs';
 import hljs from '../vendor/highlight.min.js';
+import { t } from './textos.js';
 
 const ESQUEMAS_LINK = /^(?:https?|mailto):/i;
 const IMAGEN_PERMITIDA = /^(?:https:|data:image\/)/i;
@@ -55,24 +56,43 @@ export function renderizarMarkdown(texto) {
   });
 }
 
+// Los bloques de código de un texto en Markdown, en el mismo orden en que quedan los <pre><code>
+// de renderizarMarkdown: { info (lo que sigue a ```), codigo }.
+export function bloquesDeCodigo(texto) {
+  const bloques = [];
+  marcado.walkTokens(marcado.lexer(String(texto ?? '')), (token) => {
+    if (token.type === 'code') bloques.push({ info: (token.lang || '').trim(), codigo: token.text });
+  });
+  return bloques;
+}
+
+// Código resaltado como HTML (spans de highlight.js, saneados); sin lenguaje conocido, solo escapado.
+export function resaltarTexto(codigo, lenguaje) {
+  const texto = String(codigo ?? '');
+  const html = lenguaje && hljs.getLanguage(lenguaje)
+    ? hljs.highlight(texto, { language: lenguaje, ignoreIllegals: true }).value
+    : escapar(texto);
+  return obtenerPurificador().sanitize(html, { ALLOWED_TAGS: ['span'], ALLOWED_ATTR: ['class'] });
+}
+
 function crearBoton(codigo) {
   const boton = document.createElement('button');
   boton.type = 'button';
   boton.className = 'boton-copiar';
-  boton.textContent = 'Copiar';
-  boton.setAttribute('aria-label', 'Copiar código');
+  boton.textContent = t('codigo.copiar');
+  boton.setAttribute('aria-label', t('codigo.copiarEtiqueta'));
   let temporizador = null;
   boton.addEventListener('click', async () => {
     let mensaje;
     try {
       await navigator.clipboard.writeText(codigo.textContent);
-      mensaje = 'Copiado';
+      mensaje = t('codigo.copiado');
     } catch {
-      mensaje = 'No se pudo copiar';
+      mensaje = t('codigo.noCopiado');
     }
     boton.textContent = mensaje;
     clearTimeout(temporizador);
-    temporizador = setTimeout(() => { boton.textContent = 'Copiar'; }, MS_COPIADO);
+    temporizador = setTimeout(() => { boton.textContent = t('codigo.copiar'); }, MS_COPIADO);
   });
   return boton;
 }

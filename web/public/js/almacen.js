@@ -1,5 +1,13 @@
 // Almacén en el navegador: chats y proyectos de cada persona, en su propio IndexedDB.
 // Si IndexedDB no está disponible (o falla al abrir) usa memoria con la misma interfaz.
+//
+// Chat: { id, proyectoId, titulo, fijado, modelo ('auto' o el id elegido), anclado (id de un
+// mensaje o null), artefactos: [{ id, mensajeId, nombre, lenguaje, codigo, lineas, modelo? }],
+// mensajes, creado, actualizado }. "mensajes" es el camino que se ve; un mensaje con ramas suma
+// versiones: [{ texto, ...campos de esa versión, siguientes?: [mensajes] }] y version (la que se
+// ve, cuyos campos también están en el mensaje). "siguientes" guarda la continuación de cada
+// versión que no se ve. Un mensaje archivado lleva archivado: true. Los chats guardados antes de
+// estos campos se leen igual: listar y obtener completan modelo, anclado y artefactos.
 
 const NOMBRE_BD = 'quantum';
 const VERSION_BD = 1;
@@ -13,9 +21,26 @@ function normalizar(texto) {
     .toLowerCase();
 }
 
+// Busca en los mensajes, en sus otras versiones y en lo que siguió a cada una.
+function hayTexto(mensajes, consulta) {
+  return (Array.isArray(mensajes) ? mensajes : []).some((m) => normalizar(m?.texto).includes(consulta)
+    || (Array.isArray(m?.versiones) && m.versiones.some((v) => normalizar(v?.texto).includes(consulta)
+      || hayTexto(v?.siguientes, consulta))));
+}
+
 function coincide(chat, consulta) {
-  if (normalizar(chat.titulo).includes(consulta)) return true;
-  return (chat.mensajes || []).some((m) => normalizar(m.texto).includes(consulta));
+  return normalizar(chat.titulo).includes(consulta) || hayTexto(chat.mensajes, consulta);
+}
+
+// Completa los campos que no tenían los chats viejos, sin tocar el resto.
+function completarChat(chat) {
+  return {
+    ...chat,
+    modelo: typeof chat.modelo === 'string' && chat.modelo ? chat.modelo : 'auto',
+    anclado: chat.anclado ?? null,
+    artefactos: Array.isArray(chat.artefactos) ? chat.artefactos : [],
+    mensajes: Array.isArray(chat.mensajes) ? chat.mensajes : [],
+  };
 }
 
 function ordenar(chats) {
@@ -45,12 +70,13 @@ function transaccion(bd, tiendas, modo, trabajo) {
 }
 
 // ---------- Soportes: IndexedDB y memoria ----------
-// Cada soporte ofrece: todos(tienda), poner(tienda, obj), quitar(tienda, id),
+// Cada soporte ofrece: todos(tienda), uno(tienda, id), poner(tienda, obj), quitar(tienda, id),
 // quitarProyecto(id) y sumar({ proyectos, chats }) -> conteos de lo añadido.
 
 function soporteIndexedDB(bd) {
   return {
     todos: (tienda) => transaccion(bd, tienda, 'readonly', (tx) => pedir(tx.objectStore(tienda).getAll())),
+    uno: (tienda, id) => transaccion(bd, tienda, 'readonly', (tx) => pedir(tx.objectStore(tienda).get(id))),
     poner: (tienda, obj) => transaccion(bd, tienda, 'readwrite', (tx) => pedir(tx.objectStore(tienda).put(obj))),
     quitar: (tienda, id) => transaccion(bd, tienda, 'readwrite', (tx) => pedir(tx.objectStore(tienda).delete(id))),
     quitarProyecto: (id) => transaccion(bd, ['proyectos', 'chats'], 'readwrite', async (tx) => {
@@ -85,6 +111,7 @@ function soporteMemoria() {
   const tiendas = { proyectos: new Map(), chats: new Map() };
   return {
     todos: async (tienda) => [...tiendas[tienda].values()].map((o) => structuredClone(o)),
+    uno: async (tienda, id) => (tiendas[tienda].has(id) ? structuredClone(tiendas[tienda].get(id)) : undefined),
     poner: async (tienda, obj) => { tiendas[tienda].set(obj.id, structuredClone(obj)); },
     quitar: async (tienda, id) => { tiendas[tienda].delete(id); },
     quitarProyecto: async (id) => {
@@ -166,7 +193,12 @@ function crearAlmacen(soporte, persistente) {
         if (proyectoId !== undefined) chats = chats.filter((c) => (c.proyectoId ?? null) === proyectoId);
         const consulta = normalizar(buscar).trim();
         if (consulta) chats = chats.filter((c) => coincide(c, consulta));
-        return ordenar(chats);
+        return ordenar(chats.map(completarChat));
+      },
+      async obtener(id) {
+        if (typeof id !== 'string' || !id) return null;
+        const chat = await soporte.uno('chats', id);
+        return chat ? completarChat(chat) : null;
       },
       guardar: (chat) => soporte.poner('chats', chat),
       borrar: (id) => soporte.quitar('chats', id),

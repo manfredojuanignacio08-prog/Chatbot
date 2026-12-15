@@ -18,13 +18,13 @@ after(async () => {
 });
 
 // Cada prueba usa un contexto nuevo: IndexedDB empieza vacío.
-async function enPagina(fn, { sinIndexedDB = false } = {}) {
+async function enPagina(fn, { sinIndexedDB = false, arg } = {}) {
   const contexto = await navegador.newContext();
   try {
     const pagina = await contexto.newPage();
     if (sinIndexedDB) await pagina.addInitScript(() => { delete window.indexedDB; });
     await pagina.goto(servidor.url + '/__prueba');
-    return await pagina.evaluate(fn);
+    return await pagina.evaluate(fn, arg);
   } finally {
     await contexto.close();
   }
@@ -202,4 +202,82 @@ test('sin IndexedDB funciona en memoria y persistente es false', async () => {
   assert.equal(r.lista, 1);
   assert.equal(r.tras, 1);
   assert.equal(r.tipo, 'application/json');
+});
+
+// ---- Versiones por mensaje, archivado y anclado (Tarea 13) ----
+
+// Un chat con ramas: el mensaje del usuario tiene dos versiones; la primera guarda su continuación.
+const conRamas = () => ({
+  id: 'r', proyectoId: null, titulo: 'Con ramas', fijado: false, modelo: 'groq:openai/gpt-oss-20b',
+  anclado: 'a2', creado: 1, actualizado: 2,
+  artefactos: [{ id: 'a2-0', mensajeId: 'a2', nombre: 'app.py', lenguaje: 'python', codigo: 'print(1)', lineas: 1 }],
+  mensajes: [
+    {
+      id: 'u1', rol: 'usuario', texto: 'pregunta nueva', fecha: 3, version: 1,
+      versiones: [
+        { texto: 'pregunta vieja', fecha: 1, siguientes: [{ id: 'a1', rol: 'asistente', texto: 'respuesta con zanahoria', fecha: 2 }] },
+        { texto: 'pregunta nueva', fecha: 3 },
+      ],
+    },
+    { id: 'a2', rol: 'asistente', texto: 'otra respuesta', modelo: 'x', motivo: 'm', intencion: 'charla', fecha: 4, archivado: true },
+  ],
+});
+
+test('guarda versiones por mensaje, archivado y anclado tal cual, y obtener los devuelve', async () => {
+  const r = await enPagina(async (chat) => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    await a.chats.guardar(chat);
+    return { obtenido: await a.chats.obtener('r'), listado: (await a.chats.listar())[0], falta: await a.chats.obtener('no-existe') };
+  }, { arg: conRamas() });
+  assert.deepEqual(r.obtenido, conRamas());
+  assert.deepEqual(r.listado, conRamas());
+  assert.equal(r.falta, null);
+});
+
+test('un chat guardado sin los campos nuevos se lee con modelo auto, sin anclado y sin artefactos', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const viejo = { id: 'v', proyectoId: null, titulo: 'Viejo', fijado: false, creado: 1, actualizado: 1,
+      mensajes: [{ id: 'm', rol: 'usuario', texto: 'hola', fecha: 1 }] };
+    await a.chats.guardar(viejo);
+    return { obtenido: await a.chats.obtener('v'), listado: (await a.chats.listar())[0] };
+  });
+  for (const c of [r.obtenido, r.listado]) {
+    assert.equal(c.modelo, 'auto');
+    assert.equal(c.anclado, null);
+    assert.deepEqual(c.artefactos, []);
+    assert.deepEqual(c.mensajes, [{ id: 'm', rol: 'usuario', texto: 'hola', fecha: 1 }]);
+  }
+});
+
+test('buscar encuentra el texto de una versión anterior y de su continuación', async () => {
+  const r = await enPagina(async (chat) => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    await a.chats.guardar(chat);
+    const ids = async (buscar) => (await a.chats.listar({ buscar })).map((c) => c.id);
+    return { vieja: await ids('pregunta vieja'), siguiente: await ids('ZANAHORIA'), nada: await ids('berenjena') };
+  }, { arg: conRamas() });
+  assert.deepEqual(r.vieja, ['r']);
+  assert.deepEqual(r.siguiente, ['r']);
+  assert.deepEqual(r.nada, []);
+});
+
+test('sin IndexedDB, obtener y las versiones también andan en memoria', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    await a.chats.guardar({ id: 'r', titulo: 't', mensajes: [{ id: 'u', rol: 'usuario', texto: 'b', version: 1,
+      versiones: [{ texto: 'a' }, { texto: 'b' }] }], creado: 1, actualizado: 1 });
+    const c = await a.chats.obtener('r');
+    c.mensajes[0].texto = 'mutado';
+    return { persistente: a.persistente, c: await a.chats.obtener('r'), buscar: (await a.chats.listar({ buscar: 'a' })).length };
+  }, { sinIndexedDB: true });
+  assert.equal(r.persistente, false);
+  assert.equal(r.c.mensajes[0].texto, 'b');
+  assert.equal(r.c.mensajes[0].versiones.length, 2);
+  assert.equal(r.c.modelo, 'auto');
+  assert.equal(r.buscar, 1);
 });
