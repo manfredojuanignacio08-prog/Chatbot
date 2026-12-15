@@ -1046,3 +1046,108 @@ test('leer en voz alta sigue marcado al repintar y se calla al archivar ese mens
     }),
   });
 });
+
+// ---- Arreglos de la revisión de la Tarea 13 (hechos en la Tarea 14) ----
+
+test('Deshacer no devuelve un mensaje a otra rama: si su lugar ya no se ve, avisa que no se pudo', async () => {
+  await abrirApp(async (pagina) => {
+    let n = 0;
+    await simularChat(pagina, () => { n++; return sse(`R${n}.`); });
+    const textos = () => textosDe(pagina, '#hilo .msg .burbuja, #hilo .msg .cuerpo');
+    await mandar(pagina, 'u1');
+    await esperarRespuesta(pagina);
+    await pagina.locator('#hilo .yo').getByRole('button', { name: 'Editar' }).click();
+    await pagina.getByRole('textbox', { name: 'Editar mensaje' }).fill('u1 bis');
+    await pagina.getByRole('textbox', { name: 'Editar mensaje' }).press('Enter');
+    await esperarRespuesta(pagina);
+    await mandar(pagina, 'u2');
+    await esperarRespuesta(pagina, 2);
+    assert.deepEqual(await textos(), ['u1 bis', 'R2.', 'u2', 'R3.']);
+    await menuDeMas(pagina, 'Eliminar', 1);
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .ia-msg').length === 1);
+    await pagina.hover('#aviso');
+    await pagina.evaluate(() => document.querySelector('#hilo .yo [data-accion="anterior"]').click());
+    await pagina.waitForFunction(() => document.querySelector('#hilo .yo .burbuja').textContent === 'u1');
+    await pagina.locator('#aviso').getByRole('button', { name: 'Deshacer' }).click();
+    await pagina.locator('#aviso').getByText('No se pudo deshacer').waitFor();
+    assert.deepEqual(await textos(), ['u1', 'R1.']);
+    const [chat] = await esperarGuardado(pagina, (c) => c[0]?.mensajes.map((m) => m.texto).join() === 'u1,R1.');
+    assert.equal(chat.mensajes.length, 2);
+    // La otra rama sigue como estaba, sin el mensaje borrado.
+    await pagina.locator('#hilo .yo').first().getByRole('button', { name: 'Versión siguiente' }).click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .msg').length === 3);
+    assert.deepEqual(await textos(), ['u1 bis', 'R2.', 'u2']);
+  });
+});
+
+test('si pintar la conversación falla al mandar, reintentar o editar, la caja no queda trabada', async () => {
+  await abrirApp(async (pagina) => {
+    const pedidos = await simularChat(pagina, [sse('Bien.')]);
+    await mandar(pagina, 'uno');
+    await esperarRespuesta(pagina);
+    // Cada vez, el próximo append o replaceChildren de #hilo falla una sola vez.
+    const romper = (metodo) => pagina.evaluate((m) => {
+      const hilo = document.getElementById('hilo');
+      hilo[m] = function fallar() {
+        delete hilo[m];
+        throw new Error('falla de prueba');
+      };
+    }, metodo);
+    const libre = () => pagina.waitForFunction(() => document.querySelector('#mandar').getAttribute('aria-label') === 'Mandar'
+      && !document.querySelector('#caja').classList.contains('pensando'));
+
+    // Mandar desde un chat abierto.
+    await romper('append');
+    await mandar(pagina, 'dos');
+    await libre();
+    // Reintentar con otra IA (pinta el hilo después de crear la versión).
+    await romper('replaceChildren');
+    await herramienta(pagina, 'Reintentar con otra IA', 0).click();
+    await pagina.locator('#flota').getByRole('menuitem', { name: /Auto/ }).click();
+    await libre();
+    // Editar un mensaje propio.
+    await romper('replaceChildren');
+    await pagina.locator('#hilo .yo').first().getByRole('button', { name: 'Editar' }).click();
+    await pagina.getByRole('textbox', { name: 'Editar mensaje' }).fill('uno editado');
+    await pagina.getByRole('textbox', { name: 'Editar mensaje' }).press('Enter');
+    await libre();
+    // Después de todo eso, mandar sigue andando.
+    const antes = pedidos.length;
+    await mandar(pagina, 'tres');
+    await pagina.waitForFunction(() => [...document.querySelectorAll('#hilo .yo .burbuja')].some((b) => b.textContent === 'tres'));
+    await esperarRespuesta(pagina);
+    assert.equal(pedidos.length, antes + 1);
+    assert.equal(await pagina.locator('#hilo [aria-busy="true"]').count(), 0);
+  });
+});
+
+test('leer en voz alta se calla si editar o cambiar de versión esconde la respuesta que se lee', async () => {
+  await abrirApp(async (pagina) => {
+    let n = 0;
+    await simularChat(pagina, () => { n++; return sse(`R${n}.`); });
+    await mandar(pagina, 'uno');
+    await esperarRespuesta(pagina);
+    await mandar(pagina, 'dos');
+    await esperarRespuesta(pagina, 2);
+    // Se lee la segunda respuesta y se edita el primer mensaje: esa respuesta deja de verse.
+    await herramienta(pagina, 'Leer en voz alta', 1).click();
+    await pagina.locator('#hilo .yo').first().getByRole('button', { name: 'Editar' }).click();
+    await pagina.getByRole('textbox', { name: 'Editar mensaje' }).fill('uno bis');
+    await pagina.getByRole('textbox', { name: 'Editar mensaje' }).press('Enter');
+    await esperarRespuesta(pagina);
+    assert.equal(await pagina.evaluate(() => window.__cancelados), 1);
+    // Se lee la respuesta nueva y se vuelve a la versión anterior del primer mensaje.
+    await herramienta(pagina, 'Leer en voz alta', 0).click();
+    const antes = await pagina.evaluate(() => window.__cancelados);
+    await pagina.locator('#hilo .yo').first().getByRole('button', { name: 'Versión anterior' }).click();
+    await pagina.waitForFunction(() => document.querySelector('#hilo .yo .burbuja').textContent === 'uno');
+    assert.equal(await pagina.evaluate(() => window.__cancelados), antes + 1);
+    assert.equal(await herramienta(pagina, 'Leer en voz alta', 0).getAttribute('aria-pressed'), 'false');
+  }, {
+    antes: (pagina) => pagina.addInitScript(() => {
+      window.__cancelados = 0;
+      window.speechSynthesis.speak = () => {};
+      window.speechSynthesis.cancel = () => { window.__cancelados++; };
+    }),
+  });
+});

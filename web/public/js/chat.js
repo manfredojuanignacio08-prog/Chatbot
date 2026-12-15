@@ -122,6 +122,10 @@ async function guardar(chat, { tocar = false } = {}) {
   window.dispatchEvent(new CustomEvent('quantum:chats', { detail: { id: chat.id } }));
 }
 
+// Firma de un mensaje: su id y la versión que se ve. Si las firmas de los mensajes de antes
+// cambiaron, la conversación es otra rama.
+const firmaDe = (m) => `${m.id}:${Number.isInteger(m.version) ? m.version : 0}`;
+
 async function cargarChat(id) {
   if (vivos.has(id)) return vivos.get(id);
   try {
@@ -162,6 +166,23 @@ function ocupar(chatId) {
 function liberar(chatId, envio) {
   if (enCurso.get(chatId) === envio) enCurso.delete(chatId);
   actualizarEstadoCaja();
+}
+
+// Si algo falla entre ocupar() y responder() (pintar, armar la versión), el lugar se libera igual y
+// la respuesta queda con error y Reintentar, nunca "escribiendo" para siempre.
+function soltarPorError(chat, m, envio, error) {
+  reportError(error);
+  if (m) {
+    delete m.pendiente;
+    if (!m.texto) m.error = { tipo: 'proveedor', mensaje: '' };
+  }
+  liberar(chat.id, envio);
+  guardar(chat);
+  try {
+    if (mostrando(chat)) pintarHilo(chat);
+  } catch (otro) {
+    reportError(otro);
+  }
 }
 
 // Los mensajes que viajan para responder al mensaje i: los de antes que tienen texto.
@@ -309,30 +330,39 @@ export async function enviar(texto) {
   if (desdeInicio) naciente = chat;
   const envio = ocupar(chat.id);
   if (!envio) return;
-  vivos.set(chat.id, chat);
-  const modelo = estado.modelo || 'auto';
-  chat.modelo = modelo;
-  const ahora = Date.now();
-  const respuesta = { id: nuevoId(), rol: 'asistente', texto: '', fecha: ahora, pedido: modelo, pendiente: true };
-  chat.mensajes.push({ id: nuevoId(), rol: 'usuario', texto: limpio, fecha: ahora }, respuesta);
-  vaciarCaja();
-  guardar(chat, { tocar: true });
+  let respuesta = null;
+  let entregado = false; // ya está en manos de responder(), que lo libera
+  try {
+    vivos.set(chat.id, chat);
+    const modelo = estado.modelo || 'auto';
+    chat.modelo = modelo;
+    const ahora = Date.now();
+    respuesta = { id: nuevoId(), rol: 'asistente', texto: '', fecha: ahora, pedido: modelo, pendiente: true };
+    chat.mensajes.push({ id: nuevoId(), rol: 'usuario', texto: limpio, fecha: ahora }, respuesta);
+    vaciarCaja();
+    guardar(chat, { tocar: true });
 
-  // El momento Quantum: el primer mensaje desde el inicio, en Auto y con movimiento.
-  const momento = desdeInicio && modelo === 'auto' && Boolean(estado.atomo) && !movimientoReducido();
-  if (desdeInicio && !momento) {
-    await mostrarChatNuevo(chat);
-  } else if (!desdeInicio) {
-    const turnos = chat.mensajes.slice(-2).map(crearTurno);
-    for (const turno of turnos) turno.classList.add('entra');
-    $('hilo').append(...turnos);
-    marcarUltimo();
-    irAlFinal();
+    // El momento Quantum: el primer mensaje desde el inicio, en Auto y con movimiento.
+    const momento = desdeInicio && modelo === 'auto' && Boolean(estado.atomo) && !movimientoReducido();
+    if (desdeInicio && !momento) {
+      await mostrarChatNuevo(chat);
+    } else if (!desdeInicio) {
+      const turnos = chat.mensajes.slice(-2).map(crearTurno);
+      for (const turno of turnos) turno.classList.add('entra');
+      $('hilo').append(...turnos);
+      marcarUltimo();
+      irAlFinal();
+    }
+    entregado = true;
+    await responder(chat, respuesta, envio, {
+      modelo, origen: modelo === 'auto' ? 'auto' : 'manual', momento,
+      alMostrar: momento ? () => (naciente === chat ? mostrarChatNuevo(chat) : null) : null,
+    });
+  } catch (error) {
+    if (entregado) reportError(error); else soltarPorError(chat, respuesta, envio, error);
+  } finally {
+    if (!entregado && enCurso.get(chat.id) === envio) liberar(chat.id, envio);
   }
-  await responder(chat, respuesta, envio, {
-    modelo, origen: modelo === 'auto' ? 'auto' : 'manual', momento,
-    alMostrar: momento ? () => (naciente === chat ? mostrarChatNuevo(chat) : null) : null,
-  });
 }
 
 // Pasa del inicio al chat nuevo: la caja baja con una View Transition y aparece la conversación.
@@ -391,7 +421,28 @@ async function lanzarRayo(origen, m, color) {
 
 // Pide la respuesta del mensaje m (que ya está en el chat, pendiente) y la recibe en vivo.
 // envio: el de ocupar(chat.id); terminar() lo libera.
-async function responder(chat, m, envio, { modelo, origen, momento = false, alMostrar = null }) {
+async function responder(chat, m, envio, opciones) {
+  let terminado = false;
+  const fin = () => {
+    if (terminado) return;
+    terminado = true;
+    terminar(chat, m, envio);
+  };
+  try {
+    await recibir(chat, m, envio, opciones, fin);
+  } catch (error) {
+    // Algo falló a mitad de camino (pintar, el átomo): lo recibido queda y el lugar se libera.
+    reportError(error);
+    if (m.pendiente) {
+      delete m.pendiente;
+      if (m.texto) m.cortado = true; else m.error = { tipo: 'proveedor', mensaje: '' };
+    }
+  } finally {
+    fin();
+  }
+}
+
+async function recibir(chat, m, envio, { modelo, origen, momento = false, alMostrar = null }, fin) {
   const { control } = envio;
   anunciar('');
   const inicio = performance.now();
@@ -413,7 +464,7 @@ async function responder(chat, m, envio, { modelo, origen, momento = false, alMo
     else m.error = r ? await leerError(r) : { tipo: 'red', mensaje: '' };
     delete m.pendiente;
     await alMostrar?.();
-    terminar(chat, m, envio);
+    fin();
     return;
   }
 
@@ -464,7 +515,7 @@ async function responder(chat, m, envio, { modelo, origen, momento = false, alMo
   else if (!m.texto) m.error = { tipo: m.cortado ? 'red' : 'vacia', mensaje: '' };
   m.ms = Math.round(performance.now() - inicio);
   delete m.pendiente;
-  terminar(chat, m, envio);
+  fin();
 }
 
 function terminar(chat, m, envio) {
@@ -496,21 +547,30 @@ async function regenerar(chat, m, { modelo, origen }) {
   if (i < 0) return;
   const envio = ocupar(chat.id);
   if (!envio) return;
-  if (hablando?.mensajeId === m.id) callarVoz();
-  comparaciones.delete(m.id);
-  const campos = { texto: '', fecha: Date.now(), pedido: modelo };
-  if (m.texto) {
-    nuevaVersion(chat, i, campos);
-  } else {
-    ponerVersion(m, campos);
-    if (Array.isArray(m.versiones)) m.versiones[m.version] = versionDe(m);
+  let entregado = false;
+  try {
+    if (hablando?.mensajeId === m.id) callarVoz();
+    comparaciones.delete(m.id);
+    const campos = { texto: '', fecha: Date.now(), pedido: modelo };
+    if (m.texto) {
+      nuevaVersion(chat, i, campos);
+    } else {
+      ponerVersion(m, campos);
+      if (Array.isArray(m.versiones)) m.versiones[m.version] = versionDe(m);
+    }
+    callarSiSeFue(chat);
+    m.pendiente = true;
+    const antes = focoActual();
+    pintarHilo(chat);
+    rescatarFoco(antes);
+    irAlFinal();
+    entregado = true;
+    await responder(chat, m, envio, { modelo, origen });
+  } catch (error) {
+    if (entregado) reportError(error); else soltarPorError(chat, m, envio, error);
+  } finally {
+    if (!entregado && enCurso.get(chat.id) === envio) liberar(chat.id, envio);
   }
-  m.pendiente = true;
-  const antes = focoActual();
-  pintarHilo(chat);
-  rescatarFoco(antes);
-  irAlFinal();
-  await responder(chat, m, envio, { modelo, origen });
 }
 
 // ---- comparar ----
@@ -618,6 +678,7 @@ function quedarme(chat, m, colId) {
   if (col.casa === false) campos.casa = false;
   if (col.cortado) campos.cortado = true;
   nuevaVersion(chat, i, campos);
+  callarSiSeFue(chat);
   guardar(chat, { tocar: true });
   const antes = focoActual();
   pintarHilo(chat);
@@ -648,6 +709,13 @@ function callarVoz() {
   marcarVoz(false);
   hablando = null;
   try { window.speechSynthesis?.cancel(); } catch { /* sin voz */ }
+}
+
+// Si lo que se está leyendo dejó de verse (otra versión, una edición que cortó lo que seguía), se calla.
+function callarSiSeFue(chat) {
+  if (!hablando) return;
+  const sigue = chat.mensajes.some((x) => x.id === hablando.mensajeId && !x.archivado);
+  if (!sigue) callarVoz();
 }
 
 function leerEnVoz(m) {
@@ -740,7 +808,8 @@ async function eliminar(chat, m) {
   const k = chat.mensajes.indexOf(m);
   if (k < 0) return;
   if (hablando?.mensajeId === m.id) callarVoz();
-  const vecino = chat.mensajes[k - 1]?.id ?? null; // el mensaje de antes: ahí vuelve con Deshacer
+  // Lo que había antes, con la versión que se veía de cada mensaje: Deshacer lo devuelve solo a esa rama.
+  const firma = chat.mensajes.slice(0, k).map(firmaDe);
   chat.mensajes.splice(k, 1);
   const eraAnclado = chat.anclado === m.id;
   if (eraAnclado) chat.anclado = null;
@@ -748,19 +817,31 @@ async function eliminar(chat, m) {
   guardar(chat);
   if (mostrando(chat)) pintarHilo(chat);
   rescatarFoco(antes);
-  aviso(t('chat.eliminado'), { deshacer: () => restaurar(chat.id, m, { vecino, posicion: k, eraAnclado }) });
+  aviso(t('chat.eliminado'), { deshacer: () => restaurar(chat.id, m, { firma, eraAnclado }) });
 }
 
 // Deshacer un borrado. El chat puede haberse vuelto a cargar desde que se borró (se fue y volvió):
-// se busca el de ahora por su id y el mensaje vuelve después del que tenía antes.
-async function restaurar(chatId, m, { vecino, posicion, eraAnclado }) {
+// se busca el de ahora por su id y el mensaje vuelve después del que tenía antes, si lo que había
+// antes sigue igual. Si se cambió de versión un mensaje de antes (otra rama) o ese lugar ya no
+// está, no se lo mete en cualquier lado: se avisa que no se pudo.
+async function restaurar(chatId, m, { firma, eraAnclado }) {
+  let pudo = false;
   const chat = await cambiarChat(chatId, (vivo) => {
-    if (vivo.mensajes.some((x) => x.id === m.id)) return;
-    const despuesDe = vecino ? vivo.mensajes.findIndex((x) => x.id === vecino) : -1;
-    const lugar = vecino === null ? 0 : despuesDe >= 0 ? despuesDe + 1 : Math.min(posicion, vivo.mensajes.length);
+    if (vivo.mensajes.some((x) => x.id === m.id)) {
+      pudo = true;
+      return;
+    }
+    const lugar = firma.length;
+    const antes = vivo.mensajes.slice(0, lugar).map(firmaDe);
+    if (antes.length !== lugar || antes.some((f, i) => f !== firma[i])) return;
     vivo.mensajes.splice(lugar, 0, m);
     if (eraAnclado && !vivo.anclado) vivo.anclado = m.id;
+    pudo = true;
   });
+  if (!pudo) {
+    aviso(t('chat.noDeshacer'));
+    return;
+  }
   if (chat && mostrando(chat)) pintarHilo(chat);
 }
 
@@ -798,17 +879,23 @@ function editar(chat, m, turno) {
       turnoDe(m.id)?.querySelector('[data-accion="editar"]')?.focus({ preventScroll: true });
       return;
     }
-    const antes = focoActual();
-    const i = chat.mensajes.indexOf(m);
-    nuevaVersion(chat, i, { texto: limpio, fecha: Date.now() });
-    const modelo = estado.modelo || 'auto';
-    const respuesta = { id: nuevoId(), rol: 'asistente', texto: '', fecha: Date.now(), pedido: modelo, pendiente: true };
-    chat.mensajes.push(respuesta);
-    guardar(chat, { tocar: true });
-    pintarHilo(chat);
-    irAlFinal();
-    rescatarFoco(antes); // con Enter en el editor, a la caja; tocando "Guardar y responder", se suelta
-    responder(chat, respuesta, envio, { modelo, origen: modelo === 'auto' ? 'auto' : 'manual' });
+    let respuesta = null;
+    try {
+      const antes = focoActual();
+      const i = chat.mensajes.indexOf(m);
+      nuevaVersion(chat, i, { texto: limpio, fecha: Date.now() });
+      callarSiSeFue(chat);
+      const modelo = estado.modelo || 'auto';
+      respuesta = { id: nuevoId(), rol: 'asistente', texto: '', fecha: Date.now(), pedido: modelo, pendiente: true };
+      chat.mensajes.push(respuesta);
+      guardar(chat, { tocar: true });
+      pintarHilo(chat);
+      irAlFinal();
+      rescatarFoco(antes); // con Enter en el editor, a la caja; tocando "Guardar y responder", se suelta
+      responder(chat, respuesta, envio, { modelo, origen: modelo === 'auto' ? 'auto' : 'manual' });
+    } catch (error) {
+      soltarPorError(chat, respuesta, envio, error);
+    }
   };
   area.addEventListener('input', crecer);
   area.addEventListener('keydown', (ev) => {
@@ -833,6 +920,7 @@ function irAVersion(chat, m, accion) {
   const i = chat.mensajes.indexOf(m);
   if (!cambiarVersion(chat, i, m.version + (accion === 'anterior' ? -1 : 1))) return;
   if (hablando?.mensajeId === m.id) callarVoz();
+  callarSiSeFue(chat);
   comparaciones.delete(m.id);
   guardar(chat);
   pintarHilo(chat);
