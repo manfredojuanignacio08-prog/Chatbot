@@ -1,10 +1,12 @@
 // La conversación: mandar y recibir en vivo, detener, reintentar, comparar, versiones (ramas),
 // acciones por mensaje, el momento Quantum y las rutas #/ (chat nuevo) y #/chat/<id>.
-// Todo se guarda en el almacén del navegador. Otros módulos cambian un chat con cambiarChat().
+// Todo se guarda en el almacén del navegador. Otros módulos cambian un chat con cambiarChat() y,
+// antes de borrarlo o archivarlo, esperan a detener(id).
 //
 // Eventos que manda en window:
 //   quantum:chats       { id }                        se guardó, creó o cambió un chat
-//   quantum:respuesta   { chatId, mensajeId }         terminó una respuesta (aunque el chat no se vea)
+//   quantum:respuesta   { chatId, mensajeId }         terminó una respuesta (aunque el chat no se vea;
+//                                                     entonces el chat ya quedó con noLeido: true)
 //   quantum:valoracion  { chatId, mensajeId, valor }  "me gusta" o "no me gusta"
 //   quantum:abrir-claves { proveedor }                pidió "Tus claves" o "Agregá tu clave" (cancelable)
 import { t } from './textos.js';
@@ -12,7 +14,7 @@ import { icono } from './marca.js';
 import { estado, actualizarCaja, mostrarRuta } from './app.js';
 import { api, datosDeRespuesta, leerError } from './api.js';
 import { leerEventos } from './sse.js';
-import { abrirAlmacen } from './almacen.js';
+import { almacenDeLaApp } from './almacen.js';
 import { ambiente, movimientoReducido } from './luz.js';
 import { abrirInfo, abrirMenu, aviso, conTransicion } from './flotantes.js';
 import {
@@ -47,11 +49,13 @@ export function tituloDe(texto) {
   return palabras.length > LARGO_TITULO ? `${palabras.slice(0, LARGO_TITULO - 1).trimEnd()}…` : palabras;
 }
 
+// Un chat nuevo es del proyecto de "Nuevo chat en <proyecto>" (estado.proyectoNuevo), si lo hay.
 function crearChat(primerTexto) {
   const ahora = Date.now();
   return {
-    id: nuevoId(), proyectoId: null, titulo: tituloDe(primerTexto), fijado: false, modelo: 'auto',
-    anclado: null, artefactos: [], mensajes: [], creado: ahora, actualizado: ahora,
+    id: nuevoId(), proyectoId: estado.proyectoNuevo ?? null, titulo: tituloDe(primerTexto), fijado: false,
+    noLeido: false, archivado: false, modelo: 'auto', anclado: null, artefactos: [], mensajes: [], creado: ahora,
+    actualizado: ahora,
   };
 }
 
@@ -148,24 +152,31 @@ export async function cambiarChat(id, cambio) {
 
 export const chatActual = () => actual;
 
-// Si el chat tiene una respuesta (o una comparación) en curso: antes de borrarlo, detener(id).
+// Lee un chat (el que está en memoria, si lo está). Para mirar: los cambios van por cambiarChat().
+export const obtenerChat = (id) => cargarChat(id);
+
+// Si el chat tiene una respuesta (o una comparación) en curso: antes de borrarlo, await detener(id).
 export const respondiendo = (id) => enCurso.has(id);
 
 // Marca el chat como ocupado en el momento, antes de cualquier await: así un doble clic, un Enter
 // o un reintento no arrancan un segundo pedido. Un solo AbortController corta todo el envío (la
-// respuesta o las columnas de comparar). Devuelve null si ya estaba ocupado.
+// respuesta o las columnas de comparar). envio.fin se cumple cuando se liberó y se guardó lo último.
+// Devuelve null si ya estaba ocupado.
 function ocupar(chatId) {
   if (enCurso.has(chatId)) return null;
-  const envio = { control: new AbortController() };
+  let soltar;
+  const envio = { control: new AbortController(), fin: new Promise((r) => { soltar = r; }) };
+  envio.soltar = soltar;
   enCurso.set(chatId, envio);
   actualizarEstadoCaja();
   return envio;
 }
 
-// Solo lo libera el envío que lo ocupó.
-function liberar(chatId, envio) {
+// Solo lo libera el envío que lo ocupó. guardado: el guardar() de lo último que llegó, si lo hay.
+function liberar(chatId, envio, guardado) {
   if (enCurso.get(chatId) === envio) enCurso.delete(chatId);
   actualizarEstadoCaja();
+  Promise.resolve(guardado).then(envio.soltar, envio.soltar);
 }
 
 // Si algo falla entre ocupar() y responder() (pintar, armar la versión), el lugar se libera igual y
@@ -176,8 +187,7 @@ function soltarPorError(chat, m, envio, error) {
     delete m.pendiente;
     if (!m.texto) m.error = { tipo: 'proveedor', mensaje: '' };
   }
-  liberar(chat.id, envio);
-  guardar(chat);
+  liberar(chat.id, envio, guardar(chat));
   try {
     if (mostrando(chat)) pintarHilo(chat);
   } catch (otro) {
@@ -520,8 +530,9 @@ async function recibir(chat, m, envio, { modelo, origen, momento = false, alMost
 
 function terminar(chat, m, envio) {
   porPintar.delete(m.id);
-  liberar(chat.id, envio);
-  guardar(chat, { tocar: true });
+  // Una respuesta que llega a un chat que no se está viendo lo deja con el punto de "no leído".
+  if (!mostrando(chat)) chat.noLeido = true;
+  liberar(chat.id, envio, guardar(chat, { tocar: true }));
   if (mostrando(chat)) {
     const seguir = cercaDelFinal();
     repintar(chat, m);
@@ -537,8 +548,13 @@ function terminar(chat, m, envio) {
   window.dispatchEvent(new CustomEvent('quantum:respuesta', { detail: { chatId: chat.id, mensajeId: m.id } }));
 }
 
+// Corta la respuesta (o la comparación) en curso del chat. La promesa se cumple cuando quedó
+// liberado y guardado lo que llegó: recién ahí se lo puede borrar sin que vuelva.
 export function detener(chatId = chatDeLaCaja()?.id) {
-  enCurso.get(chatId)?.control.abort();
+  const envio = enCurso.get(chatId);
+  if (!envio) return Promise.resolve();
+  envio.control.abort();
+  return envio.fin;
 }
 
 // Vuelve a pedir la respuesta m: si no tenía texto (error, vacía) se reemplaza; si tenía, suma una versión.
@@ -980,6 +996,10 @@ function alTocarHilo(ev) {
 function mostrarChat(chat) {
   actual = chat;
   vivos.set(chat.id, chat);
+  if (chat.noLeido) {
+    chat.noLeido = false; // abrirlo es leerlo
+    guardar(chat);
+  }
   pintarHilo(chat);
   ambiente(colorDelChat(chat));
   actualizarEstadoCaja();
@@ -1016,7 +1036,7 @@ async function alCambiarRuta({ detail: ruta }) {
 // ---- arranque ----
 
 export function iniciarConversacion() {
-  almacen = abrirAlmacen();
+  almacen = almacenDeLaApp();
   const caja = $('caja');
   const texto = $('texto');
   caja.addEventListener('submit', (ev) => {

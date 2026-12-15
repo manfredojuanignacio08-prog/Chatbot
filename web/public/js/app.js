@@ -1,10 +1,13 @@
 // Arranque de Quantum: textos e íconos, tema, vistas, barra lateral, rutas y el inicio con el átomo.
-// La conversación (Tarea 13, chat.js), la lista de chats (14), el selector y la configuración (15)
-// y los plugins (16) se montan sobre este armazón.
+// La conversación (Tarea 13, chat.js), la lista de chats, las páginas y la paleta (14, barra.js,
+// paginas.js y paleta.js), el selector y la configuración (15) y los plugins (16) se montan sobre
+// este armazón.
 //
-// Eventos que manda en window: quantum:ruta { nombre: 'inicio' } | { nombre: 'chat', id },
-// quantum:vista { vista } (ya aplicada en <div class="app" data-vista>) y quantum:modelos (llegó
-// /api/modelos: estado.modelos, estado.ias, estado.proveedores y estado.cadenas ya están).
+// Rutas: #/ (inicio), #/chat/<id>, y las páginas #/chats, #/proyectos, #/proyecto/<id> y #/artefactos.
+// Eventos que manda en window: quantum:ruta { nombre: 'inicio' } | { nombre: 'chat', id } |
+// { nombre: 'pagina', pagina, id? }, quantum:vista { vista } (ya aplicada en <div class="app"
+// data-vista>) y quantum:modelos (llegó /api/modelos: estado.modelos, estado.ias,
+// estado.proveedores y estado.cadenas ya están).
 import { t, TEXTOS, ES_MAC, aplicarTextos } from './textos.js';
 import { icono, ponerIconos } from './marca.js';
 import { iniciarLuz, ambiente, alCambiarMovimiento } from './luz.js';
@@ -13,6 +16,9 @@ import { aviso, conTransicion } from './flotantes.js';
 import { api } from './api.js';
 // chat.js también importa de este módulo: solo usa lo de acá adentro de funciones, después del arranque.
 import { iniciarConversacion } from './chat.js';
+import { iniciarListaDeChats } from './barra.js';
+import { iniciarPaginas } from './paginas.js';
+import { iniciarPaleta } from './paleta.js';
 
 const CLAVES = { tema: 'quantum.tema', vista: 'quantum.vista', barra: 'quantum.barra', movimiento: 'quantum.movimiento' };
 const VISTAS = ['normal', 'detallada', 'enfoque'];
@@ -36,6 +42,7 @@ export const estado = {
   ruta: { nombre: 'inicio' },
   atomo: null,
   enviando: false, // la caja está esperando una respuesta (Mandar es Detener)
+  proyectoNuevo: null, // id del proyecto de "Nuevo chat en <proyecto>": el chat que se cree es suyo
 };
 
 const $ = (id) => document.getElementById(id);
@@ -174,7 +181,8 @@ function abrirCapa() {
   bPlegar.focus();
 }
 
-function cerrarCapa({ devolverFoco = true } = {}) {
+// Exportada para quien navega sin pasar por la barra (la paleta, por ejemplo).
+export function cerrarCapa({ devolverFoco = true } = {}) {
   if (!capaAbierta()) return;
   app.removeAttribute('data-barra-abierta');
   actualizarBarra();
@@ -226,7 +234,8 @@ function iniciarBarra() {
     // Un botón que abre un menú (el ⋯ de cada chat) deja la capa abierta.
     if (elegido && !elegido.hasAttribute('aria-haspopup')) cerrarCapa();
   }, true);
-  $('b-nuevo').addEventListener('click', nuevoChat);
+  // Con el teclado, el foco va a la caja; tocando o con el mouse no (en el celular abriría el teclado).
+  $('b-nuevo').addEventListener('click', (ev) => nuevoChat({ teclado: ev.detail === 0 || ev.currentTarget.matches(':focus-visible') }));
   angosta.addEventListener('change', () => {
     if (!angosta.matches) app.removeAttribute('data-barra-abierta');
     actualizarBarra();
@@ -234,9 +243,18 @@ function iniciarBarra() {
   actualizarBarra();
 }
 
-function nuevoChat() {
+export function nuevoChat({ teclado = true } = {}) {
+  ponerProyectoNuevo(null);
   if (location.hash === '#/') mostrarRuta(); else location.hash = '#/';
-  $('texto').focus();
+  if (teclado) $('texto').focus();
+}
+
+// "Nuevo chat en <proyecto>": el inicio lo muestra arriba de la caja y el chat que se cree es suyo.
+// proyecto: { id, nombre } o null.
+export function ponerProyectoNuevo(proyecto) {
+  estado.proyectoNuevo = proyecto?.id ?? null;
+  $('en-proyecto-texto').textContent = proyecto ? t('proyectos.nuevoChatEn', proyecto.nombre) : '';
+  $('en-proyecto').hidden = !proyecto;
 }
 
 function iniciarTeclado() {
@@ -256,13 +274,21 @@ function iniciarTeclado() {
   });
 }
 
-// ---- rutas: #/ (inicio) y #/chat/<id> ----
+// ---- rutas: #/ (inicio), #/chat/<id> y las páginas ----
+
+const PAGINAS = ['chats', 'proyectos', 'artefactos'];
 
 function leerRuta() {
-  const m = /^#\/chat\/([^/]+)$/.exec(location.hash);
+  const hash = location.hash;
+  const m = /^#\/(chat|proyecto)\/([^/]+)$/.exec(hash);
   if (m) {
-    try { return { nombre: 'chat', id: decodeURIComponent(m[1]) }; } catch { /* id mal formado: al inicio */ }
+    try {
+      const id = decodeURIComponent(m[2]);
+      return m[1] === 'chat' ? { nombre: 'chat', id } : { nombre: 'pagina', pagina: 'proyecto', id };
+    } catch { /* id mal formado: al inicio */ }
   }
+  const pagina = /^#\/([a-z]+)$/.exec(hash)?.[1];
+  if (PAGINAS.includes(pagina)) return { nombre: 'pagina', pagina };
   return { nombre: 'inicio' };
 }
 
@@ -272,8 +298,16 @@ export function mostrarRuta() {
   const ruta = leerRuta();
   estado.ruta = ruta;
   const enChat = ruta.nombre === 'chat';
+  const enPagina = ruta.nombre === 'pagina';
   const caja = $('caja');
   const conFoco = caja.contains(document.activeElement) ? document.activeElement : null;
+  app.dataset.ruta = ruta.nombre;
+  // Ir a otro lado cierra la capa de la barra del celular (lo que se eligió ya está en pantalla).
+  cerrarCapa({ devolverFoco: false });
+  // "Nuevo chat en <proyecto>" vale solo mientras se está en el inicio.
+  if (ruta.nombre !== 'inicio') ponerProyectoNuevo(null);
+  $('charla').hidden = enPagina;
+  $('pagina').hidden = !enPagina;
   $('inicio').hidden = enChat;
   $('hilo').hidden = !enChat;
   $('abajo').hidden = !enChat;
@@ -481,6 +515,13 @@ function arrancar() {
   iniciarCaja();
   iniciarEtiquetas();
   iniciarConversacion();
+  iniciarListaDeChats();
+  iniciarPaginas();
+  iniciarPaleta();
+  $('b-sin-proyecto').addEventListener('click', (ev) => {
+    ponerProyectoNuevo(null);
+    if (ev.detail === 0 || ev.currentTarget.matches(':focus-visible')) $('texto').focus();
+  });
   window.addEventListener('hashchange', mostrarRuta);
   mostrarRuta();
 

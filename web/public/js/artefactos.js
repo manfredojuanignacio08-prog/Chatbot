@@ -43,7 +43,10 @@ function leerInfo(info) {
   return { lenguaje, nombre };
 }
 
-export const nombreDeLenguaje = (lenguaje) => LENGUAJES[lenguaje]?.[0] || (lenguaje ? lenguaje.toUpperCase() : t('artefactos.texto'));
+// Los lenguajes de texto plano ("text", "txt") se muestran como "Texto", no como "TEXT".
+export const nombreDeLenguaje = (lenguaje) => (LENGUAJES[lenguaje]
+  ? LENGUAJES[lenguaje][0] || t('artefactos.texto')
+  : (lenguaje ? lenguaje.toUpperCase() : t('artefactos.texto')));
 const extensionDe = (lenguaje) => LENGUAJES[lenguaje]?.[1] || (/^[a-z0-9]{1,8}$/.test(lenguaje) ? lenguaje : 'txt');
 const contarLineas = (codigo) => (codigo ? codigo.split('\n').length : 0);
 

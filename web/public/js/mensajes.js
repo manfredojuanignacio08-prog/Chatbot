@@ -45,10 +45,18 @@ function boton(accion, clase, texto) {
   return b;
 }
 
-function botonIcono(accion, nombreIcono, etiqueta, { presionado } = {}) {
+// Los botones que abren un menú lo dicen desde que se crean (aria-haspopup), no recién al abrirlo.
+function marcarMenu(b) {
+  b.setAttribute('aria-haspopup', 'menu');
+  b.setAttribute('aria-expanded', 'false');
+  return b;
+}
+
+function botonIcono(accion, nombreIcono, etiqueta, { presionado, menu = false } = {}) {
   const b = boton(accion, 'icono');
   b.setAttribute('aria-label', etiqueta);
   b.title = etiqueta;
+  if (menu) marcarMenu(b);
   if (presionado !== undefined) b.setAttribute('aria-pressed', String(Boolean(presionado)));
   b.insertAdjacentHTML('beforeend', icono(nombreIcono));
   return b;
@@ -194,6 +202,7 @@ function crearError(error) {
   acciones.forEach(([accion, texto, proveedor], k) => {
     const b = boton(accion, k === 0 ? 'boton chico' : 'boton borde chico', texto);
     if (proveedor) b.dataset.proveedor = proveedor;
+    if (accion === 'otro') marcarMenu(b);
     fila.append(b);
   });
   caja.append(fila);
@@ -233,9 +242,9 @@ function crearHerramientas(m, { completas, leyendo = false }) {
       botonIcono('voz', 'voz', t('mensaje.voz'), { presionado: leyendo }),
       botonIcono('bien', 'bien', t('mensaje.bien'), { presionado: m.valoracion === 'bien' }),
       botonIcono('mal', 'mal', t('mensaje.mal'), { presionado: m.valoracion === 'mal' }),
-      botonIcono('reintentar-con', 'reintentar', t('mensaje.reintentarCon')),
+      botonIcono('reintentar-con', 'reintentar', t('mensaje.reintentarCon'), { menu: true }),
       botonIcono('comparar', 'columnas', t('mensaje.comparar')),
-      botonIcono('mas', 'puntos', t('mensaje.mas')),
+      botonIcono('mas', 'puntos', t('mensaje.mas'), { menu: true }),
     );
   }
   const ramas = crearRamas(m);
