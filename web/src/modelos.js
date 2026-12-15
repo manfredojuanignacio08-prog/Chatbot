@@ -73,8 +73,20 @@ export const CATALOGO = [
   modelo('cloudflare', '@cf/zai-org/glm-5.3', 'GLM 5.3', 'Z.ai', 'Código y agentes', T, 470),
 ];
 
+// Las cadenas de Auto: los modelos de la casa que prueba, en orden, para cada intención.
+// armarCadena (auto.js) las usa y GET /api/modelos las publica para el "por qué" y para comparar.
+// Un modelo pesado se saltea si ya no quedan pesados; con clave propia, en código va primero la propia.
+export const CADENAS_AUTO = {
+  codigo: [
+    'cloudflare:@cf/moonshotai/kimi-k2.7-code', 'groq:openai/gpt-oss-120b', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017',
+  ],
+  razonar: ['groq:openai/gpt-oss-120b', 'gemini:gemini-3.8-flash', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017'],
+  charla: ['groq:openai/gpt-oss-20b', 'gemini:gemini-3.5-flash-lite', 'cloudflare:@cf/google/gemma-4-26b-a4b-it'],
+};
+
 // Para GET /api/modelos: nunca expone el nombre del secreto.
 export function catalogoPublico() {
   const proveedores = Object.entries(PROVEEDORES).map(([id, { secreto, ...resto }]) => ({ id, ...resto }));
-  return { proveedores, modelos: CATALOGO };
+  const cadenas = Object.fromEntries(Object.entries(CADENAS_AUTO).map(([intencion, ids]) => [intencion, [...ids]]));
+  return { proveedores, modelos: CATALOGO, cadenas };
 }

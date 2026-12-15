@@ -1,5 +1,5 @@
 // Modo Auto: detecta la intención de un mensaje y arma la cadena ordenada de modelos a probar.
-import { CATALOGO, PROVEEDORES } from './modelos.js';
+import { CADENAS_AUTO, CATALOGO, PROVEEDORES } from './modelos.js';
 
 const normalizar = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -57,23 +57,16 @@ export async function clasificarConIA(texto, env, fetchImpl = fetch) {
 }
 
 const PRIORIDAD_PROPIOS = ['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter'];
-const ENTRADAS_CODIGO = [
-  'cloudflare:@cf/moonshotai/kimi-k2.7-code', 'groq:openai/gpt-oss-120b', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017',
-];
-const CADENAS = {
-  codigo: { ids: ENTRADAS_CODIGO, motivo: 'porque es código' },
-  razonar: {
-    ids: ['groq:openai/gpt-oss-120b', 'gemini:gemini-3.8-flash', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017'],
-    motivo: 'porque pide pensar más',
-  },
-  charla: {
-    ids: ['groq:openai/gpt-oss-20b', 'gemini:gemini-3.5-flash-lite', 'cloudflare:@cf/google/gemma-4-26b-a4b-it'],
-    motivo: 'para responder rápido',
-  },
+const MOTIVOS = {
+  codigo: 'porque es código',
+  razonar: 'porque pide pensar más',
+  charla: 'para responder rápido',
 };
 
 export function armarCadena({ intencion, clavesPropias, pesadosDisponibles }) {
-  const { ids, motivo } = CADENAS[intencion] ?? CADENAS.charla;
+  const clave = Object.hasOwn(CADENAS_AUTO, intencion) ? intencion : 'charla';
+  const ids = CADENAS_AUTO[clave];
+  const motivo = MOTIVOS[clave];
   const cadena = [];
   if (intencion === 'codigo') {
     const p = PRIORIDAD_PROPIOS.find((x) => clavesPropias?.has(x) && PROVEEDORES[x] && !PROVEEDORES[x].casa);

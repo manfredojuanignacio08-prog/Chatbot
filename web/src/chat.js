@@ -113,10 +113,11 @@ export async function manejarChat(request, env) {
   // 1. La cadena de modelos a probar, en orden.
   let cadena;
   let motivo;
+  let intencion = null; // solo en Auto: 'codigo' | 'razonar' | 'charla'
   if (pedido.modelo === 'auto') {
     const estado = await estadoCupo(db, { dia, quien });
     const texto = pedido.mensajes.at(-1).texto;
-    let intencion = detectarIntencion(texto);
+    intencion = detectarIntencion(texto);
     // Sin cupo de la casa no se gasta una consulta de la casa en clasificar.
     if (intencion === null) {
       intencion = estado.mensaje.usados < estado.mensaje.limite ? await clasificarConIA(texto, env, fetchImpl) : 'charla';
@@ -202,6 +203,7 @@ export async function manejarChat(request, env) {
         'x-quantum-motivo': encodeURIComponent(motivoFinal),
         'x-quantum-casa': paso.casa ? '1' : '0',
       };
+      if (intencion) encabezados['x-quantum-intencion'] = intencion;
       if (recortado) encabezados['x-quantum-recortado'] = '1';
       return new Response(respuesta.body, { status: 200, headers: encabezados });
     } catch (e) {

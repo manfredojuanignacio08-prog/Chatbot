@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../../src/index.js';
 import { crearEntorno } from '../ayudas/entorno.mjs';
 import { CATALOGO, PROVEEDORES } from '../../src/modelos.js';
+import { armarCadena } from '../../src/auto.js';
 
 test('los ids son únicos y tienen la forma proveedor:modelo', () => {
   const ids = CATALOGO.map((m) => m.id);
@@ -42,4 +43,17 @@ test('GET /api/modelos no devuelve ningún campo "secreto"', async () => {
   assert.ok(!JSON.stringify(cuerpo).includes('secreto'));
   assert.equal(cuerpo.modelos.length, CATALOGO.length);
   assert.ok(cuerpo.proveedores.find((p) => p.id === 'groq'));
+});
+
+test('GET /api/modelos trae cadenas: la lista de Auto para cada intención, igual a la que arma el Worker', async () => {
+  const r = await worker.fetch(new Request('https://q.test/api/modelos'), crearEntorno());
+  const { cadenas } = await r.json();
+  assert.deepEqual(Object.keys(cadenas).sort(), ['charla', 'codigo', 'razonar']);
+  const ids = new Set(CATALOGO.map((m) => m.id));
+  for (const [intencion, lista] of Object.entries(cadenas)) {
+    assert.ok(Array.isArray(lista) && lista.length > 0, intencion);
+    for (const id of lista) assert.ok(ids.has(id), `${intencion}: ${id}`);
+    const { cadena } = armarCadena({ intencion, clavesPropias: new Set(), pesadosDisponibles: true });
+    assert.deepEqual(lista, cadena.map((p) => p.id), intencion);
+  }
 });

@@ -100,6 +100,43 @@ test('auto con "hola" responde con gpt-oss-20b y motivo "para responder rápido"
   ]);
 });
 
+test('x-quantum-intencion sale en Auto con la intención que usó; con un modelo elegido a mano no sale', async () => {
+  const { fetchSimulado } = simular({ [URL_GROQ]: sse });
+  const { ai } = simularAI({ [KIMI_CODE]: SSE });
+  const env = crearEntorno({ fetchSimulado, ai });
+
+  const charla = await enviar(env, hola);
+  assert.equal(charla.headers.get('x-quantum-intencion'), 'charla');
+  await charla.text();
+
+  const deCodigo = await enviar(env, codigo);
+  assert.equal(deCodigo.headers.get('x-quantum-intencion'), 'codigo');
+  await deCodigo.text();
+
+  const elegido = await enviar(env, { ...hola, modelo: 'groq:openai/gpt-oss-20b' });
+  assert.equal(elegido.status, 200);
+  assert.equal(elegido.headers.get('x-quantum-intencion'), null);
+  await elegido.text();
+});
+
+test('x-quantum-intencion lleva lo que dijo el clasificador cuando el texto no alcanza para decidir', async () => {
+  const pedidos = [];
+  const fetchSimulado = async (url, init) => {
+    const cuerpo = JSON.parse(init.body);
+    pedidos.push(cuerpo.stream ? 'chat' : 'clasificar');
+    if (url !== URL_GROQ) return new Response('inesperado', { status: 599 });
+    if (!cuerpo.stream) return Response.json({ choices: [{ message: { content: 'razonar' } }] });
+    return sse();
+  };
+  const env = crearEntorno({ fetchSimulado });
+  const r = await enviar(env, { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'hola '.repeat(60) }] });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-quantum-intencion'), 'razonar');
+  assert.equal(r.headers.get('x-quantum-modelo'), 'groq:openai/gpt-oss-120b');
+  await r.text();
+  assert.deepEqual(pedidos, ['clasificar', 'chat']);
+});
+
 test('si Groq da 429, Auto pasa a Gemini: x-quantum-modelo es Gemini y el motivo termina en "GPT-OSS 20B no respondió"', async () => {
   const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: falla(429), [URL_GEMINI]: sse });
   const env = crearEntorno({ fetchSimulado });
