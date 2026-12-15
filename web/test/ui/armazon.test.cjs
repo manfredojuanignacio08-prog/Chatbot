@@ -590,6 +590,34 @@ test('el aviso no se va mientras tiene el foco, y al irse no queda nada que se p
   });
 });
 
+test('tocar Deshacer o cambiar el aviso con el foco puesto por el puntero no lleva el foco a la caja', async () => {
+  await abrirApp(async (pagina) => {
+    // Con el dedo: Deshacer suelta el foco (en el celular, el foco en la caja abriría el teclado).
+    await pagina.evaluate(async () => {
+      const { aviso } = await import('/js/flotantes.js');
+      aviso('Chat archivado', { deshacer: () => { window.__deshecho = true; } });
+    });
+    await pagina.getByRole('button', { name: 'Deshacer' }).tap();
+    assert.equal(await pagina.evaluate(() => window.__deshecho), true);
+    assert.equal(await pagina.evaluate(() => document.activeElement === document.body), true);
+
+    // Con el mouse apretado sobre Deshacer (foco sin :focus-visible), un aviso nuevo tampoco va a la caja.
+    await pagina.evaluate(async () => {
+      const { aviso } = await import('/js/flotantes.js');
+      aviso('Chat movido', { deshacer: () => {} });
+    });
+    await pagina.getByRole('button', { name: 'Deshacer' }).hover();
+    await pagina.mouse.down();
+    assert.equal(await pagina.evaluate(() => document.activeElement.textContent), 'Deshacer');
+    await pagina.evaluate(async () => {
+      const { aviso } = await import('/js/flotantes.js');
+      aviso('Otro aviso');
+    });
+    assert.notEqual(await pagina.evaluate(() => document.activeElement.id), 'texto');
+    await pagina.mouse.up();
+  }, { ancho: 390, alto: 844, contexto: { hasTouch: true } });
+});
+
 test('en la capa del celular, un botón que abre un menú no cierra la barra', async () => {
   await abrirApp(async (pagina) => {
     await pagina.getByRole('button', { name: 'Abrir la barra' }).click();
@@ -671,4 +699,14 @@ test('la Q del favicon cambia de tinta en modo oscuro', () => {
   const svg = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'favicon.svg'), 'utf8');
   assert.match(svg, /@media\s*\(prefers-color-scheme:\s*dark\)/);
   assert.match(svg, /#ECEEFA/i);
+});
+
+test('la Q del favicon tiene la tinta clara en atributos: se ve aunque la CSP bloquee su <style>', () => {
+  const svg = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'favicon.svg'), 'utf8');
+  assert.match(svg, /<circle class="trazo"[^>]*\sstroke="#14162B"/);
+  assert.match(svg, /<circle class="relleno"[^>]*\sfill="#14162B"/);
+  // El <style> solo cambia la tinta en modo oscuro: afuera del @media no pone colores.
+  const estilo = /<style>([\s\S]*?)<\/style>/.exec(svg)[1];
+  const fueraDelMedia = estilo.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+  assert.doesNotMatch(fueraDelMedia, /#[0-9a-f]{3,6}/i);
 });

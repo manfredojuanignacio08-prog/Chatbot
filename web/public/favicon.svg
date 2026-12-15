@@ -1,7 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
   <style>
-    .trazo{stroke:#14162B}
-    .relleno{fill:#14162B}
     @media (prefers-color-scheme: dark){.trazo{stroke:#ECEEFA}.relleno{fill:#ECEEFA}}
   </style>
   <defs>
@@ -10,7 +8,7 @@
       <stop offset=".6" stop-color="#178C54"/><stop offset=".8" stop-color="#2E5FDB"/><stop offset="1" stop-color="#5B45D3"/>
     </linearGradient>
   </defs>
-  <circle class="trazo" cx="12" cy="12" r="8" fill="none" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="42.27 8" stroke-dashoffset="40"/>
+  <circle class="trazo" cx="12" cy="12" r="8" fill="none" stroke="#14162B" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="42.27 8" stroke-dashoffset="40"/>
   <circle cx="18.4" cy="18.4" r="2.9" fill="url(#e)"/>
-  <circle class="relleno" cx="12" cy="12" r="2.1"/>
+  <circle class="relleno" cx="12" cy="12" r="2.1" fill="#14162B"/>
 </svg>

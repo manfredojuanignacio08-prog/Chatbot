@@ -210,6 +210,18 @@ function obtenerAviso() {
   return el;
 }
 
+// Cuando el aviso se va o cambia con el foco adentro: si el foco llegó con el teclado vuelve a la
+// caja; si llegó tocando o con el mouse se suelta (en el celular, la caja abriría el teclado).
+function focoDelAviso(el) {
+  const activo = document.activeElement;
+  if (!activo || !el.contains(activo)) return null;
+  return activo.matches(':focus-visible') ? 'teclado' : 'puntero';
+}
+function moverFocoTrasAviso(origen) {
+  if (origen === 'teclado') document.getElementById('texto')?.focus({ preventScroll: true });
+  else if (origen === 'puntero') document.activeElement?.blur();
+}
+
 // Saca el aviso y, después de la salida, lo vacía: así el botón "Deshacer" invisible
 // no queda ni en el orden del Tab ni para el lector de pantalla.
 function ocultarAviso() {
@@ -217,7 +229,7 @@ function ocultarAviso() {
   clearTimeout(tLimpiar);
   const el = document.getElementById('aviso');
   if (!el) return;
-  if (el.contains(document.activeElement)) document.getElementById('texto')?.focus({ preventScroll: true });
+  moverFocoTrasAviso(focoDelAviso(el));
   encima.foco = false;
   encima.puntero = false;
   el.classList.remove('ver');
@@ -231,9 +243,9 @@ export function aviso(texto, { deshacer } = {}) {
   clearTimeout(tLimpiar);
   const span = document.createElement('span');
   span.textContent = texto;
-  const conFoco = el.contains(document.activeElement);
+  const origen = focoDelAviso(el);
   el.replaceChildren(span);
-  if (conFoco) document.getElementById('texto')?.focus({ preventScroll: true });
+  moverFocoTrasAviso(origen);
   encima.foco = false;
   msAviso = deshacer ? MS_AVISO_DESHACER : MS_AVISO;
   if (deshacer) {
