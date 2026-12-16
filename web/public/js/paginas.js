@@ -28,6 +28,7 @@ let anterior = null; // la página de antes (desde Proyectos, "Volver" de un pro
 let desdeProyectos = false;
 let pintada = null; // { pagina, id } de lo que se ve, para refrescar sus listas cuando cambian los datos
 let filtroChats = 'todos';
+let filtroAlAbrir = null; // "Ver" archivados de Configuración: la página Chats abre con ese filtro
 let conMenu = false; // con el menú del proyecto abierto la página no se rearma (perdería su botón)
 let atrasada = false;
 let menuVivo = 0; // solo el último menú abierto suelta la espera (como en la barra)
@@ -110,7 +111,8 @@ async function listaDeChats() {
 }
 
 function pintarChats() {
-  filtroChats = 'todos';
+  filtroChats = filtroAlAbrir ?? 'todos';
+  filtroAlAbrir = null;
   const [volver, cab] = cabecera('chats', t('paginas.chats'), '',
     boton('exportar', 'boton borde chico', t('datos.exportar'), 'descargar'),
     boton('importar', 'boton borde chico', t('datos.importar'), 'subir'));
@@ -632,6 +634,16 @@ export function iniciarPaginas() {
   window.addEventListener('quantum:ruta', alCambiarRuta);
   window.addEventListener('quantum:chats', programarRefresco);
   window.addEventListener('quantum:proyectos', programarRefresco);
+}
+
+// Para Configuración > Privacidad y datos: abre Chats con los archivados.
+export function verArchivados() {
+  filtroAlAbrir = 'archivados';
+  if (location.hash === '#/chats' && pintada?.pagina === 'chats') {
+    pintar({ nombre: 'pagina', pagina: 'chats' });
+    return;
+  }
+  location.hash = '#/chats';
 }
 
 // Para la paleta: abre Proyectos con el formulario de un proyecto nuevo.

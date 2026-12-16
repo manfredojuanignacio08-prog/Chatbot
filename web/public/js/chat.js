@@ -7,7 +7,8 @@
 //   quantum:chats       { id }                        se guardó, creó o cambió un chat
 //   quantum:respuesta   { chatId, mensajeId }         terminó una respuesta (aunque el chat no se vea;
 //                                                     entonces el chat ya quedó con noLeido: true)
-//   quantum:valoracion  { chatId, mensajeId, valor }  "me gusta" o "no me gusta"
+//   quantum:valoracion  { chatId, mensajeId, valor }  "me gusta" o "no me gusta" (cancelable: quien lo
+//                                                     atiende, como la caja de comentarios, da las gracias)
 //   quantum:abrir-claves { proveedor }                pidió "Tus claves" o "Agregá tu clave" (cancelable)
 import { t } from './textos.js';
 import { icono } from './marca.js';
@@ -22,6 +23,9 @@ import {
   pintarVivo, textoPlano,
 } from './mensajes.js';
 import { abrirPanel, artefactosDe, cerrarPanel } from './artefactos.js';
+import { mandarConEnter, vozParaLeer } from './ajustes.js';
+// dialogos.js también importa de este módulo: solo se usa adentro de funciones, después del arranque.
+import { ponerModelo } from './dialogos.js';
 
 const MS_ENTRE_PINTADOS = 50; // el texto en vivo se repinta como mucho unas 20 veces por segundo
 const CERCA_DEL_FINAL = 120; // px: si la persona está leyendo más arriba, no se la arrastra hacia abajo
@@ -46,7 +50,7 @@ const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().t
 // Las primeras 6 palabras del primer mensaje.
 export function tituloDe(texto) {
   const palabras = String(texto).replace(/[#*_`>~[\]]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 6).join(' ');
-  return palabras.length > LARGO_TITULO ? `${palabras.slice(0, LARGO_TITULO - 1).trimEnd()}…` : palabras;
+  return acortar(palabras, LARGO_TITULO);
 }
 
 // Un chat nuevo es del proyecto de "Nuevo chat en <proyecto>" (estado.proyectoNuevo), si lo hay.
@@ -575,6 +579,15 @@ export function detener(chatId = chatDeLaCaja()?.id) {
   return envio.fin;
 }
 
+// Corta todo lo que está respondiendo (en cualquier chat) y deja de esperar el chat que nace en el
+// inicio. Se cumple cuando todo quedó guardado: recién ahí se puede borrar todo sin que vuelva nada.
+export async function detenerTodo() {
+  naciente = null;
+  callarVoz();
+  await Promise.all([...enCurso.keys()].map((id) => detener(id)));
+  actualizarEstadoCaja();
+}
+
 // Vuelve a pedir la respuesta m: si no tenía texto (error, vacía) se reemplaza; si tenía, suma una versión.
 async function regenerar(chat, m, { modelo, origen }) {
   const i = chat.mensajes.indexOf(m);
@@ -762,7 +775,14 @@ function leerEnVoz(m) {
   callarVoz();
   if (eraEste) return;
   const dicho = new SpeechSynthesisUtterance(textoPlano(m.texto));
-  dicho.lang = 'es-AR';
+  // La voz de Configuración, si sigue en este navegador; si no, la que elija el navegador en español.
+  const elegida = vozParaLeer();
+  if (elegida) {
+    dicho.voice = elegida;
+    dicho.lang = elegida.lang;
+  } else {
+    dicho.lang = 'es-AR';
+  }
   dicho.onend = () => { if (hablando?.dicho === dicho) callarVoz(); };
   dicho.onerror = dicho.onend;
   hablando = { mensajeId: m.id, dicho };
@@ -782,8 +802,9 @@ function valorar(chat, m, valor) {
   for (const v of ['bien', 'mal']) turno?.querySelector(`[data-accion="${v}"]`)?.setAttribute('aria-pressed', String(nuevo === v));
   guardar(chat);
   if (!nuevo) return;
-  aviso(t('chat.gracias'));
-  window.dispatchEvent(new CustomEvent('quantum:valoracion', { detail: { chatId: chat.id, mensajeId: m.id, valor: nuevo } }));
+  const ev = new CustomEvent('quantum:valoracion', { detail: { chatId: chat.id, mensajeId: m.id, valor: nuevo }, cancelable: true });
+  // "No me gusta" abre la caja de comentarios (dialogos.js), que agradece al mandar.
+  if (window.dispatchEvent(ev)) aviso(t('chat.gracias'));
 }
 
 async function menuReintentar(boton, chat, m) {
@@ -1019,6 +1040,8 @@ function mostrarChat(chat) {
     chat.noLeido = false; // abrirlo es leerlo
     guardar(chat);
   }
+  // La IA elegida es de cada chat: el selector muestra la de este.
+  ponerModelo(chat.modelo || 'auto', { avisar: false, animar: false });
   pintarHilo(chat);
   ambiente(colorDelChat(chat));
   actualizarEstadoCaja();
@@ -1040,6 +1063,8 @@ async function alCambiarRuta({ detail: ruta }) {
   pintarAnclado(null);
   pintarTitulo(null);
   actualizarEstadoCaja();
+  // El inicio es un chat nuevo: empieza en Auto (lo que se elija ahí viaja con el chat que se cree).
+  if (ruta.nombre === 'inicio') ponerModelo('auto', { avisar: false, animar: false });
   if (ruta.nombre !== 'chat') return;
   const chat = await cargarChat(ruta.id);
   if (estado.ruta !== ruta) return; // hubo otra navegación mientras se cargaba
@@ -1068,8 +1093,11 @@ export function iniciarConversacion() {
     enviar(texto.value);
   });
   texto.addEventListener('keydown', (ev) => {
-    // Enter manda; Shift+Enter hace un salto de línea; mientras se compone (IME), nada.
-    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || ev.keyCode === 229) return;
+    // Enter manda; Shift+Enter hace un salto de línea; mientras se compone (IME), nada. Con "Mandar
+    // con Enter" apagado (Configuración), Enter hace un salto de línea; Ctrl o ⌘ + Enter manda siempre.
+    if (ev.key !== 'Enter' || ev.isComposing || ev.keyCode === 229) return;
+    const conModificador = ev.ctrlKey || ev.metaKey;
+    if (!conModificador && (ev.shiftKey || !mandarConEnter())) return;
     ev.preventDefault();
     const chat = chatDeLaCaja();
     if (!(chat && enCurso.has(chat.id))) caja.requestSubmit();

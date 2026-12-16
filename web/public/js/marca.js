@@ -62,6 +62,8 @@ const TRAZOS = {
   grafico: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   presentacion: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/>',
   servidor: '<rect x="4" y="4" width="16" height="7" rx="2"/><rect x="4" y="13" width="16" height="7" rx="2"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+  ojo: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  externo: '<path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/>',
 };
 
 const PUNTOS = '<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>';

@@ -1,7 +1,7 @@
 // Arranque de Quantum: textos e íconos, tema, vistas, barra lateral, rutas y el inicio con el átomo.
 // La conversación (Tarea 13, chat.js), la lista de chats, las páginas y la paleta (14, barra.js,
-// paginas.js y paleta.js), el selector y la configuración (15) y los plugins (16) se montan sobre
-// este armazón.
+// paginas.js y paleta.js), el selector de IA, Configuración, claves y cupo (15, dialogos.js) y los
+// plugins (16) se montan sobre este armazón.
 //
 // Rutas: #/ (inicio), #/chat/<id>, y las páginas #/chats, #/proyectos, #/proyecto/<id> y #/artefactos.
 // Eventos que manda en window: quantum:ruta { nombre: 'inicio' } | { nombre: 'chat', id } |
@@ -19,6 +19,8 @@ import { iniciarConversacion } from './chat.js';
 import { iniciarListaDeChats } from './barra.js';
 import { iniciarPaginas } from './paginas.js';
 import { iniciarPaleta } from './paleta.js';
+import { iniciarDialogos } from './dialogos.js';
+import { vistaAlAbrir } from './ajustes.js';
 
 const CLAVES = { tema: 'quantum.tema', vista: 'quantum.vista', barra: 'quantum.barra', movimiento: 'quantum.movimiento' };
 const VISTAS = ['normal', 'detallada', 'enfoque'];
@@ -150,7 +152,9 @@ function iniciarVistas() {
   });
   new ResizeObserver(() => moverIndicador({ animar: false })).observe(vistas);
   document.fonts?.ready.then(() => moverIndicador({ animar: false }));
-  ponerVista(leer(CLAVES.vista), { animar: false });
+  // "Vista al abrir" de Configuración: una fija, o la última que se usó.
+  const alAbrir = vistaAlAbrir();
+  ponerVista(alAbrir === 'ultima' ? leer(CLAVES.vista) : alAbrir, { animar: false });
 }
 
 // ---- barra lateral ----
@@ -257,14 +261,19 @@ export function ponerProyectoNuevo(proyecto) {
   $('en-proyecto').hidden = !proyecto;
 }
 
-// Cómo se está moviendo la persona: con el teclado (Tab, Shift+Tab, flechas) o con el mouse o el
-// dedo. Queda en <html data-entrada="teclado|puntero">: la caja de escribir muestra el contorno de
-// foco fuerte solo con teclado; tocando o con el mouse, el borde suave de la muestra aprobada.
-const TECLAS_DE_MOVERSE = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+// Cómo se está moviendo la persona: con el teclado (Tab, Shift+Tab, flechas, Escape o un atajo con
+// Ctrl o ⌘) o con el mouse o el dedo. Queda en <html data-entrada="teclado|puntero">: la caja de
+// escribir muestra el contorno de foco fuerte solo con teclado; tocando o con el mouse, el borde
+// suave de la muestra aprobada. Copiar, pegar, cortar, deshacer y seleccionar todo con Ctrl no
+// cuentan: los usa también quien escribe después de tocar la caja.
+const TECLAS_DE_MOVERSE = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape']);
+const MODIFICADORES = new Set(['Control', 'Meta', 'Shift', 'Alt', 'AltGraph']);
+const DE_EDITAR = new Set(['a', 'c', 'v', 'x', 'z', 'y']);
 function iniciarEntrada() {
   const raiz = document.documentElement;
   document.addEventListener('keydown', (ev) => {
-    if (TECLAS_DE_MOVERSE.has(ev.key)) raiz.dataset.entrada = 'teclado';
+    const atajo = (ev.ctrlKey || ev.metaKey) && !MODIFICADORES.has(ev.key) && !DE_EDITAR.has(ev.key.toLowerCase());
+    if (TECLAS_DE_MOVERSE.has(ev.key) || atajo) raiz.dataset.entrada = 'teclado';
   }, true);
   document.addEventListener('pointerdown', () => { raiz.dataset.entrada = 'puntero'; }, true);
 }
@@ -342,25 +351,47 @@ export function mostrarRuta() {
 
 // ---- inicio: IAs, átomo, sugerencias y caja ----
 
-// i: índice en estado.ias, -1 = Auto.
-function elegirIA(i, { avisar = true } = {}) {
+// La píldora de la caja: el nombre y el color del electrón de la Q (sin color: el espectro de Auto).
+function pintarPildora(nombre, color) {
+  $('modelo-texto').textContent = nombre;
+  if (color) $('modelo').style.setProperty('--c', `var(${color})`); else $('modelo').style.removeProperty('--c');
+}
+
+// i: índice en estado.ias, -1 = Auto. animar: false no suelta la onda del átomo (al abrir un chat).
+function elegirIA(i, { avisar = true, animar = true } = {}) {
   const ia = estado.ias[i];
   const indice = ia ? i : -1;
   estado.elegida = indice;
   estado.modelo = ia ? ia.id : 'auto';
   for (const b of $('ias').querySelectorAll('.ia')) b.setAttribute('aria-pressed', String(Number(b.dataset.i) === indice));
-  $('modelo-texto').textContent = ia ? ia.nombre : t('caja.auto');
-  if (ia) $('modelo').style.setProperty('--c', `var(${ia.color})`); else $('modelo').style.removeProperty('--c');
+  pintarPildora(ia ? ia.nombre : t('caja.auto'), ia ? ia.color : null);
   ambienteBase = ia ? ia.color : null;
   ambiente(ambienteBase);
   estado.atomo?.marcar(indice);
-  if (ia) estado.atomo?.onda(indice);
+  if (ia && animar) estado.atomo?.onda(indice);
   if (avisar) aviso(ia ? t('avisos.elegiste', ia.nombre) : t('avisos.auto'));
 }
 
-// Elige un modelo por id ('auto' o el id de /api/modelos).
-export function elegirModelo(id, opciones) {
-  elegirIA(estado.ias.findIndex((ia) => ia.id === id), opciones);
+// Elige un modelo por id: 'auto', uno de /api/modelos o uno de una clave propia
+// ('<proveedor>:<modelo>', con su nombre si se sabe). Los de una clave propia no tienen electrón en
+// el átomo y llevan el color de las claves propias.
+export function elegirModelo(id, { avisar = true, animar = true, nombre = '' } = {}) {
+  const i = estado.ias.findIndex((ia) => ia.id === id);
+  const corte = typeof id === 'string' ? id.indexOf(':') : -1;
+  if (i >= 0 || corte <= 0) {
+    elegirIA(i, { avisar, animar });
+    return;
+  }
+  const texto = nombre || id.slice(corte + 1);
+  const color = colorDeEmpresa(null);
+  estado.elegida = -1;
+  estado.modelo = id;
+  for (const b of $('ias').querySelectorAll('.ia')) b.setAttribute('aria-pressed', 'false');
+  pintarPildora(texto, color);
+  ambienteBase = color;
+  ambiente(ambienteBase);
+  estado.atomo?.marcar(-1);
+  if (avisar) aviso(t('avisos.elegiste', texto));
 }
 
 // El globo se mueve en cada cuadro: las medidas se guardan (la del globo al cambiar su texto,
@@ -468,6 +499,9 @@ async function iniciarIAs() {
     alElegir: (i) => elegirIA(i === estado.elegida ? -1 : i),
     alResaltar,
   });
+  // Si ya había una IA elegida (un chat abierto antes de que llegara la lista), ahora tiene nombre y color.
+  const ya = estado.ias.findIndex((ia) => ia.id === estado.modelo);
+  if (ya >= 0) elegirIA(ya, { avisar: false, animar: false });
   window.dispatchEvent(new CustomEvent('quantum:modelos'));
 }
 
@@ -538,6 +572,7 @@ function arrancar() {
   iniciarListaDeChats();
   iniciarPaginas();
   iniciarPaleta();
+  iniciarDialogos();
   $('b-sin-proyecto').addEventListener('click', (ev) => {
     ponerProyectoNuevo(null);
     if (ev.detail === 0 || ev.currentTarget.matches(':focus-visible')) $('texto').focus();

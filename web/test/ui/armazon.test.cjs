@@ -45,7 +45,7 @@ after(async () => {
   await servidor?.cerrar();
 });
 
-// Abre la app real en "/" con /api/modelos simulado y la CSP del sitio.
+// Abre la app real en "/" con /api/modelos y /api/cupo simulados y la CSP del sitio.
 async function abrirApp(fn, { ancho = 1280, alto = 860, contexto: opciones = {}, antes } = {}) {
   const contexto = await navegador.newContext({ viewport: { width: ancho, height: alto }, ...opciones });
   try {
@@ -55,6 +55,9 @@ async function abrirApp(fn, { ancho = 1280, alto = 860, contexto: opciones = {},
     pagina.on('console', (msj) => { if (msj.type() === 'error') errores.push(msj.text()); });
     pagina.on('pageerror', (err) => errores.push(err.message));
     await pagina.route('**/api/modelos', (ruta) => ruta.fulfill({ json: MODELOS }));
+    await pagina.route('**/api/cupo', (ruta) => ruta.fulfill({
+      json: { mensaje: { usados: 0, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true },
+    }));
     await pagina.route((url) => url.pathname === '/', async (ruta) => {
       const respuesta = await ruta.fetch();
       await ruta.fulfill({ response: respuesta, headers: { ...respuesta.headers(), 'content-security-policy': CSP } });
@@ -392,9 +395,18 @@ test('las rutas #/ y #/chat/<id> cambian entre el inicio y la conversación', as
 
 test('abrirMenu se maneja con flechas, Enter y Escape y devuelve el foco', async () => {
   await abrirApp(async (pagina) => {
+    // Un botón propio de la prueba: la píldora de la caja ya abre el selector de verdad.
+    await pagina.evaluate(() => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = 'b-prueba';
+      b.textContent = 'Prueba';
+      b.setAttribute('aria-label', 'Botón de prueba');
+      document.querySelector('.der').prepend(b);
+    });
     const abrir = () => pagina.evaluate(async () => {
       const { abrirMenu } = await import('/js/flotantes.js');
-      const boton = document.querySelector('[aria-label="Elegir IA"]');
+      const boton = document.querySelector('#b-prueba');
       boton.focus();
       window.__menu = abrirMenu(boton, [
         { accion: 'uno', texto: 'Uno', icono: 'copiar' },
@@ -408,22 +420,22 @@ test('abrirMenu se maneja con flechas, Enter y Escape y devuelve el foco', async
     await pagina.keyboard.press('ArrowDown');
     await pagina.keyboard.press('Enter');
     assert.equal(await pagina.evaluate(() => window.__menu), 'dos');
-    assert.equal(await pagina.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Elegir IA');
+    assert.equal(await pagina.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Botón de prueba');
 
     await abrir();
     await pagina.waitForFunction(() => document.querySelector('#flota').matches(':popover-open'));
     await pagina.keyboard.press('Escape');
     assert.equal(await pagina.evaluate(() => window.__menu), null);
-    assert.equal(await pagina.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Elegir IA');
-    assert.equal(await pagina.getAttribute('[aria-label="Elegir IA"]', 'aria-expanded'), 'false');
+    assert.equal(await pagina.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Botón de prueba');
+    assert.equal(await pagina.getAttribute('#b-prueba', 'aria-expanded'), 'false');
 
     // Con un botón que abre el menú: tocarlo otra vez lo cierra, y un clic afuera también.
     await pagina.evaluate(async () => {
       const { abrirMenu } = await import('/js/flotantes.js');
-      const boton = document.querySelector('[aria-label="Elegir IA"]');
+      const boton = document.querySelector('#b-prueba');
       boton.addEventListener('click', () => { window.__menu = abrirMenu(boton, [{ accion: 'uno', texto: 'Uno' }]); });
     });
-    const pildora = pagina.getByRole('button', { name: 'Elegir IA' });
+    const pildora = pagina.getByRole('button', { name: 'Botón de prueba' });
     await pildora.click();
     await pagina.waitForFunction(() => document.querySelector('#flota').matches(':popover-open'));
     await pildora.click();

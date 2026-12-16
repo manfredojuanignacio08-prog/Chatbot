@@ -51,7 +51,13 @@
         <p class="lista-vacia" data-t="barra.vacia"></p>
       </section>
     </nav>
-    <div class="pie-barra" id="pie-barra"></div>
+    <div class="pie-barra" id="pie-barra">
+      <button type="button" class="usuario luz" id="b-usuario" aria-haspopup="menu" aria-expanded="false" data-t-aria="usuario.menu">
+        <span class="anillo" aria-hidden="true"><span data-t="usuario.inicial"></span></span>
+        <span class="datos txt"><b data-t="usuario.nombre"></b><small id="cupo-texto"></small></span>
+        <i data-icono="arribaAbajo"></i>
+      </button>
+    </div>
   </aside>
 
   <main class="principal" id="principal">
@@ -85,7 +91,8 @@
             <div class="fila">
               <button type="button" class="icono" id="b-mas" aria-expanded="false" data-t-aria="caja.mas"><i data-icono="mas"></i></button>
               <div class="activos" id="activos"></div>
-              <button type="button" class="modelo" id="modelo" aria-describedby="modelo-texto" data-t-aria="caja.modelo"><i data-q></i><span class="txt-m" id="modelo-texto" data-t="caja.auto"></span><i data-icono="abajo"></i></button>
+              <button type="button" class="pastilla-clave" id="b-clave" hidden><i data-icono="llave"></i><span id="b-clave-texto" data-t="caja.agregaClave"></span></button>
+              <button type="button" class="modelo" id="modelo" aria-haspopup="menu" aria-expanded="false" aria-describedby="modelo-texto" data-t-aria="caja.modelo"><i data-q></i><span class="txt-m" id="modelo-texto" data-t="caja.auto"></span><i data-icono="abajo"></i></button>
               <button type="submit" class="boton mandar" id="mandar" disabled data-t-aria="caja.mandar"><i data-icono="subir"></i></button>
             </div>
           </form>
@@ -126,6 +133,18 @@
       <span><kbd data-t="atajos.enter"></kbd> <span data-t="paleta.abrir"></span></span>
       <span><kbd data-t="atajos.escape"></kbd> <span data-t="paleta.cerrar"></span></span>
     </div>
+  </dialog>
+  <!-- Configuración: las secciones (y su lista) las arma dialogos.js; la Tarea 16 suma Plugins. -->
+  <dialog class="ajustes" id="ajustes" aria-labelledby="ajustes-titulo">
+    <div class="dlg-cab">
+      <h2 id="ajustes-titulo" data-t="ajustes.titulo"></h2>
+      <button type="button" class="icono" id="ajustes-cerrar" data-t-aria="ajustes.cerrar" data-t-title="ajustes.cerrar"><i data-icono="cerrar"></i></button>
+    </div>
+    <div class="dlg-cuerpo">
+      <div class="dlg-nav" id="ajustes-nav" role="tablist" aria-orientation="vertical" data-t-aria="ajustes.secciones"></div>
+      <div class="dlg-panel" id="ajustes-panel" role="tabpanel" tabindex="0"></div>
+    </div>
+    <div class="dlg-anuncio solo-lector" id="ajustes-anuncio" role="status"></div>
   </dialog>
 </div>
 <noscript><p class="sin-js">Quantum necesita JavaScript para funcionar.</p></noscript>

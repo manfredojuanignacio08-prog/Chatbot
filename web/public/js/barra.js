@@ -13,6 +13,8 @@ import { acortar, almacenDeLaApp, MAX_NOMBRE } from './almacen.js';
 import { cambiarChat, chatActual, detener, obtenerChat, soltarNaciente } from './chat.js';
 import { estado, irA } from './app.js';
 import { fichaDeModelo } from './mensajes.js';
+// dialogos.js también importa de este módulo: solo se usa adentro de funciones, después del arranque.
+import { abrirComentario } from './dialogos.js';
 
 const LARGO_NOMBRE = MAX_NOMBRE; // cambiar el nombre de un chat: lo mismo que acepta importar
 const LARGO_PROYECTO = 60;
@@ -428,7 +430,7 @@ async function accionDeMenu(boton, id, chat, desdeTitulo) {
     { accion: 'mover', texto: t('barra.mover'), icono: 'mover' },
     { accion: 'continuar', texto: t('barra.continuar'), icono: 'proyecto' },
     { accion: 'ventana', texto: t('barra.ventana'), icono: 'ventana' },
-    // Enviar comentarios llega en la Tarea 15.
+    { accion: 'comentarios', texto: t('barra.comentarios'), icono: 'comentario' },
     { separador: true },
     { accion: 'archivar', texto: t(archivado ? 'barra.desarchivar' : 'barra.archivar'), icono: 'archivar' },
     { accion: 'eliminar', texto: t('barra.eliminar'), icono: 'eliminar', peligro: true },
@@ -441,6 +443,8 @@ async function accionDeMenu(boton, id, chat, desdeTitulo) {
     case 'mover': await moverAProyecto(boton, id, chat.proyectoId ?? null); break;
     case 'continuar': continuarComoProyecto(id); break;
     case 'ventana': abrirEnVentana(id); break;
+    // Mientras la caja de comentarios está abierta la lista no se repinta: sigue atada a este ⋯.
+    case 'comentarios': await abrirComentario(boton, { tipo: 'chat', devolverA: desdeTitulo ? null : masDe(id) }); break;
     case 'archivar': archivar(id, !archivado); break;
     case 'eliminar': eliminar(id); break;
     default: break;

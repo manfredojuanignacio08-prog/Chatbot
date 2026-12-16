@@ -35,7 +35,20 @@ function obtenerFlota() {
 
 const opciones = () => [...flota.querySelectorAll('[data-accion]:not(:disabled)')];
 
+// Lo que se puede enfocar dentro de un formulario flotante, en orden.
+const enfocables = () => [...flota.querySelectorAll('button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]')]
+  .filter((e) => e.getClientRects().length);
+
 function alTeclado(ev) {
+  // En un formulario (la caja de comentarios) Tab recorre sus campos sin salirse: da la vuelta.
+  if (ev.key === 'Tab' && abierto?.formulario) {
+    const lista = enfocables();
+    const i = lista.indexOf(document.activeElement);
+    const destino = ev.shiftKey ? (i <= 0 ? lista.length - 1 : i - 1) : (i < 0 || i >= lista.length - 1 ? 0 : i + 1);
+    ev.preventDefault();
+    lista[destino]?.focus();
+    return;
+  }
   if (ev.key === 'Escape' || ev.key === 'Tab') {
     // Escape cierra solo el menú: no llega a la app (que cerraría la barra, por ejemplo).
     ev.preventDefault();
@@ -87,6 +100,18 @@ function crearOpcion(item) {
     tit.textContent = item.titulo;
     return tit;
   }
+  // Un cartel arriba del menú (título y una línea), que no es una opción.
+  if (item.nota) {
+    const pad = document.createElement('div');
+    pad.className = 'm-pad';
+    pad.setAttribute('role', 'presentation');
+    const b = document.createElement('b');
+    b.textContent = item.nota.titulo;
+    const p = document.createElement('p');
+    p.textContent = item.nota.texto;
+    pad.append(b, p);
+    return pad;
+  }
   const b = document.createElement('button');
   b.type = 'button';
   b.dataset.accion = item.accion;
@@ -116,6 +141,12 @@ function crearOpcion(item) {
     texto.append(detalle);
   }
   b.append(texto);
+  if (item.atajo) {
+    const kbd = document.createElement('kbd');
+    kbd.setAttribute('aria-hidden', 'true');
+    kbd.textContent = item.atajo;
+    b.append(kbd);
+  }
   if (item.marcado) b.insertAdjacentHTML('beforeend', `<span class="ok-m">${icono('ok')}</span>`);
   return b;
 }
@@ -136,8 +167,8 @@ function ubicar(boton, { arriba = false, derecha = false } = {}) {
   flota.style.setProperty('--y', `${Math.round(y)}px`);
 }
 
-// items: [{ accion, texto, detalle?, icono?, color?, q?, marcado?, peligro?, deshabilitado? }
-//         | { separador: true } | { titulo }]
+// items: [{ accion, texto, detalle?, icono?, color?, q?, marcado?, peligro?, deshabilitado?, atajo? }
+//         | { separador: true } | { titulo } | { nota: { titulo, texto } }]
 // Devuelve la acción elegida, o null si se cerró sin elegir (Escape, clic afuera, Tab).
 // Tocar otra vez el botón que lo abrió lo cierra. opciones.devolverA: función que da a dónde
 // devolver el foco si el botón ya no está (por ejemplo, el mismo botón de una lista que se repintó).
@@ -151,7 +182,16 @@ export function abrirInfo(boton, nodos, opciones = {}) {
   return mostrar(boton, nodos, 'dialog', opciones);
 }
 
-function mostrar(boton, nodos, rol, { arriba = false, derecha = false, ancho = 0, etiqueta, devolverA = null } = {}) {
+// Un formulario chico en el popover (la caja de comentarios): el foco arranca en su primer campo,
+// Tab da la vuelta adentro, Escape o un clic afuera lo cierran devolviendo el foco al botón. Un
+// botón con data-accion lo cierra y la promesa devuelve esa acción (los demás botones no lo cierran).
+export function abrirFormulario(boton, nodos, opciones = {}) {
+  return mostrar(boton, nodos, 'dialog', { ...opciones, formulario: true });
+}
+
+function mostrar(boton, nodos, rol, {
+  arriba = false, derecha = false, ancho = 0, etiqueta, devolverA = null, formulario = false,
+} = {}) {
   obtenerFlota();
   if (abierto?.boton === boton) {
     cerrarMenu();
@@ -166,7 +206,7 @@ function mostrar(boton, nodos, rol, { arriba = false, derecha = false, ancho = 0
   else flota.style.removeProperty('--ancho');
 
   return new Promise((resolver) => {
-    abierto = { boton, resolver, devolverA };
+    abierto = { boton, resolver, devolverA, formulario };
     boton.setAttribute('aria-haspopup', rol);
     boton.setAttribute('aria-expanded', 'true');
     // Con source, el botón queda como "invocador": tocarlo no cierra el menú por clic afuera.
@@ -178,7 +218,7 @@ function mostrar(boton, nodos, rol, { arriba = false, derecha = false, ancho = 0
     ubicar(boton, { arriba, derecha });
     const primera = rol === 'menu'
       ? flota.querySelector('[aria-checked="true"]:not(:disabled)') || opciones()[0]
-      : flota;
+      : (formulario && enfocables()[0]) || flota;
     primera?.focus({ preventScroll: true });
   });
 }
