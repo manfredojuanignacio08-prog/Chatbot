@@ -515,3 +515,35 @@ test('un archivo anidado más hondo de lo que se puede leer dice que tiene un fo
   });
   assert.match(r, /formato/);
 });
+
+test('acortar no parte un emoji a la mitad: corta antes del par y queda dentro del largo', async () => {
+  const r = await enPagina(async () => {
+    const { acortar } = await import('/js/almacen.js');
+    const solo = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    // 😀 ocupa las posiciones 198 y 199: el corte a 199 caería en el medio.
+    const conEmoji = acortar(`${'a'.repeat(198)}😀${'b'.repeat(60)}`);
+    const justo = acortar(`${'a'.repeat(197)}😀${'b'.repeat(60)}`); // el emoji entra entero
+    const corto = acortar('hola 😀');
+    return {
+      conEmoji: [conEmoji.length, solo.test(conEmoji), conEmoji.slice(-2)],
+      justo: [justo.length, solo.test(justo), justo.slice(-3)],
+      corto,
+    };
+  });
+  assert.deepEqual(r.conEmoji, [199, false, 'a…']);
+  assert.deepEqual(r.justo, [200, false, '😀…']);
+  assert.equal(r.corto, 'hola 😀');
+});
+
+test('importar un título con un emoji en el corte lo recorta sin dejar medio emoji', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    await a.importar(new Blob([JSON.stringify({
+      version: 1, chats: [{ id: 'e', titulo: `${'a'.repeat(198)}😀${'b'.repeat(60)}`, mensajes: [] }],
+    })]));
+    const [c] = await a.chats.listar();
+    return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(c.titulo);
+  });
+  assert.equal(r, false);
+});

@@ -31,10 +31,15 @@ const CLAVES_PELIGROSAS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // ---------- Utilidades ----------
 
-// Recorta un título o un nombre a max caracteres, con "…" al final si no entraba.
+// Recorta un título o un nombre a max caracteres (unidades de UTF-16, como maxlength), con "…" al
+// final si no entraba. Si el corte cae en medio de un emoji (un par de UTF-16), corta antes del par:
+// nunca deja medio carácter, que se vería como "�".
 export function acortar(texto, max = MAX_NOMBRE) {
   const s = String(texto ?? '');
-  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+  if (s.length <= max) return s;
+  let corte = s.slice(0, max - 1);
+  if (/[\uD800-\uDBFF]$/.test(corte)) corte = corte.slice(0, -1);
+  return `${corte.trimEnd()}…`;
 }
 
 function normalizar(texto) {
@@ -102,7 +107,8 @@ function sinHuerfanos(chats, proyectosValidos) {
 
 // ---------- Soportes: IndexedDB y memoria ----------
 // Cada soporte ofrece: todos(tienda), uno(tienda, id), poner(tienda, obj), quitar(tienda, id),
-// quitarProyecto(id) y sumar({ proyectos, chats }) -> conteos de lo añadido.
+// vaciar() (todos los chats y proyectos), quitarProyecto(id) y sumar({ proyectos, chats }) ->
+// conteos de lo añadido.
 
 function soporteIndexedDB(bd) {
   return {
@@ -110,6 +116,9 @@ function soporteIndexedDB(bd) {
     uno: (tienda, id) => transaccion(bd, tienda, 'readonly', (tx) => pedir(tx.objectStore(tienda).get(id))),
     poner: (tienda, obj) => transaccion(bd, tienda, 'readwrite', (tx) => pedir(tx.objectStore(tienda).put(obj))),
     quitar: (tienda, id) => transaccion(bd, tienda, 'readwrite', (tx) => pedir(tx.objectStore(tienda).delete(id))),
+    vaciar: () => transaccion(bd, ['proyectos', 'chats'], 'readwrite', (tx) => Promise.all([
+      pedir(tx.objectStore('proyectos').clear()), pedir(tx.objectStore('chats').clear()),
+    ])),
     quitarProyecto: (id) => transaccion(bd, ['proyectos', 'chats'], 'readwrite', async (tx) => {
       tx.objectStore('proyectos').delete(id);
       const chats = await pedir(tx.objectStore('chats').index('proyectoId').getAll(id));
@@ -149,6 +158,10 @@ function soporteMemoria() {
     uno: async (tienda, id) => (tiendas[tienda].has(id) ? structuredClone(tiendas[tienda].get(id)) : undefined),
     poner: async (tienda, obj) => { tiendas[tienda].set(obj.id, structuredClone(obj)); },
     quitar: async (tienda, id) => { tiendas[tienda].delete(id); },
+    vaciar: async () => {
+      tiendas.proyectos.clear();
+      tiendas.chats.clear();
+    },
     quitarProyecto: async (id) => {
       tiendas.proyectos.delete(id);
       for (const c of tiendas.chats.values()) if (c.proyectoId === id) c.proyectoId = null;
@@ -326,6 +339,8 @@ function crearAlmacen(soporte, persistente) {
       guardar: (chat) => soporte.poner('chats', chat),
       borrar: (id) => soporte.quitar('chats', id),
     },
+    // "Borrar todo" de Configuración: todos los chats y proyectos, en una sola transacción.
+    borrarTodo: () => soporte.vaciar(),
     async exportar() {
       const [proyectos, chats] = await Promise.all([soporte.todos('proyectos'), soporte.todos('chats')]);
       return new Blob([JSON.stringify({ version: 1, proyectos, chats })], { type: 'application/json' });
