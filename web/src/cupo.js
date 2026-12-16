@@ -1,5 +1,7 @@
 // Cupo diario por persona y presupuesto global de neuronas de Workers AI.
-export const LIMITES = { mensaje: 40, pesado: 5 };
+// "comentario" cuenta los comentarios del día (POST /api/comentario) con el mismo código anónimo:
+// la fila del contador vive en cupos y el comentario, en su propia tabla, sin ese código.
+export const LIMITES = { mensaje: 40, pesado: 5, comentario: 10 };
 export const PRESUPUESTO_NEURONAS = 9000;
 const NEURONAS_PESADO = 470;
 
