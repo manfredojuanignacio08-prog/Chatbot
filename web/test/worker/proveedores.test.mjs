@@ -1,0 +1,153 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { crearEntorno } from '../ayudas/entorno.mjs';
+import { ErrorProveedor, aMensajesOpenAI, pedir } from '../../src/proveedores.js';
+
+const mensajes = [
+  { rol: 'usuario', texto: 'hola' },
+  { rol: 'asistente', texto: 'qué tal' },
+  { rol: 'usuario', texto: 'bien' },
+];
+
+function fetchQueGuarda(respuesta) {
+  const llamadas = [];
+  const fetchImpl = async (url, init) => {
+    llamadas.push({ url, init });
+    return typeof respuesta === 'function' ? respuesta() : respuesta;
+  };
+  return { llamadas, fetchImpl };
+}
+
+const sse = () => new Response('data: {"x":1}\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } });
+
+test('aMensajesOpenAI: sistema primero solo si hay, y roles traducidos', () => {
+  assert.deepEqual(aMensajesOpenAI('', mensajes.slice(0, 2)), [
+    { role: 'user', content: 'hola' },
+    { role: 'assistant', content: 'qué tal' },
+  ]);
+  assert.deepEqual(aMensajesOpenAI('sé breve', mensajes.slice(0, 1)), [
+    { role: 'system', content: 'sé breve' },
+    { role: 'user', content: 'hola' },
+  ]);
+});
+
+test('OpenAI compatible: URL, Bearer, stream true y max_tokens', async () => {
+  const { llamadas, fetchImpl } = fetchQueGuarda(sse());
+  const env = crearEntorno();
+  await pedir({
+    proveedor: 'groq', clave: 'gsk_x', modelo: 'llama-x', sistema: 'sé breve', mensajes, maxTokens: 512, env, fetchImpl,
+  });
+  assert.equal(llamadas.length, 1);
+  const { url, init } = llamadas[0];
+  assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.headers.authorization ?? init.headers.Authorization, 'Bearer gsk_x');
+  const cuerpo = JSON.parse(init.body);
+  assert.equal(cuerpo.model, 'llama-x');
+  assert.equal(cuerpo.stream, true);
+  assert.equal(cuerpo.max_tokens, 512);
+  assert.equal(cuerpo.messages[0].role, 'system');
+  assert.equal(cuerpo.messages.length, 4);
+});
+
+test('Anthropic: x-api-key, anthropic-version y system aparte', async () => {
+  const { llamadas, fetchImpl } = fetchQueGuarda(sse());
+  const env = crearEntorno();
+  await pedir({
+    proveedor: 'anthropic', clave: 'sk-ant-x', modelo: 'claude-x', sistema: 'sé breve', mensajes, maxTokens: 256, env, fetchImpl,
+  });
+  const { url, init } = llamadas[0];
+  assert.equal(url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(init.headers['x-api-key'], 'sk-ant-x');
+  assert.equal(init.headers['anthropic-version'], '2023-06-01');
+  const cuerpo = JSON.parse(init.body);
+  assert.equal(cuerpo.system, 'sé breve');
+  assert.equal(cuerpo.stream, true);
+  assert.equal(cuerpo.max_tokens, 256);
+  assert.equal(cuerpo.model, 'claude-x');
+  assert.ok(cuerpo.messages.every((m) => m.role !== 'system'));
+  assert.equal(cuerpo.messages.length, 3);
+});
+
+test('Anthropic: sin sistema se omite el campo', async () => {
+  const { llamadas, fetchImpl } = fetchQueGuarda(sse());
+  await pedir({
+    proveedor: 'anthropic', clave: 'k', modelo: 'm', sistema: '', mensajes, maxTokens: 10, env: crearEntorno(), fetchImpl,
+  });
+  assert.equal('system' in JSON.parse(llamadas[0].init.body), false);
+});
+
+test('Workers AI: llama a ai.run con el id @cf completo', async () => {
+  const pedidos = [];
+  const ai = {
+    run: async (modelo, opciones) => {
+      pedidos.push({ modelo, opciones });
+      return new Response('data: {"x":1}\n\n').body;
+    },
+  };
+  const env = crearEntorno({ ai });
+  const r = await pedir({
+    proveedor: 'cloudflare', clave: null, modelo: '@cf/meta/llama-3.1-8b-instruct', sistema: 's', mensajes, maxTokens: 100, env,
+  });
+  assert.equal(pedidos[0].modelo, '@cf/meta/llama-3.1-8b-instruct');
+  assert.equal(pedidos[0].opciones.stream, true);
+  assert.equal(pedidos[0].opciones.max_tokens, 100);
+  assert.equal(pedidos[0].opciones.messages[0].role, 'system');
+  assert.equal(r.headers.get('content-type'), 'text/event-stream');
+  assert.equal(await r.text(), 'data: {"x":1}\n\n');
+});
+
+test('Workers AI: si run lanza, ErrorProveedor cloudflare con estado 0', async () => {
+  const env = crearEntorno({ ai: { run: async () => { throw new Error('sin cupo'); } } });
+  await assert.rejects(
+    pedir({ proveedor: 'cloudflare', modelo: '@cf/x', sistema: '', mensajes, maxTokens: 1, env }),
+    (e) => e instanceof ErrorProveedor && e.proveedor === 'cloudflare' && e.estado === 0 && e.detalle === 'sin cupo',
+  );
+});
+
+test('un 429 se convierte en ErrorProveedor con estado 429', async () => {
+  const { fetchImpl } = fetchQueGuarda(() => new Response('x'.repeat(1000), { status: 429, statusText: 'Too Many' }));
+  await assert.rejects(
+    pedir({ proveedor: 'groq', clave: 'gsk_secreta', modelo: 'm', sistema: '', mensajes, maxTokens: 1, env: crearEntorno(), fetchImpl }),
+    (e) => {
+      assert.ok(e instanceof ErrorProveedor);
+      assert.equal(e.proveedor, 'groq');
+      assert.equal(e.estado, 429);
+      assert.equal(e.detalle.length, 300);
+      assert.ok(!e.detalle.includes('gsk_secreta'));
+      return true;
+    },
+  );
+});
+
+test('una caída de red se convierte en ErrorProveedor con estado 0', async () => {
+  const fetchImpl = async () => { throw new TypeError('fallo de red'); };
+  await assert.rejects(
+    pedir({ proveedor: 'gemini', clave: 'k', modelo: 'm', sistema: '', mensajes, maxTokens: 1, env: crearEntorno(), fetchImpl }),
+    (e) => e instanceof ErrorProveedor && e.estado === 0 && e.proveedor === 'gemini' && e.detalle === 'fallo de red',
+  );
+});
+
+test('el cuerpo sale idéntico', async () => {
+  const { fetchImpl } = fetchQueGuarda(sse());
+  const r = await pedir({
+    proveedor: 'groq', clave: 'k', modelo: 'm', sistema: '', mensajes, maxTokens: 1, env: crearEntorno(), fetchImpl,
+  });
+  assert.equal(await r.text(), 'data: {"x":1}\n\n');
+});
+
+test('proveedor desconocido es un Error común', async () => {
+  await assert.rejects(
+    pedir({ proveedor: 'nadie', clave: 'k', modelo: 'm', sistema: '', mensajes, maxTokens: 1, env: crearEntorno() }),
+    (e) => e instanceof Error && !(e instanceof ErrorProveedor),
+  );
+});
+
+test('Workers AI: un error con status 404 y code 5007 igual da estado 0', async () => {
+  const error = Object.assign(new Error('modelo retirado'), { status: 404, code: 5007 });
+  const env = crearEntorno({ ai: { run: async () => { throw error; } } });
+  await assert.rejects(
+    pedir({ proveedor: 'cloudflare', modelo: '@cf/x', sistema: '', mensajes, maxTokens: 1, env }),
+    (e) => e instanceof ErrorProveedor && e.proveedor === 'cloudflare' && e.estado === 0,
+  );
+});

@@ -1,8 +1,11 @@
 # Quantum 2: diseño
 
 Fecha: 9 de diciembre de 2026. Autor del pedido: Juan Ignacio Manfredo.
-Estado: aprobado por Juan el 9/12/2026, con dos cambios posteriores: se publica en Cloudflare
-(él pidió que eligiera yo) y se suman más IAs (sección 5.2).
+Estado: aprobado por Juan el 9/12/2026, con cambios posteriores: se publica en Cloudflare
+(él pidió que eligiera yo), se suman más IAs (sección 5.2) y, con la dirección de arte
+aprobada el mismo día (cuarta página de muestra, `web/DISENO.md`), la interfaz sigue la
+forma de trabajo de Claude, los plugins pasan a la etapa 1 y se suman las funciones de la
+muestra (secciones 7.1, 7.6, 7.7, 7.10 y 8).
 
 ## 1. Qué es y por qué
 
@@ -137,18 +140,35 @@ listado de modelos de cada proveedor y viven en **un solo archivo de configuraci
 ## 7. Diseño
 
 ### 7.1 Pantallas
-- **Chat**: barra lateral con proyectos y chats (buscador, fijar, renombrar, borrar);
-  área de conversación; caja de escritura con adjuntar, dictar, elegir modelo y
-  herramientas activas.
-- **Selector de modelo**: "Auto" arriba. Debajo, modelos agrupados por empresa con una
-  línea de "para qué es bueno", marca de "gratis" o "necesita tu clave", y lo que acepta
-  (texto, imágenes, audio, PDF).
-- **Tienda** (skills y plugins): categorías Diseño, Código, Imágenes y video, Audio,
-  Investigación, Trabajo y escritura. Instaladas, recomendadas e "instalar desde link".
-- **Tus claves**: un lugar por proveedor, con link a dónde sacar cada clave, aviso de
-  qué se desbloquea y un indicador del cupo gratis que queda hoy.
-- **Conversación compartida**: página de solo lectura.
-- **Cómo funciona, Términos y Privacidad**: páginas en palabras simples.
+La forma de trabajo es la de Claude, con el diseño de Quantum (`web/DISENO.md`).
+- **Barra lateral plegable** (botón y Ctrl+B; en celular, una capa que se abre encima):
+  Nuevo chat, Buscar (paleta de comandos, Ctrl+K), Chats, Proyectos, Artefactos, Plugins y
+  Tareas; chats agrupados en Fijados, uno por proyecto y Recientes; abajo, el cupo del día
+  en un anillo y el menú con Configuración, Idioma, Atajos, Novedades, Ayuda, Términos y
+  Privacidad.
+- **Barra de arriba**: título del chat con su menú, vistas **Normal**, **Detallada** (muestra
+  cómo pensó, modelo, proveedor y tiempo) y **Enfoque** (solo la conversación) y Compartir.
+- **Inicio**: átomo 3D, título, caja de escribir en el centro (baja sola al mandar),
+  sugerencias y las IAs disponibles.
+- **Caja de escribir**: **+** (adjuntar, captura, herramientas, modo plan y plugins),
+  comandos con `/`, selector de IA (Auto, las gratis, las de tu clave y "Agregá tu clave"),
+  dictar y mandar (que pasa a "detener" mientras responde).
+- **Conversación**: por respuesta, chip con la IA y el motivo ("por qué" abre la cadena de
+  Auto), copiar, leer en voz alta, me gusta o no, reintentar con otra IA, comparar, anclar,
+  ramificar en un chat nuevo, archivar y eliminar con deshacer. Por mensaje propio: editar
+  (crea una rama, con flechas para recorrerlas) y copiar.
+- **Menú por chat**: fijar, marcar como leído o no leído, cambiar nombre, compartir,
+  copiar, mover a proyecto, continuar como proyecto nuevo, abrir en otra ventana, enviar
+  comentarios, archivar y eliminar.
+- **Panel de artefactos** a la derecha: el código y los archivos que arma la IA, con copiar,
+  descargar y abrir en otra ventana.
+- **Páginas**: Chats (con búsqueda), Proyectos (instrucciones, archivos y chats),
+  Artefactos, Plugins (tienda), Términos, Privacidad y Cómo funciona.
+- **Configuración**: General (idioma, tema, vista al abrir, voz, mandar con Enter), Modelos
+  y claves (Tus claves), Atajos, Privacidad y datos (archivados, exportar, borrar todo) y
+  Novedades.
+- **Bienvenida** la primera vez, con la aceptación de Términos y Privacidad.
+- **Conversación compartida**: página de solo lectura (etapa 4).
 
 ### 7.2 Modo Auto
 Elige el modelo según el pedido y lo muestra en un chip ("Respondió Qwen 3.8 · porque
@@ -184,21 +204,36 @@ persona tenga que hacer nada, y lo avisa en el chip.
 - Búsqueda en internet y ejecución de código (herramientas que Groq corre en sus servidores).
 - Leer una página web que la persona pega (Gemini, URL context).
 
-### 7.6 Skills
-- Una skill es un paquete de instrucciones (un `SKILL.md` con nombre y descripción).
-- Se instala pegando el link de GitHub; la función trae el archivo, controla el tamaño y
-  lo guarda en el navegador. Se puede activar a mano o dejar que Auto la sume cuando su
-  descripción coincide con el pedido.
-- Las preinstaladas se adaptan: se quitan las partes que dependen de Claude Code
-  (ejecutar comandos, subagentes, herramientas que Quantum no tiene).
+### 7.6 Plugins (habilidades)
+Un plugin es un paquete de instrucciones que le enseña a la IA a hacer algo mejor: un
+`SKILL.md` con nombre, descripción ("cuándo usarlo") e instrucciones, el mismo formato de
+las skills de Claude. Funciona con cualquier modelo porque se suma a lo que la IA lee.
+Hay tres formas de tenerlos:
+- **El paquete de Quantum**, escrito para esta app y preinstalado: Estudio (tutor paso a
+  paso, fichas y examen de práctica, resumen y mapa conceptual), Comprensión (explicámelo
+  simple, leer un texto difícil), Código (depurador, revisor, planificar antes de programar,
+  explicar código), Diseño (interfaces web, marca y paletas), Escritura (mails y mensajes,
+  corrector de estilo, informes), Datos (planillas y fórmulas) y Trabajo (presentaciones,
+  modo plan).
+- **Desde GitHub**: se pega el link de un repositorio; Quantum lo lee, encuentra sus
+  `SKILL.md` (y los comandos de los plugins de Claude Code), muestra qué trae, su licencia y
+  qué partes no puede usar, y se instala con un toque. Solo se usa el texto de las
+  instrucciones: los scripts, hooks y herramientas que dependen de Claude Code se ignoran y
+  se avisa.
+- **Creados por la persona**: un editor con nombre, cuándo usarlo e instrucciones, y un
+  botón "Ayudame a escribirlo" que le pide a la IA un borrador. Se pueden exportar e
+  importar como `.md`.
+Se usan desde el **+**, con `/nombre` o cuando Auto sugiere uno porque el pedido coincide
+con su descripción (lo sugiere, no lo activa solo). Se guardan en el navegador. El texto de
+un plugin de terceros es contenido no confiable: se muestra antes de instalar, tiene tope de
+tamaño y nunca ve las claves.
 
-### 7.7 Plugins
-- Un plugin es un servidor MCP remoto (la misma norma que usan Claude y ChatGPT). Se
-  instala pegando su dirección y, si hace falta, una clave del servicio.
-- Se ejecutan con el soporte de MCP remoto de Groq. Cuando hay un plugin activo, Auto usa
-  un modelo de Groq que lo soporte.
-- La tienda trae algunos ya probados y gratis (por ejemplo, documentación de librerías
-  para código). El constructor verifica cada uno antes de incluirlo.
+### 7.7 Plugins con servicios (MCP)
+- Un servidor MCP remoto (la norma que usan Claude y ChatGPT) suma herramientas: buscar en
+  Notion, leer documentación, etc. Se instala pegando su dirección y, si hace falta, una
+  clave del servicio. Etapa 3.
+- Se ejecutan con el soporte de MCP remoto de Groq. Cuando hay uno activo, Auto usa un
+  modelo de Groq que lo soporte.
 
 ### 7.8 Claves propias y cupo
 - Proveedores con clave propia, por grupo (cada uno con su link para sacar la clave y una
@@ -231,7 +266,12 @@ persona tenga que hacer nada, y lo avisa en el chip.
   link la puede ver. Quien compartió puede borrar el link desde el chat.
 
 ### 7.10 Funciones nuevas (*propuesta mía*)
-- **Comparar**: la misma pregunta a dos o tres modelos, lado a lado, y elegir la mejor.
+- **Comparar**: la misma pregunta a dos modelos más, lado a lado, y quedarse con la mejor.
+  Cada respuesta gasta un mensaje del cupo.
+- **Por qué esta IA**: el motivo del chip abre qué tipo de pedido detectó Auto y la cadena
+  de IAs de respaldo.
+- **Comandos con `/`**: activar modo plan, plugins y herramientas desde la caja.
+- **Modo plan**: antes de una tarea larga, la IA propone los pasos y espera que se aprueben.
 - **Plantillas de trabajo**: arranques de un toque (corregir código, mejorar un mail,
   armar una paleta, resumir un PDF, tirar ideas).
 - **Lienzo**: cuando la IA escribe HTML, CSS o SVG, se ve funcionando al costado en un
@@ -245,10 +285,11 @@ se escribe; no pegar datos confidenciales; que la IA se puede equivocar; reglas 
 cómo borrar todo. Aclaración: es un proyecto personal y no es asesoramiento legal.
 
 ### 7.12 Diseño visual
-Lo define una etapa de dirección de arte con una página de muestra que Juan aprueba antes
-de construir pantallas (mismo método que el portafolio). Requisitos fijos: primero
-celular, modo claro y oscuro, accesible con teclado y lector de pantalla, movimiento que
-respete "reducir movimiento", nada de estética genérica de "chat de IA".
+Aprobado por Juan el 9/12/2026: `web/DISENO.md` (tesis, marca, tokens y reglas) y la página
+de muestra en `docs/diseno/propuesta-aprobada.html`. Laboratorio de luz: luz que sigue al
+puntero, luz ambiente del color de la IA que responde, átomo 3D en el inicio y una Q de
+órbita como logo. Requisitos fijos: primero celular, modo claro y oscuro, accesible con
+teclado y lector de pantalla, movimiento que respete "reducir movimiento".
 
 ### 7.13 Mudanza
 - Cuando la nueva esté en línea, Juan pasa la app de Streamlit a privada desde su panel.
@@ -260,14 +301,18 @@ respete "reducir movimiento", nada de estética genérica de "chat de IA".
 ## 8. Etapas
 
 Cada etapa termina publicada y probada en el link nuevo.
-1. **Base**: identidad visual aprobada; chat con streaming (Groq y Gemini); Auto y
-   selector; historial y proyectos; claves propias; cupo; Términos, Privacidad y Cómo
-   funciona.
-2. **Archivos y voz**: adjuntos, dictado, escuchar respuestas, crear imágenes.
-3. **Herramientas**: búsqueda web, código, leer páginas, skills (preinstaladas e
-   instalables), plugins MCP, tienda.
-4. **Compartir y funciones nuevas**: links, Comparar, Plantillas, Lienzo, Exportar.
-5. **Cierre**: Streamlit a privado, portafolio A y B, README.
+1. **Base**: identidad visual aprobada; la app con la forma de trabajo de Claude (barra,
+   vistas, menús, panel de artefactos, paleta, Configuración); chat con streaming, Auto,
+   "por qué", comparar y comandos con `/`; historial, ramas y proyectos; claves propias y
+   cupo; plugins (paquete de Quantum, desde GitHub y creados por la persona) y modo plan;
+   Bienvenida, Términos, Privacidad y Cómo funciona.
+2. **Archivos, voz e imágenes**: adjuntos, dictado, modo voz, crear imágenes, artefactos
+   vivos (HTML y SVG que se ven funcionando en un marco aislado).
+3. **Herramientas**: búsqueda web, ejecución de código, leer páginas, plugins MCP, tareas
+   en segundo plano y programadas, IA del navegador cuando el cupo se termina (si el
+   navegador la tiene).
+4. **Compartir**: links de solo lectura, exportar a Markdown, plantillas.
+5. **Cierre**: inglés y portugués, Streamlit a privado, portafolio A y B, README.
 Opcional después: videos con clave propia.
 
 ## 9. Lo que tiene que hacer Juan (yo lo guío paso a paso)
