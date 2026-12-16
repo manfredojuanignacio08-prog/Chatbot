@@ -61,11 +61,18 @@ function crearChat(primerTexto) {
 
 // Los campos de un mensaje que son de una versión (los demás son del mensaje: id, rol, versiones...).
 const FIJOS = new Set(['id', 'rol', 'versiones', 'version', 'archivado', 'pendiente']);
+// Los que la app escribe en una versión. Al pasar a otra versión se copian solo estos: una versión
+// puede venir de un archivo importado y no se le copia nada más (ni una clave __proto__).
+const CAMPOS_DE_VERSION = [
+  'texto', 'fecha', 'pedido', 'modelo', 'motivo', 'intencion', 'origen', 'razonamiento', 'casa', 'recortado',
+  'cortado', 'detenido', 'error', 'ms', 'valoracion',
+];
 const versionDe = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => !FIJOS.has(k)));
 function ponerVersion(m, v) {
   for (const k of Object.keys(m)) if (!FIJOS.has(k)) delete m[k];
-  const { siguientes, ...campos } = v;
-  Object.assign(m, campos);
+  for (const k of CAMPOS_DE_VERSION) {
+    if (Object.prototype.hasOwnProperty.call(v, k) && v[k] !== undefined) m[k] = v[k];
+  }
 }
 
 // Suma una versión al mensaje i: la que se veía guarda su continuación y la nueva empieza sin ella.
@@ -151,6 +158,15 @@ export async function cambiarChat(id, cambio) {
 }
 
 export const chatActual = () => actual;
+
+// Si el chat que se está creando desde el inicio (el del momento Quantum, que todavía no se ve) es
+// este, se deja de esperarlo: cuando su pedido termine no se lo muestra ni se navega a él. Lo usan
+// eliminar y archivar antes de detener(id).
+export function soltarNaciente(id) {
+  if (naciente?.id !== id) return;
+  naciente = null;
+  actualizarEstadoCaja();
+}
 
 // Lee un chat (el que está en memoria, si lo está). Para mirar: los cambios van por cambiarChat().
 export const obtenerChat = (id) => cargarChat(id);
@@ -487,10 +503,11 @@ async function recibir(chat, m, envio, { modelo, origen, momento = false, alMost
   m.origen = origen;
   const ficha = fichaDeModelo(m.modelo);
 
-  // Momento Quantum: el átomo colapsa en la IA que eligió el Worker y de ahí sale el rayo.
+  // Momento Quantum: el átomo colapsa en la IA que eligió el Worker y de ahí sale el rayo. Si el
+  // chat dejó de nacer (se fue del inicio, se borró), el átomo solo vuelve a reposo.
   let desde = null;
-  if (momento && naciente === chat) {
-    const k = estado.ias.findIndex((ia) => ia.id === m.modelo);
+  if (momento) {
+    const k = naciente === chat ? estado.ias.findIndex((ia) => ia.id === m.modelo) : -1;
     if (k >= 0) {
       await estado.atomo.colapsar(k);
       desde = estado.atomo.puntoEnPantalla(k);
@@ -530,8 +547,9 @@ async function recibir(chat, m, envio, { modelo, origen, momento = false, alMost
 
 function terminar(chat, m, envio) {
   porPintar.delete(m.id);
-  // Una respuesta que llega a un chat que no se está viendo lo deja con el punto de "no leído".
-  if (!mostrando(chat)) chat.noLeido = true;
+  // Una respuesta que llega a un chat que no se está viendo lo deja con el punto de "no leído". Una
+  // que la persona detuvo (también al archivar o borrar ese chat) no.
+  if (!mostrando(chat) && !m.detenido) chat.noLeido = true;
   liberar(chat.id, envio, guardar(chat, { tocar: true }));
   if (mostrando(chat)) {
     const seguir = cercaDelFinal();

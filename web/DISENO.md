@@ -92,6 +92,8 @@ Los colores que necesita el canvas se leen con un elemento sonda dentro de la ap
 ## Reglas
 
 - Un solo color de acción (la tinta). Los colores del espectro marcan IAs y nada más.
+  Única excepción, de la página de muestra aprobada: la barra de luz del chat abierto en la barra lateral
+  usa el degradado de `--ia-mistral` a `--ia-moonshot`.
 - Sombras solo en lo que flota: caja de escribir, menús, diálogos, paneles.
 - Los menús son `popover`, los diálogos `<dialog>`, los cambios de vista y de panel usan View
   Transitions; todo tiene una salida sin animación.

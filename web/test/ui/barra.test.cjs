@@ -579,6 +579,11 @@ test('exportar descarga un JSON que se puede importar; un archivo roto no cambia
     const datos = await leerAlmacen(pagina);
     assert.equal(datos.chats.length, 1);
     assert.equal(datos.proyectos.length, 1);
+    // Un chat que ya estaba, uno nuevo y otro que viene dos veces en el archivo: se cuentan aparte.
+    const doble = { ...chat('n', 'Nuevo'), proyectoId: null };
+    const mezcla = { version: 1, proyectos: [], chats: [chat('a', 'Mail al cliente', { proyectoId: 'p' }), doble, doble] };
+    await importar({ name: 'mezcla.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(mezcla)) });
+    await pagina.locator('#aviso').getByText('Se sumaron 1 chat · 1 ya estaba · 1 venía repetido').waitFor();
   });
 });
 
@@ -692,12 +697,40 @@ test('Artefactos lista los de la rama que se ve, con clave por chat, y los abre 
 
 test('sin scroll horizontal a 390 y a 1280 px, claro y oscuro, con la barra llena y en las páginas', async () => {
   const largo = 'Un título larguísimo que no entra de ninguna manera en la barra lateral ni en la página';
+  const sinEspacios = 'presupuesto_anual_2027_version_final_revisada_por_contaduria'; // 60 caracteres, sin espacios
   const datos = {
-    proyectos: [proyecto('p', 'Un proyecto con un nombre larguísimo que no entra en ningún lado', { instrucciones: 'x'.repeat(400) })],
+    proyectos: [
+      proyecto('p', 'Un proyecto con un nombre larguísimo que no entra en ningún lado', { instrucciones: 'x'.repeat(400) }),
+      proyecto('q', sinEspacios, { instrucciones: 'y'.repeat(400) }),
+    ],
     chats: [
       chat('a', largo, { proyectoId: 'p', fijado: true }), chat('b', largo, { proyectoId: 'p', noLeido: true }), chat('c', largo),
+      chat('e', sinEspacios, { proyectoId: 'q' }),
       chat('d', 'Con artefacto', { artefactos: [{ id: 'd-0', mensajeId: 'd-a', nombre: 'nombre_de_archivo_larguisimo_que_no_entra.py', lenguaje: 'python', codigo: 'x = 1 # ' + 'y'.repeat(300), lineas: 1 }] }),
     ],
+  };
+  // Cada ruta y lo que hay que esperar para saber que ya se pintó.
+  const rutas = [
+    ['#/', () => !document.querySelector('#inicio').hidden && !document.querySelector('#charla').hidden],
+    ['#/chats', () => document.querySelector('#pagina h1')?.textContent === 'Chats' && document.querySelectorAll('#pagina .lista-p a').length === 5],
+    ['#/proyectos', () => document.querySelectorAll('#pagina .proy-tj').length === 2],
+    ['#/proyecto/p', () => document.querySelector('#pagina h1')?.textContent.startsWith('Un proyecto')],
+    ['#/proyecto/q', () => document.querySelector('#pagina h1')?.textContent.startsWith('presupuesto')],
+    ['#/artefactos', () => document.querySelectorAll('#pagina .obra').length === 1],
+    ['#/chat/e', () => document.querySelector('#titulo-texto')?.textContent.startsWith('presupuesto') && document.querySelectorAll('#hilo .msg').length === 2],
+  ];
+  const medir = async (pagina, donde) => {
+    const r = await pagina.evaluate(() => ({
+      doc: document.documentElement.scrollWidth, vista: innerWidth,
+      pagina: document.querySelector('#pagina').scrollWidth - document.querySelector('#pagina').clientWidth,
+      lista: document.querySelector('#lista').scrollWidth - document.querySelector('#lista').clientWidth,
+      // Nada de la columna principal se sale de la pantalla por la derecha.
+      afuera: [...document.querySelectorAll('#principal *')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > innerWidth + 0.5 && !e.closest('[hidden]')).map((e) => e.className || e.tagName).slice(0, 3),
+    }));
+    assert.ok(r.doc <= r.vista, `${donde}: documento ${r.doc} > ${r.vista}`);
+    assert.ok(r.pagina <= 0, `${donde}: la página se desborda ${r.pagina} px`);
+    assert.ok(r.lista <= 0, `${donde}: la barra se desborda ${r.lista} px`);
+    assert.deepEqual(r.afuera, [], `${donde}: se sale de la pantalla`);
   };
   for (const [ancho, alto] of [[390, 844], [1280, 860]]) {
     for (const tema of ['light', 'dark']) {
@@ -706,18 +739,17 @@ test('sin scroll horizontal a 390 y a 1280 px, claro y oscuro, con la barra llen
           await pagina.getByRole('button', { name: 'Abrir la barra' }).click();
           await pagina.waitForFunction(() => document.querySelector('#barra').getBoundingClientRect().left >= 0);
         }
-        for (const hash of ['#/', '#/chats', '#/proyectos', '#/proyecto/p', '#/artefactos']) {
+        for (const [hash, pintada] of rutas) {
           await pagina.evaluate((h) => { location.hash = h; }, hash);
-          await pagina.waitForTimeout(150);
-          const r = await pagina.evaluate(() => ({
-            doc: document.documentElement.scrollWidth, vista: innerWidth,
-            pagina: document.querySelector('#pagina').scrollWidth - document.querySelector('#pagina').clientWidth,
-            lista: document.querySelector('#lista').scrollWidth - document.querySelector('#lista').clientWidth,
-          }));
-          assert.ok(r.doc <= r.vista, `${ancho} ${tema} ${hash}: documento ${r.doc} > ${r.vista}`);
-          assert.ok(r.pagina <= 0, `${ancho} ${tema} ${hash}: la página se desborda ${r.pagina} px`);
-          assert.ok(r.lista <= 0, `${ancho} ${tema} ${hash}: la barra se desborda ${r.lista} px`);
+          await pagina.waitForFunction(pintada);
+          await medir(pagina, `${ancho} ${tema} ${hash}`);
         }
+        // "Nuevo chat en <proyecto>" con el nombre sin espacios, arriba de la caja del inicio.
+        await pagina.evaluate((h) => { location.hash = h; }, '#/proyecto/q');
+        await pagina.waitForFunction(rutas[4][1]);
+        await pagina.locator('#pagina').getByRole('button', { name: /^Nuevo chat en/ }).click();
+        await pagina.waitForFunction(() => !document.querySelector('#en-proyecto').hidden && !document.querySelector('#charla').hidden);
+        await medir(pagina, `${ancho} ${tema} inicio en proyecto`);
       }, { ancho, alto, tema, datos });
     }
   }
@@ -730,4 +762,202 @@ test('con reducir movimiento la paleta aparece sin transición', async () => {
     const duracion = await pagina.evaluate(() => getComputedStyle(document.querySelector('#paleta')).transitionDuration);
     assert.match(duracion, /^0s(, 0s)*$/);
   }, { reducido: true });
+});
+
+// ---- Revisión de la Tarea 14 ----
+
+test('eliminar o archivar un chat mientras nace (momento Quantum) no lo abre ni lo vuelve a guardar', async () => {
+  for (const accion of ['Eliminar', 'Archivar']) {
+    let soltar;
+    const colgado = new Promise((r) => { soltar = r; });
+    servidor.ponerApi(async (req, res) => {
+      if (req.url !== '/api/chat') { res.writeHead(404); res.end(); return; }
+      req.resume();
+      await colgado; // no contesta: el átomo sigue eligiendo
+      if (!res.writableEnded) { res.writeHead(500); res.end(); }
+    });
+    try {
+      await abrirApp(async (pagina) => {
+        await mandar(pagina, 'pregunta nueva desde el inicio');
+        await pagina.waitForFunction(() => document.querySelectorAll('#lista .chat').length === 1);
+        const id = await pagina.evaluate(() => document.querySelector('#lista .chat').dataset.id);
+        assert.ok(!(await pagina.evaluate(() => location.hash)).includes(id), 'todavía en el inicio');
+        await pagina.locator('#lista .chat .mas').click();
+        await pagina.locator('#flota').getByRole('menuitem', { name: accion, exact: true }).click();
+        await pagina.waitForFunction(() => !document.querySelector('#lista .chat'));
+        await pagina.waitForTimeout(1000); // si volviera a mostrarse, sería acá
+        assert.ok(!(await pagina.evaluate(() => location.hash)).includes(id), `${accion}: no entra al chat`);
+        assert.equal(await pagina.isVisible('#inicio'), true, accion);
+        assert.equal(await pagina.getAttribute('#mandar', 'aria-label'), 'Mandar', accion);
+        const antes = (await leerAlmacen(pagina)).chats;
+        if (accion === 'Eliminar') assert.equal(antes.length, 0);
+        else assert.deepEqual(antes.map((c) => [c.id, c.archivado, c.noLeido]), [[id, true, false]]);
+        // Seguir usando la app no lo revive.
+        servidor.ponerApi(null);
+        await simularChat(pagina, [sse('Otra respuesta.')]);
+        await mandar(pagina, 'otra cosa');
+        await esperarRespuesta(pagina);
+        const despues = (await leerAlmacen(pagina)).chats;
+        assert.equal(despues.filter((c) => c.id === id && !c.archivado).length, 0, accion);
+        assert.equal(despues.length, accion === 'Eliminar' ? 1 : 2, accion);
+      }, { reducido: false });
+    } finally {
+      soltar();
+    }
+  }
+});
+
+test('Nuevo chat con el teclado desde una página deja el foco en la caja, entre por donde entre', async () => {
+  await abrirApp(async (pagina) => {
+    const ir = async (hash, titulo) => {
+      await pagina.evaluate((h) => { location.hash = h; }, hash);
+      await enPagina(pagina, titulo);
+    };
+    const enLaCaja = async (como) => {
+      await pagina.waitForFunction(() => location.hash === '#/' && !document.querySelector('#charla').hidden);
+      assert.equal((await enfocado(pagina)).id, 'texto', como);
+    };
+    await ir('#/proyecto/p', 'Trabajo');
+    await pagina.locator('#pagina').getByRole('button', { name: 'Nuevo chat en Trabajo' }).focus();
+    await pagina.keyboard.press('Enter');
+    await enLaCaja('Nuevo chat en Trabajo');
+    assert.match(await pagina.textContent('#en-proyecto'), /Trabajo/);
+    await ir('#/chats', 'Chats');
+    await pagina.keyboard.press('Control+Shift+O');
+    await enLaCaja('Ctrl+Shift+O');
+    await ir('#/chats', 'Chats');
+    await pagina.locator('#b-nuevo').focus();
+    await pagina.keyboard.press('Enter');
+    await enLaCaja('el botón Nuevo chat');
+    await ir('#/proyectos', 'Proyectos');
+    await pagina.keyboard.press('Control+k');
+    await pagina.locator('#p-busca').fill('nuevo chat');
+    await pagina.keyboard.press('Enter');
+    await enLaCaja('la paleta');
+  }, { datos: { proyectos: [proyecto('p', 'Trabajo')], chats: [chat('a', 'A', { proyectoId: 'p' })] } });
+});
+
+test('si la barra se repinta con un menú abierto, el menú sigue atado a su botón y Escape vuelve a él', async () => {
+  const lento = streamingLento({ primero: 'parcial', resto: ' y fin' });
+  await abrirApp(async (pagina) => {
+    await fila(pagina, 'a').getByRole('link').click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .ia-msg').length === 1);
+    await mandar(pagina, 'otra');
+    await pagina.waitForFunction(() => document.querySelector('#hilo')?.textContent.includes('parcial'));
+    await fila(pagina, 'b').locator('.mas').focus();
+    await pagina.keyboard.press('Enter');
+    await pagina.waitForFunction(() => document.querySelector('#flota').matches(':popover-open'));
+    const boton = await pagina.evaluateHandle(() => document.querySelector('#lista .chat[data-id="b"] .mas'));
+    lento.soltar(); // la respuesta termina y se guarda: la barra querría repintarse
+    await esperarRespuesta(pagina, 2);
+    await pagina.waitForTimeout(300);
+    assert.equal(await pagina.evaluate(() => document.querySelector('#flota').matches(':popover-open')), true);
+    assert.deepEqual(await boton.evaluate((b) => [b.isConnected, b.getAttribute('aria-expanded')]), [true, 'true']);
+    await pagina.keyboard.press('Escape');
+    assert.equal((await enfocado(pagina)).etiqueta, 'Opciones de Chat B');
+    // Al cerrarse, la barra se pone al día y el foco sigue en el ⋯ de B.
+    await pagina.waitForFunction((b) => !b.isConnected, boton);
+    assert.equal((await enfocado(pagina)).etiqueta, 'Opciones de Chat B');
+    assert.equal(await fila(pagina, 'b').locator('.mas').getAttribute('aria-expanded'), 'false');
+  }, { datos: { chats: [chat('a', 'Chat A', { actualizado: 2 }), chat('b', 'Chat B')] } });
+});
+
+test('una respuesta detenida al archivar un chat que no está abierto no lo deja como no leído', async () => {
+  streamingLento({ primero: 'parcial', sinTerminar: true });
+  await abrirApp(async (pagina) => {
+    await fila(pagina, 'a').getByRole('link').click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .ia-msg').length === 1);
+    await mandar(pagina, 'otra pregunta');
+    await pagina.waitForFunction(() => document.querySelector('#hilo')?.textContent.includes('parcial'));
+    await fila(pagina, 'b').getByRole('link').click();
+    await pagina.waitForFunction(() => location.hash === '#/chat/b');
+    await opcion(pagina, 'Chat A', 'Archivar');
+    const { chats } = await esperarAlmacen(pagina, (d) => d.chats.find((c) => c.id === 'a')?.archivado === true);
+    const a = chats.find((c) => c.id === 'a');
+    assert.equal(a.mensajes.at(-1).detenido, true);
+    assert.equal(a.noLeido, false);
+    await pagina.locator('#aviso').getByRole('button', { name: 'Deshacer' }).click();
+    await fila(pagina, 'a').waitFor();
+    assert.equal(await fila(pagina, 'a').evaluate((e) => e.classList.contains('nolei')), false);
+  }, { datos: { chats: [chat('a', 'Chat A', { actualizado: 2 }), chat('b', 'Chat B')] } });
+});
+
+test('con Tab, la lista de la paleta no toma el foco: se recorre con las flechas desde el campo', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.keyboard.press('Control+k');
+    await pagina.waitForFunction(() => document.querySelectorAll('#p-lista [role="option"]').length > 10);
+    assert.equal(await pagina.getAttribute('#p-lista', 'tabindex'), '-1');
+    for (let i = 0; i < 3; i++) {
+      await pagina.keyboard.press('Tab');
+      assert.notEqual((await enfocado(pagina)).id, 'p-lista');
+    }
+  }, { alto: 600 });
+});
+
+test('abrir un artefacto en Enfoque pasa a la vista Normal para que el panel se vea', async () => {
+  const conCodigo = 'Mirá:\n\n```python app.py\nprint("hola")\n```';
+  await abrirApp(async (pagina) => {
+    const panelVisible = () => pagina.waitForFunction(() => !document.querySelector('#panel').hidden
+      && document.querySelector('#panel').getBoundingClientRect().width > 0);
+    await pagina.getByRole('tab', { name: 'Enfoque' }).click();
+    await pagina.waitForFunction(() => document.querySelector('#app').dataset.vista === 'enfoque');
+    // Desde la página Artefactos.
+    await pagina.evaluate(() => { location.hash = '#/artefactos'; });
+    await enPagina(pagina, 'Artefactos');
+    await pagina.locator('#pagina .obra').first().click();
+    await panelVisible();
+    assert.equal(await pagina.evaluate(() => document.querySelector('#app').dataset.vista), 'normal');
+    await pagina.locator('#panel').getByRole('button', { name: 'Cerrar' }).click();
+    // Desde una conversación.
+    await fila(pagina, 'x').getByRole('link').click();
+    await pagina.locator('#hilo .tarjeta').waitFor();
+    await pagina.getByRole('tab', { name: 'Enfoque' }).click();
+    await pagina.waitForFunction(() => document.querySelector('#app').dataset.vista === 'enfoque');
+    await pagina.locator('#hilo .tarjeta').click();
+    await panelVisible();
+    assert.equal(await pagina.evaluate(() => document.querySelector('#app').dataset.vista), 'normal');
+  }, {
+    datos: {
+      chats: [chat('x', 'Con código', {
+        mensajes: [{ id: 'x-u', rol: 'usuario', texto: 'armalo', fecha: 1 }, { id: 'x-a', rol: 'asistente', texto: conCodigo, modelo: GPT20, fecha: 2 }],
+        artefactos: [{ id: 'x-a-0', mensajeId: 'x-a', nombre: 'app.py', lenguaje: 'python', codigo: 'print("hola")', lineas: 1, modelo: GPT20 }],
+      })],
+    },
+  });
+});
+
+test('los campos de texto nuevos y la caja muestran el contorno de foco de 2 px en la tinta', async () => {
+  await abrirApp(async (pagina) => {
+    const tinta = await pagina.evaluate(() => getComputedStyle(document.body).color);
+    const anillo = (selector) => pagina.evaluate((s) => {
+      const c = getComputedStyle(document.querySelector(s));
+      return [c.outlineStyle, c.outlineWidth, c.outlineColor];
+    }, selector);
+    // La caja de escribir: su borde pasa a 2 px de tinta.
+    await pagina.locator('#texto').focus();
+    assert.deepEqual(await pagina.evaluate(() => {
+      const c = getComputedStyle(document.querySelector('#caja'), '::before');
+      return [c.paddingTop, c.backgroundColor];
+    }), ['2px', tinta]);
+    // Cambiar nombre en la barra.
+    await opcion(pagina, 'Chat A', 'Cambiar nombre');
+    assert.deepEqual(await anillo('#lista .renombrar'), ['solid', '2px', tinta]);
+    await pagina.keyboard.press('Escape');
+    // Buscar en Chats.
+    await pagina.evaluate(() => { location.hash = '#/chats'; });
+    await enPagina(pagina, 'Chats');
+    await pagina.locator('#pagina .busca-p').focus();
+    assert.deepEqual(await anillo('#pagina .busca-p'), ['solid', '2px', tinta]);
+    // El formulario de un proyecto nuevo.
+    await pagina.evaluate(() => { location.hash = '#/proyectos'; });
+    await enPagina(pagina, 'Proyectos');
+    await pagina.locator('#pagina').getByRole('button', { name: 'Nuevo proyecto' }).click();
+    assert.deepEqual(await anillo('#pagina .form-p input'), ['solid', '2px', tinta]);
+    await pagina.locator('#pagina .form-p textarea').focus();
+    assert.deepEqual(await anillo('#pagina .form-p textarea'), ['solid', '2px', tinta]);
+    // La paleta: el campo está siempre enfocado, el contorno va en su cabecera.
+    await pagina.keyboard.press('Control+k');
+    await pagina.waitForFunction(() => document.querySelector('#paleta').open);
+    assert.deepEqual(await anillo('#paleta .p-cab'), ['solid', '2px', tinta]);
+  }, { datos: { chats: [chat('a', 'Chat A')] } });
 });

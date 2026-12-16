@@ -19,6 +19,13 @@ export const MAX_BYTES_IMPORTAR = 20 * 1024 * 1024;
 const MAX_PROYECTOS = 1000;
 const MAX_CHATS = 20000;
 const MAX_PROFUNDIDAD = 64; // versiones dentro de versiones
+// Las instrucciones de un proyecto: el mismo tope que acepta el Worker (src/chat.js). La página del
+// proyecto lo usa también como maxlength de lo que se escribe.
+export const MAX_INSTRUCCIONES = 4000;
+const MAX_NOMBRE = 200; // títulos de chats y nombres de proyectos (lo mismo que deja cambiar la barra)
+const ROLES = new Set(['usuario', 'asistente']); // los únicos que escribe la app
+// Claves que se sacan al leer el archivo, estén donde estén: nunca llegan a un objeto de la app.
+const CLAVES_PELIGROSAS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // ---------- Utilidades ----------
 
@@ -217,7 +224,7 @@ function versionBien(v, profundidad) {
 
 function mensajeBien(m, profundidad = 0) {
   if (profundidad > MAX_PROFUNDIDAD) return false;
-  if (!esObjeto(m) || !esId(m.id) || !esTexto(m.rol) || !esTexto(m.texto) || !camposBien(m)) return false;
+  if (!esObjeto(m) || !esId(m.id) || !ROLES.has(m.rol) || !esTexto(m.texto) || !camposBien(m)) return false;
   if (m.versiones === undefined) return true;
   return Array.isArray(m.versiones) && m.versiones.every((v) => versionBien(v, profundidad))
     && opcional(m.version, Number.isInteger);
@@ -226,15 +233,34 @@ function mensajeBien(m, profundidad = 0) {
 const artefactoBien = (a) => esObjeto(a) && esId(a.id) && esTexto(a.nombre) && esTexto(a.codigo)
   && opcional(a.lenguaje, esTexto) && opcional(a.lineas, esNumero) && opcional(a.mensajeId, esTexto) && opcional(a.modelo, esTexto);
 
-const proyectoBien = (p) => esObjeto(p) && esId(p.id) && esTexto(p.nombre)
-  && opcional(p.instrucciones, esTexto) && opcional(p.creado, esNumero) && opcional(p.actualizado, esNumero);
+// Cada id de mensaje aparece una sola vez en todo el chat: en lo que se ve y en las otras ramas.
+function idsUnicos(mensajes, vistos = new Set()) {
+  for (const m of mensajes) {
+    if (vistos.has(m.id)) return false;
+    vistos.add(m.id);
+    for (const v of m.versiones ?? []) if (v.siguientes && !idsUnicos(v.siguientes, vistos)) return false;
+  }
+  return true;
+}
 
-const chatBien = (c) => esObjeto(c) && esId(c.id) && esTexto(c.titulo)
+const textoHasta = (max) => (v) => esTexto(v) && v.length <= max;
+
+const proyectoBien = (p) => esObjeto(p) && esId(p.id) && textoHasta(MAX_NOMBRE)(p.nombre)
+  && opcional(p.instrucciones, textoHasta(MAX_INSTRUCCIONES)) && opcional(p.creado, esNumero) && opcional(p.actualizado, esNumero);
+
+const chatBien = (c) => esObjeto(c) && esId(c.id) && textoHasta(MAX_NOMBRE)(c.titulo)
   && opcional(c.proyectoId, esId) && opcional(c.modelo, esTexto) && opcional(c.anclado, esTexto)
   && opcional(c.fijado, esBool) && opcional(c.noLeido, esBool) && opcional(c.archivado, esBool)
   && opcional(c.creado, esNumero) && opcional(c.actualizado, esNumero)
-  && Array.isArray(c.mensajes) && c.mensajes.every((m) => mensajeBien(m))
+  && Array.isArray(c.mensajes) && c.mensajes.every((m) => mensajeBien(m)) && idsUnicos(c.mensajes)
   && opcional(c.artefactos, (lista) => Array.isArray(lista) && lista.every(artefactoBien));
+
+// Si un id viene más de una vez en el archivo, entra el primero y los otros se cuentan aparte.
+function sinDuplicados(lista) {
+  const vistos = new Set();
+  const unicos = lista.filter((o) => !vistos.has(o.id) && vistos.add(o.id));
+  return [unicos, lista.length - unicos.length];
+}
 
 async function leerImportacion(archivo) {
   if (!archivo || typeof archivo.text !== 'function') fallar('noLeido');
@@ -247,7 +273,7 @@ async function leerImportacion(archivo) {
   }
   let datos;
   try {
-    datos = JSON.parse(texto);
+    datos = JSON.parse(texto, (clave, valor) => (CLAVES_PELIGROSAS.has(clave) ? undefined : valor));
   } catch {
     fallar('noJson');
   }
@@ -257,7 +283,9 @@ async function leerImportacion(archivo) {
   if (!Array.isArray(proyectos) || !Array.isArray(chats)) fallar('formato');
   if (proyectos.length > MAX_PROYECTOS || chats.length > MAX_CHATS) fallar('demasiados');
   if (!proyectos.every(proyectoBien) || !chats.every(chatBien)) fallar('formato');
-  return { proyectos, chats };
+  const [proyectosUnicos, proyectosDuplicados] = sinDuplicados(proyectos);
+  const [chatsUnicos, chatsDuplicados] = sinDuplicados(chats);
+  return { proyectos: proyectosUnicos, chats: chatsUnicos, duplicados: { proyectos: proyectosDuplicados, chats: chatsDuplicados } };
 }
 
 function crearAlmacen(soporte, persistente) {
@@ -291,10 +319,12 @@ function crearAlmacen(soporte, persistente) {
       const [proyectos, chats] = await Promise.all([soporte.todos('proyectos'), soporte.todos('chats')]);
       return new Blob([JSON.stringify({ version: 1, proyectos, chats })], { type: 'application/json' });
     },
-    // Suma lo del archivo sin pisar nada: un id que ya existe se deja como está y se cuenta en
-    // repetidos. Devuelve { proyectos, chats, repetidos: { proyectos, chats } }.
+    // Suma lo del archivo sin pisar nada. Devuelve { proyectos, chats, repetidos, duplicados }:
+    // lo que se sumó, lo que ya estaba (un id que ya existe se deja como está) y lo que venía más
+    // de una vez en el mismo archivo (entra la primera), estos dos como { proyectos, chats }.
     async importar(archivo) {
-      return soporte.sumar(await leerImportacion(archivo));
+      const { proyectos, chats, duplicados } = await leerImportacion(archivo);
+      return { ...(await soporte.sumar({ proyectos, chats })), duplicados };
     },
   };
 }

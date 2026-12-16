@@ -6,14 +6,13 @@
 import { t } from './textos.js';
 import { icono } from './marca.js';
 import { abrirMenu, aviso } from './flotantes.js';
-import { almacenDeLaApp, ErrorDeImportacion } from './almacen.js';
+import { almacenDeLaApp, ErrorDeImportacion, MAX_INSTRUCCIONES } from './almacen.js';
 import { cambiarChat } from './chat.js';
-import { mostrarRuta, ponerProyectoNuevo } from './app.js';
+import { irA, mostrarRuta, ponerProyectoNuevo } from './app.js';
 import { fichaDeModelo } from './mensajes.js';
 import { abrirPanel, nombreDeLenguaje } from './artefactos.js';
 import { avisarProyectos, campoDeNombre, porNombre, rutaDeChat, rutaDeProyecto } from './barra.js';
 
-const MAX_INSTRUCCIONES = 4000; // lo mismo que acepta el Worker
 const LARGO_NOMBRE = 60;
 const LINEAS_VISTA = 8; // las primeras líneas del código en la tarjeta de un artefacto
 const MS_BUSCAR = 120;
@@ -29,6 +28,8 @@ let anterior = null; // la página de antes (desde Proyectos, "Volver" de un pro
 let desdeProyectos = false;
 let pintada = null; // { pagina, id } de lo que se ve, para refrescar sus listas cuando cambian los datos
 let filtroChats = 'todos';
+let conMenu = false; // con el menú del proyecto abierto la página no se rearma (perdería su botón)
+let atrasada = false;
 let tBuscar = 0;
 
 // ---- ayudas ----
@@ -353,11 +354,21 @@ async function guardarInstrucciones(teclado) {
 async function menuDelProyecto(b) {
   const proyecto = await proyectoQueSeVe();
   if (!proyecto) return;
-  const accion = await abrirMenu(b, [
-    { accion: 'renombrar', texto: t('proyectos.renombrar'), icono: 'renombrar' },
-    { separador: true },
-    { accion: 'borrar', texto: t('proyectos.borrar'), icono: 'eliminar', peligro: true },
-  ], { derecha: true, ancho: 230, etiqueta: t('proyectos.opciones') });
+  conMenu = true;
+  let accion;
+  try {
+    accion = await abrirMenu(b, [
+      { accion: 'renombrar', texto: t('proyectos.renombrar'), icono: 'renombrar' },
+      { separador: true },
+      { accion: 'borrar', texto: t('proyectos.borrar'), icono: 'eliminar', peligro: true },
+    ], {
+      derecha: true, ancho: 230, etiqueta: t('proyectos.opciones'),
+      devolverA: () => pagina.querySelector('[data-accion="menu-proyecto"]'),
+    });
+  } finally {
+    conMenu = false;
+  }
+  if (atrasada && accion !== 'renombrar') programarRefresco();
   if (accion === 'renombrar') renombrarProyecto(proyecto);
   else if (accion === 'borrar') borrarProyecto(proyecto);
 }
@@ -404,7 +415,7 @@ async function nuevoChatEnProyecto(teclado) {
   const proyecto = await proyectoQueSeVe();
   if (!proyecto) return;
   ponerProyectoNuevo(proyecto);
-  location.hash = '#/';
+  irA('#/'); // en el momento: el foco va a una caja que ya se ve
   if (teclado) $('texto').focus();
 }
 
@@ -498,7 +509,8 @@ async function importar(archivo) {
     aviso(e instanceof ErrorDeImportacion ? e.message : t('datos.noGuardado'));
     return;
   }
-  aviso(t('datos.importados', r.chats, r.proyectos, r.repetidos.chats + r.repetidos.proyectos));
+  aviso(t('datos.importados', r.chats, r.proyectos, r.repetidos.chats + r.repetidos.proyectos,
+    r.duplicados.chats + r.duplicados.proyectos));
   if (r.proyectos) avisarProyectos();
   if (r.chats) window.dispatchEvent(new CustomEvent('quantum:chats', { detail: {} }));
 }
@@ -534,6 +546,11 @@ async function pintar(ruta) {
 // Vuelve a leer los datos de la página que se ve. foco: data-accion del botón que toma el foco.
 async function refrescar({ foco = null } = {}) {
   if (!pintada) return;
+  if (conMenu) {
+    atrasada = true;
+    return;
+  }
+  atrasada = false;
   if (pintada.pagina === 'chats') await listaDeChats();
   else if (pintada.pagina === 'proyectos') await listaDeProyectos();
   else if (pintada.pagina === 'artefactos') await galeriaDeArtefactos();

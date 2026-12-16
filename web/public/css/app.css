@@ -97,9 +97,10 @@ svg.i{width:18px;height:18px;flex:none}
 .chat.act::after{content:"";position:absolute;left:-4px;top:9px;bottom:9px;width:3px;border-radius:3px;background:linear-gradient(180deg,var(--ia-mistral),var(--ia-moonshot));box-shadow:0 0 10px color-mix(in oklab,var(--ia-moonshot) 55%,transparent)}
 .chat .mas{width:28px;height:28px;border-radius:8px;opacity:0;transition:opacity var(--d-1),background var(--d-1),color var(--d-1)}
 .chat:hover .mas,.chat.act .mas,.chat .mas:focus-visible,.chat .mas[aria-expanded="true"]{opacity:1}
-.renombrar,.renombrar-titulo,.renombrar-proyecto{border:1px solid color-mix(in oklab,var(--texto) 30%,var(--linea));border-radius:var(--r-1);background:var(--fondo);outline:none}
+.renombrar,.renombrar-titulo,.renombrar-proyecto{border:1px solid color-mix(in oklab,var(--texto) 30%,var(--linea));border-radius:var(--r-1);background:var(--fondo)}
 .renombrar{flex:1;width:100%;padding:4px 6px;margin:3px 0}
-.renombrar:focus,.renombrar-titulo:focus,.renombrar-proyecto:focus{border-color:var(--accion)}
+/* campos de texto: el contorno de foco de 2 px en la tinta (DISENO.md), con el radio de cada uno */
+:is(.renombrar,.renombrar-titulo,.renombrar-proyecto):focus-visible{outline:2px solid var(--accion);outline-offset:1px;border-radius:var(--r-1)}
 
 @media (hover:none) and (pointer:coarse){.nav-b kbd{display:none}}
 @media (hover:none){.chat .mas{opacity:1}}
@@ -143,6 +144,7 @@ svg.i{width:18px;height:18px;flex:none}
 .editar{width:min(560px,100%);display:grid;gap:6px}
 .editar textarea{width:100%;border:1px solid var(--linea);border-radius:16px;padding:10px 14px;background:var(--fondo);resize:none;outline:none;min-height:46px}
 .editar textarea:focus{border-color:color-mix(in oklab,var(--texto) 35%,var(--linea))}
+.editar textarea:focus-visible{outline:2px solid var(--accion);outline-offset:1px;border-radius:16px}
 .editar .acc{display:flex;gap:6px;justify-content:flex-end}
 
 /* respuesta: barra del color de la IA, chip y "por qué" */
@@ -310,6 +312,8 @@ svg.i{width:18px;height:18px;flex:none}
 .caja::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:var(--linea);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;z-index:-1;transition:background var(--d-2)}
 .caja:hover::before{background:radial-gradient(220px circle at var(--mx,50%) var(--my,50%),var(--luz-borde),transparent 70%),var(--linea)}
 .caja:focus-within::before{background:radial-gradient(220px circle at var(--mx,50%) var(--my,50%),var(--luz-borde),transparent 70%),color-mix(in oklab,var(--texto) 30%,var(--linea))}
+/* el texto de la caja no tiene contorno propio: con el foco, el borde de la caja pasa a 2 px de tinta */
+.caja:not(.pensando):has(textarea:focus-visible)::before{padding:2px;background:radial-gradient(220px circle at var(--mx,50%) var(--my,50%),var(--luz-borde),transparent 70%),var(--accion)}
 .caja.pensando::before{padding:1.5px;background:var(--espectro);animation:girar 2.4s linear infinite}
 @keyframes girar{to{--giro:360deg}}
 .caja textarea{border:0;resize:none;background:transparent;font:var(--t-4)/1.5 var(--letra);padding:6px 0 2px;min-height:34px;max-height:200px;outline:none;width:100%}
@@ -340,7 +344,8 @@ svg.i{width:18px;height:18px;flex:none}
 /* el título recibe el foco al abrir la página (para el lector de pantalla); no es un control */
 .pag-tit h1:focus,.pag-tit h1:focus-visible{outline:none}
 .pag-tit p{margin-top:2px}
-.pag-acc{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pag-acc{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%}
+.pag-acc .boton{max-width:100%;overflow-wrap:anywhere;text-align:center}
 .pag-acc .boton svg.i{width:16px;height:16px}
 .renombrar-proyecto{width:100%;font-size:var(--t-5);font-weight:800;padding:4px 10px}
 .ic-proy{width:52px;height:52px;border-radius:16px;background:var(--superficie);display:grid;place-items:center;flex:none;color:var(--texto)}
@@ -358,8 +363,8 @@ svg.i{width:18px;height:18px;flex:none}
 .lista-p a .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lista-p small{flex:none;max-width:40%;margin-left:auto;color:var(--texto-2);font:12px var(--letra-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lista-p svg.i{color:var(--texto-2)}
-.busca-p{width:100%;border:0;border-radius:12px;padding:11px 14px;background:var(--superficie);margin-bottom:10px;outline:none}
-.busca-p:focus{box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--texto) 30%,var(--linea))}
+.busca-p{width:100%;border:0;border-radius:var(--r-2);padding:11px 14px;background:var(--superficie);margin-bottom:10px}
+.busca-p:focus-visible{outline:2px solid var(--accion);outline-offset:1px;border-radius:var(--r-2)}
 .busca-p::placeholder{color:var(--texto-2)}
 .filtros{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .filtros button{border-radius:var(--r-pastilla);padding:5px 12px;font-size:13.5px;font-weight:600;color:var(--texto-2);box-shadow:inset 0 0 0 1px var(--linea);transition:background var(--d-1),color var(--d-1)}
@@ -370,8 +375,8 @@ svg.i{width:18px;height:18px;flex:none}
 /* proyecto nuevo e instrucciones */
 .form-p{display:grid;gap:6px;margin-bottom:14px}
 .form-p label{font-weight:600;font-size:var(--t-2)}
-.form-p :is(input,textarea),.instr-edit{width:100%;border:1px solid var(--linea);border-radius:var(--r-2);padding:9px 12px;background:var(--fondo);outline:none;resize:vertical}
-.form-p :is(input,textarea):focus,.instr-edit:focus{border-color:color-mix(in oklab,var(--texto) 40%,var(--linea))}
+.form-p :is(input,textarea),.instr-edit{width:100%;border:1px solid var(--linea);border-radius:var(--r-2);padding:9px 12px;background:var(--fondo);resize:vertical}
+:is(.form-p input,.form-p textarea,.instr-edit):focus-visible{outline:2px solid var(--accion);outline-offset:1px;border-radius:var(--r-2)}
 .form-p [aria-invalid="true"]{border-color:var(--peligro)}
 .form-p .acc,.editor-instr .acc{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
 .ayuda{font-size:13px}
@@ -410,6 +415,8 @@ dialog::backdrop{background:var(--velo)}
 .p-cab{display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--linea)}
 .p-cab .q{width:22px;height:22px}
 .p-cab input{flex:1;border:0;font-size:var(--t-4);padding:15px 0;background:transparent;outline:none}
+/* el campo de la paleta tiene el foco todo el tiempo: el contorno va en su cabecera, por dentro */
+.p-cab:has(input:focus-visible){outline:2px solid var(--accion);outline-offset:-2px;border-radius:calc(var(--r-3) - 1px) calc(var(--r-3) - 1px) 0 0}
 .p-cab input::placeholder{color:var(--texto-2)}
 .p-lista{overflow:auto;padding:6px;overscroll-behavior:contain}
 .p-lista .seccion{font-size:12px;color:var(--texto-2);font-weight:600;padding:8px 10px 2px}
@@ -468,7 +475,7 @@ dialog::backdrop{background:var(--velo)}
 .flota button.peligro,.flota button.peligro svg.i{color:var(--peligro)}
 .flota .sep{border-top:1px solid var(--linea);margin:5px 4px}
 .flota svg.i{width:16px;height:16px;color:var(--texto-2)}
-.flota .t{display:grid;flex:1;line-height:1.3}
+.flota .t{display:grid;flex:1;line-height:1.3;overflow-wrap:anywhere}
 .flota small{color:var(--texto-2);font-size:var(--t-1)}
 .flota .ok-m{margin-left:auto;display:inline-flex}
 .flota .ok-m svg.i{color:var(--texto)}

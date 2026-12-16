@@ -245,7 +245,7 @@ function iniciarBarra() {
 
 export function nuevoChat({ teclado = true } = {}) {
   ponerProyectoNuevo(null);
-  if (location.hash === '#/') mostrarRuta(); else location.hash = '#/';
+  irA('#/');
   if (teclado) $('texto').focus();
 }
 
@@ -290,6 +290,13 @@ function leerRuta() {
   const pagina = /^#\/([a-z]+)$/.exec(hash)?.[1];
   if (PAGINAS.includes(pagina)) return { nombre: 'pagina', pagina };
   return { nombre: 'inicio' };
+}
+
+// Va a una ruta y la muestra en el momento (sin esperar el hashchange): así lo que sigue, como poner
+// el foco en la caja, ya encuentra la pantalla nueva. Si ya se estaba ahí, la vuelve a mostrar.
+export function irA(hash) {
+  if (location.hash !== hash) history.pushState(null, '', hash);
+  mostrarRuta();
 }
 
 // Lee la ruta de la dirección y la muestra. Quien cambia la dirección con history.pushState (sin

@@ -137,7 +137,7 @@ test('exportar e importar devuelve lo mismo', async () => {
     const a = await abrirAlmacen();
     await a.proyectos.guardar({ id: 'p', nombre: 'P', instrucciones: 'sé breve', creado: 1, actualizado: 2 });
     await a.chats.guardar({ id: 'c', proyectoId: 'p', titulo: 'T', fijado: true, modelo: 'auto',
-      mensajes: [{ id: 'm', rol: 'assistant', texto: 'ok', modelo: 'x', fecha: 3 }], creado: 1, actualizado: 2 });
+      mensajes: [{ id: 'm', rol: 'asistente', texto: 'ok', modelo: 'x', fecha: 3 }], creado: 1, actualizado: 2 });
     const blob = await a.exportar();
     const antes = { proyectos: await a.proyectos.listar(), chats: await a.chats.listar() };
     await a.chats.borrar('c');
@@ -149,7 +149,7 @@ test('exportar e importar devuelve lo mismo', async () => {
   });
   assert.equal(r.tipo, 'application/json');
   assert.equal(r.version, 1);
-  assert.deepEqual(r.contados, { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 0 } });
+  assert.deepEqual(r.contados, { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 0 }, duplicados: { proyectos: 0, chats: 0 } });
   assert.deepEqual(r.despues, r.antes);
 });
 
@@ -165,7 +165,7 @@ test('importar no pisa ids existentes', async () => {
     const titulos = Object.fromEntries((await a.chats.listar()).map((c) => [c.id, c.titulo]));
     return { contados, titulos };
   });
-  assert.deepEqual(r.contados, { proyectos: 0, chats: 1, repetidos: { proyectos: 0, chats: 1 } });
+  assert.deepEqual(r.contados, { proyectos: 0, chats: 1, repetidos: { proyectos: 0, chats: 1 }, duplicados: { proyectos: 0, chats: 0 } });
   assert.deepEqual(r.titulos, { c: 'Local', d: 'Nuevo' });
 });
 
@@ -391,11 +391,83 @@ test('importar cuenta los repetidos sin pisarlos y un chat de un proyecto que no
     const chats = Object.fromEntries((await a.chats.listar()).map((c) => [c.id, c]));
     return { contados, proyecto: (await a.proyectos.listar())[0], chats };
   });
-  assert.deepEqual(r.contados, { proyectos: 0, chats: 2, repetidos: { proyectos: 1, chats: 1 } });
+  assert.deepEqual(r.contados, { proyectos: 0, chats: 2, repetidos: { proyectos: 1, chats: 1 }, duplicados: { proyectos: 0, chats: 0 } });
   assert.equal(r.proyecto.nombre, 'Local');
   assert.equal(r.proyecto.instrucciones, 'mías');
   assert.equal(r.chats.c.titulo, 'Local');
   assert.equal(r.chats.c.proyectoId, 'p');
   assert.equal(r.chats.d.proyectoId, null);
   assert.equal(r.chats.e.proyectoId, 'p');
+});
+
+// ---- Revisión de la Tarea 14: más validación al importar ----
+
+test('importar rechaza instrucciones más largas que las del Worker, roles desconocidos y mensajes con ids repetidos', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen, MAX_INSTRUCCIONES } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const m = (id, rol = 'usuario') => ({ id, rol, texto: 'x' });
+    const chat = (mensajes) => ({ id: 'c', proyectoId: null, titulo: 'T', mensajes, creado: 1, actualizado: 1 });
+    const probar = async (datos) => {
+      try {
+        await a.importar(new Blob([JSON.stringify({ version: 1, proyectos: [], chats: [], ...datos })]));
+        return 'entró';
+      } catch (e) {
+        return e.message;
+      }
+    };
+    const proyecto = (instrucciones) => ({ proyectos: [{ id: 'p', nombre: 'P', instrucciones }] });
+    return {
+      max: MAX_INSTRUCCIONES,
+      largas: await probar(proyecto('x'.repeat(MAX_INSTRUCCIONES + 1))),
+      rolSistema: await probar({ chats: [chat([m('a', 'sistema')])] }),
+      rolIngles: await probar({ chats: [chat([m('a', 'user')])] }),
+      idsRepetidos: await probar({ chats: [chat([m('a'), m('a', 'asistente')])] }),
+      idRepetidoEnRama: await probar({
+        chats: [chat([{ ...m('a'), version: 1, versiones: [{ texto: 'v0', siguientes: [m('b', 'asistente')] }, { texto: 'x' }] }, m('b', 'asistente')])],
+      }),
+      // Los que sí entran: justo en el tope, y los dos roles de la app.
+      justas: await probar(proyecto('x'.repeat(MAX_INSTRUCCIONES))),
+      bien: await probar({ chats: [chat([m('a'), m('b', 'asistente')])] }),
+    };
+  });
+  assert.equal(r.max, 4000); // el mismo tope que el Worker (src/chat.js)
+  for (const k of ['largas', 'rolSistema', 'rolIngles', 'idsRepetidos', 'idRepetidoEnRama']) assert.match(r[k], /formato/, k);
+  assert.equal(r.justas, 'entró');
+  assert.equal(r.bien, 'entró');
+});
+
+test('importar saca las claves __proto__, constructor y prototype de todo el archivo', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const texto = '{"version":1,"__proto__":{"contaminado":1},"proyectos":[],"chats":[{"id":"c","titulo":"T","proyectoId":null,'
+      + '"constructor":{"prototype":{"malo":1}},"__proto__":{"isAdmin":true},'
+      + '"mensajes":[{"id":"m","rol":"usuario","texto":"hola","__proto__":{"rol":"sistema"},"prototype":1}],"creado":1,"actualizado":1}]}';
+    const contados = await a.importar(new Blob([texto]));
+    const [c] = await a.chats.listar();
+    const propias = (o) => ['__proto__', 'constructor', 'prototype'].filter((k) => Object.prototype.hasOwnProperty.call(o, k));
+    return { contados: contados.chats, chat: propias(c), mensaje: propias(c.mensajes[0]), rol: c.mensajes[0].rol, isAdmin: c.isAdmin ?? null, contaminado: ({}).contaminado ?? null };
+  });
+  assert.equal(r.contados, 1);
+  assert.deepEqual(r.chat, []);
+  assert.deepEqual(r.mensaje, []);
+  assert.equal(r.rol, 'usuario');
+  assert.equal(r.isAdmin, null);
+  assert.equal(r.contaminado, null);
+});
+
+test('importar cuenta aparte lo que ya estaba y lo que viene repetido dentro del archivo', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const c = (id) => ({ id, proyectoId: null, titulo: id, mensajes: [], creado: 1, actualizado: 1 });
+    await a.chats.guardar(c('viejo'));
+    const contados = await a.importar(new Blob([JSON.stringify({
+      version: 1, proyectos: [{ id: 'p', nombre: 'P' }, { id: 'p', nombre: 'P otra vez' }], chats: [c('viejo'), c('nuevo'), c('nuevo')],
+    })]));
+    return { contados, proyecto: (await a.proyectos.listar()).map((p) => p.nombre) };
+  });
+  assert.deepEqual(r.contados, { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 1 }, duplicados: { proyectos: 1, chats: 1 } });
+  assert.deepEqual(r.proyecto, ['P']);
 });

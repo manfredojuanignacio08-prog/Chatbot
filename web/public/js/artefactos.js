@@ -5,6 +5,8 @@ import { t } from './textos.js';
 import { icono } from './marca.js';
 import { bloquesDeCodigo, resaltarTexto } from './markdown.js';
 import { aviso, conTransicion } from './flotantes.js';
+// app.js también importa (por chat.js) este módulo: ponerVista se usa solo al abrir el panel.
+import { estado, ponerVista } from './app.js';
 
 const MAX_LINEAS_EN_TEXTO = 15;
 const MS_BLOB = 60000; // lo que vive la URL blob: de "abrir en otra ventana"
@@ -215,8 +217,10 @@ function iniciarPanel() {
 export const artefactoAbierto = () => abierto?.artefacto.id ?? null;
 
 // origen: la tarjeta que lo abrió (el foco vuelve ahí al cerrar). nombreIA: quién lo escribió.
+// Enfoque no muestra el panel: abrir un artefacto, que es pedirlo, pasa a la vista Normal.
 export function abrirPanel(artefacto, { origen = null, nombreIA = '' } = {}) {
   iniciarPanel();
+  if (estado.vista === 'enfoque') ponerVista('normal', { animar: false });
   abierto = { artefacto, origen };
   return conTransicion(() => {
     panel.hidden = false;

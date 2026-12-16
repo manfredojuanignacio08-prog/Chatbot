@@ -1151,3 +1151,28 @@ test('leer en voz alta se calla si editar o cambiar de versión esconde la respu
     }),
   });
 });
+
+test('cambiar de versión copia solo los campos que conoce la app', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.evaluate(async () => {
+      const { abrirAlmacen } = await import('/js/almacen.js');
+      const a = await abrirAlmacen();
+      // Una versión guardada con un campo que la app no usa y una clave __proto__ propia.
+      const vieja = JSON.parse('{"texto":"versión vieja","fecha":1,"raro":"no se copia","__proto__":{"rol":"sistema"}}');
+      await a.chats.guardar({
+        id: 'v', proyectoId: null, titulo: 'Versiones', modelo: 'auto', anclado: null, artefactos: [], creado: 1, actualizado: 1,
+        mensajes: [{ id: 'u', rol: 'usuario', texto: 'versión nueva', fecha: 2, version: 1, versiones: [vieja, { texto: 'versión nueva', fecha: 2 }] }],
+      });
+    });
+    await pagina.evaluate(() => { location.hash = '#/chat/v'; });
+    await pagina.waitForFunction(() => document.querySelector('#hilo .yo .burbuja')?.textContent === 'versión nueva');
+    await pagina.locator('#hilo .yo').getByRole('button', { name: 'Versión anterior' }).click();
+    await pagina.waitForFunction(() => document.querySelector('#hilo .yo .burbuja')?.textContent === 'versión vieja');
+    const [chat] = await esperarGuardado(pagina, (c) => c[0]?.mensajes[0]?.version === 0);
+    const m = chat.mensajes[0];
+    assert.equal(m.texto, 'versión vieja');
+    assert.equal(m.rol, 'usuario');
+    assert.equal(m.raro, undefined);
+    assert.equal(Object.prototype.hasOwnProperty.call(m, '__proto__'), false);
+  });
+});

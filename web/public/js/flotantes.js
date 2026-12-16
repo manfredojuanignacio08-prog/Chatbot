@@ -9,7 +9,7 @@ const MS_AVISO = 2400;
 const MS_AVISO_DESHACER = 6000;
 
 let flota = null;
-let abierto = null; // { boton, resolver }
+let abierto = null; // { boton, resolver, devolverA }
 
 function obtenerFlota() {
   if (flota && flota.isConnected) return flota;
@@ -54,13 +54,18 @@ function alTeclado(ev) {
 }
 
 // Saca el menú de la pantalla y resuelve la promesa pendiente.
+// Si el botón que lo abrió ya no está en la página, el foco va a devolverA() (su reemplazo), si hay.
 function terminar(accion, { devolverFoco = true } = {}) {
   if (!abierto) return;
-  const { boton, resolver } = abierto;
+  const { boton, resolver, devolverA } = abierto;
   abierto = null;
   boton.setAttribute('aria-expanded', 'false');
   if (flota.matches(':popover-open')) flota.hidePopover();
-  if (devolverFoco && boton.isConnected) boton.focus({ preventScroll: true });
+  if (devolverFoco) {
+    const destino = boton.isConnected ? boton : devolverA?.();
+    destino?.setAttribute('aria-expanded', 'false');
+    destino?.focus({ preventScroll: true });
+  }
   resolver(accion);
 }
 
@@ -134,7 +139,8 @@ function ubicar(boton, { arriba = false, derecha = false } = {}) {
 // items: [{ accion, texto, detalle?, icono?, color?, q?, marcado?, peligro?, deshabilitado? }
 //         | { separador: true } | { titulo }]
 // Devuelve la acción elegida, o null si se cerró sin elegir (Escape, clic afuera, Tab).
-// Tocar otra vez el botón que lo abrió lo cierra.
+// Tocar otra vez el botón que lo abrió lo cierra. opciones.devolverA: función que da a dónde
+// devolver el foco si el botón ya no está (por ejemplo, el mismo botón de una lista que se repintó).
 export function abrirMenu(boton, items, opciones = {}) {
   return mostrar(boton, items.map(crearOpcion), 'menu', opciones);
 }
@@ -145,7 +151,7 @@ export function abrirInfo(boton, nodos, opciones = {}) {
   return mostrar(boton, nodos, 'dialog', opciones);
 }
 
-function mostrar(boton, nodos, rol, { arriba = false, derecha = false, ancho = 0, etiqueta } = {}) {
+function mostrar(boton, nodos, rol, { arriba = false, derecha = false, ancho = 0, etiqueta, devolverA = null } = {}) {
   obtenerFlota();
   if (abierto?.boton === boton) {
     cerrarMenu();
@@ -160,7 +166,7 @@ function mostrar(boton, nodos, rol, { arriba = false, derecha = false, ancho = 0
   else flota.style.removeProperty('--ancho');
 
   return new Promise((resolver) => {
-    abierto = { boton, resolver };
+    abierto = { boton, resolver, devolverA };
     boton.setAttribute('aria-haspopup', rol);
     boton.setAttribute('aria-expanded', 'true');
     // Con source, el botón queda como "invocador": tocarlo no cierra el menú por clic afuera.

@@ -10,8 +10,8 @@ import { t } from './textos.js';
 import { icono } from './marca.js';
 import { abrirMenu, aviso } from './flotantes.js';
 import { almacenDeLaApp } from './almacen.js';
-import { cambiarChat, chatActual, detener, obtenerChat } from './chat.js';
-import { estado, mostrarRuta } from './app.js';
+import { cambiarChat, chatActual, detener, obtenerChat, soltarNaciente } from './chat.js';
+import { estado, irA } from './app.js';
 import { fichaDeModelo } from './mensajes.js';
 
 const LARGO_NOMBRE = 200;
@@ -32,6 +32,10 @@ const resumenes = new Map();
 let turno = 0; // el pintado más nuevo pedido: uno viejo que llega tarde no pisa al nuevo
 let programado = false;
 let renombrando = false; // mientras se cambia un nombre en la lista no se repinta (se perdería el campo)
+// Mientras un menú de la lista (o su submenú) está abierto tampoco: se perdería el botón que lo abrió
+// y, con él, su aria-expanded y a dónde vuelve el foco. Lo que llegó en el medio se pinta al cerrarlo.
+let conMenu = false;
+let atrasado = false;
 let enfocarLuego = null; // { id, tipo: 'enlace' | 'mas' }: a dónde va el foco cuando termine el próximo pintado
 
 // ---- la lista ----
@@ -121,7 +125,11 @@ function enfocarFila({ id, tipo, indice, teclado }) {
 }
 
 async function pintarLista() {
-  if (renombrando) return;
+  if (renombrando || conMenu) {
+    atrasado = true;
+    return;
+  }
+  atrasado = false;
   const este = ++turno;
   let chats;
   let proyectos;
@@ -132,7 +140,11 @@ async function pintarLista() {
     reportError(error);
     return;
   }
-  if (este !== turno || renombrando) return;
+  if (este !== turno) return;
+  if (renombrando || conMenu) {
+    atrasado = true;
+    return;
+  }
 
   proyectos.sort(porNombre);
   const ids = new Set(proyectos.map((p) => p.id));
@@ -170,10 +182,7 @@ export function programarLista() {
 
 // ---- el menú de cada chat ----
 
-function irAlInicio() {
-  history.pushState(null, '', '#/');
-  mostrarRuta();
-}
+const irAlInicio = () => irA('#/');
 
 // Deshacer de algo que se hizo con el chat abierto: si la persona sigue en el inicio, vuelve a él.
 function volverSiSigueAhi(id, estabaAbierto) {
@@ -208,7 +217,7 @@ async function moverAProyecto(boton, id, proyectoId) {
   for (const p of proyectos) items.push({ accion: `p:${p.id}`, texto: p.nombre, icono: 'carpeta', marcado: p.id === proyectoId });
   if (!proyectos.length) items.push({ accion: 'continuar', texto: t('barra.continuar'), icono: 'proyecto' });
   if (proyectoId) items.push({ separador: true }, { accion: 'sacar', texto: t('barra.sacar'), icono: 'chats' });
-  const elegido = await abrirMenu(boton, items, { ancho: 260, etiqueta: t('barra.mover') });
+  const elegido = await abrirMenu(boton, items, { ancho: 260, etiqueta: t('barra.mover'), devolverA: masDe(id) });
   if (!elegido) return;
   if (elegido === 'continuar') {
     continuarComoProyecto(id);
@@ -251,7 +260,10 @@ function abrirEnVentana(id) {
 // que llegó (si no, ese guardado lo devolvería después del borrado).
 async function archivar(id, si) {
   const abierto = chatActual()?.id === id;
-  if (si) await detener(id);
+  if (si) {
+    soltarNaciente(id); // si está naciendo en el inicio, que no se abra al cortarse
+    await detener(id);
+  }
   const chat = await cambiarChat(id, (c) => { c.archivado = si; });
   if (!chat) return;
   if (!si) {
@@ -269,6 +281,7 @@ async function archivar(id, si) {
 
 async function eliminar(id) {
   const abierto = chatActual()?.id === id;
+  soltarNaciente(id); // si está naciendo en el inicio, que no se abra al cortarse
   await detener(id);
   let a;
   let copia;
@@ -377,11 +390,25 @@ function renombrarArriba(id) {
   });
 }
 
-// El menú de un chat, desde su ⋯ en la barra o desde el título de arriba.
+// Si el botón que abrió un menú ya no está (se repintó la lista), el foco vuelve al ⋯ de esa fila.
+const masDe = (id) => () => filaDe(id)?.querySelector('.mas') ?? null;
+
+// El menú de un chat, desde su ⋯ en la barra o desde el título de arriba. Mientras está abierto (con
+// su submenú "Mover a proyecto") la lista no se repinta; al cerrarse se pone al día.
 export async function menuDeChat(boton, id, { desdeTitulo = false } = {}) {
   const vivo = chatActual();
   const chat = vivo?.id === id ? vivo : resumenes.get(id);
   if (!chat) return;
+  conMenu = true;
+  try {
+    await accionDeMenu(boton, id, chat, desdeTitulo);
+  } finally {
+    conMenu = false;
+    if (atrasado) programarLista();
+  }
+}
+
+async function accionDeMenu(boton, id, chat, desdeTitulo) {
   const titulo = chat.titulo || t('barra.sinTitulo');
   const fijado = Boolean(chat.fijado);
   const noLeido = Boolean(chat.noLeido);
@@ -399,13 +426,13 @@ export async function menuDeChat(boton, id, { desdeTitulo = false } = {}) {
     { separador: true },
     { accion: 'archivar', texto: t(archivado ? 'barra.desarchivar' : 'barra.archivar'), icono: 'archivar' },
     { accion: 'eliminar', texto: t('barra.eliminar'), icono: 'eliminar', peligro: true },
-  ], { ancho: 270, etiqueta: t('barra.opcionesDe', titulo) });
+  ], { ancho: 270, etiqueta: t('barra.opcionesDe', titulo), devolverA: desdeTitulo ? null : masDe(id) });
   switch (accion) {
     case 'fijar': cambiarChat(id, (c) => { c.fijado = !fijado; }); break;
     case 'leido': cambiarChat(id, (c) => { c.noLeido = !noLeido; }); break;
     case 'renombrar': if (desdeTitulo) renombrarArriba(id); else renombrarEnFila(id); break;
     case 'copiar': copiarConversacion(id); break;
-    case 'mover': moverAProyecto(boton, id, chat.proyectoId ?? null); break;
+    case 'mover': await moverAProyecto(boton, id, chat.proyectoId ?? null); break;
     case 'continuar': continuarComoProyecto(id); break;
     case 'ventana': abrirEnVentana(id); break;
     case 'archivar': archivar(id, !archivado); break;

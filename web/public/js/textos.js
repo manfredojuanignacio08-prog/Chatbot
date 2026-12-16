@@ -270,14 +270,17 @@ export const TEXTOS = {
     importar: 'Importar',
     archivo: (fecha) => `quantum-${fecha}.json`,
     exportado: 'Copia descargada',
-    // n: chats y proyectos que se sumaron; repetidos: los que ya estaban (no se tocan).
-    importados: (chats, proyectos, repetidos) => {
-      if (!chats && !proyectos) return 'Ya tenías todo lo de ese archivo';
+    // chats y proyectos: los que se sumaron; yaEstaban: los que ya había (no se tocan); enArchivo:
+    // los que venían más de una vez en el mismo archivo (entra el primero).
+    importados: (chats, proyectos, yaEstaban, enArchivo) => {
+      if (!chats && !proyectos) return yaEstaban ? 'Ya tenías todo lo de ese archivo' : 'Ese archivo no tenía nada nuevo';
       const partes = [];
       if (chats) partes.push(chats === 1 ? '1 chat' : `${chats} chats`);
       if (proyectos) partes.push(proyectos === 1 ? '1 proyecto' : `${proyectos} proyectos`);
-      const sumados = `Se sumaron ${partes.join(' y ')}`;
-      return repetidos ? `${sumados} · ${repetidos} ya estaban` : sumados;
+      let texto = `Se sumaron ${partes.join(' y ')}`;
+      if (yaEstaban) texto += yaEstaban === 1 ? ' · 1 ya estaba' : ` · ${yaEstaban} ya estaban`;
+      if (enArchivo) texto += enArchivo === 1 ? ' · 1 venía repetido' : ` · ${enArchivo} venían repetidos`;
+      return texto;
     },
     noJson: 'Ese archivo no es un JSON válido.',
     version: 'Ese archivo no es una copia de Quantum.',
