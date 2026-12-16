@@ -312,8 +312,10 @@ svg.i{width:18px;height:18px;flex:none}
 .caja::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:var(--linea);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;z-index:-1;transition:background var(--d-2)}
 .caja:hover::before{background:radial-gradient(220px circle at var(--mx,50%) var(--my,50%),var(--luz-borde),transparent 70%),var(--linea)}
 .caja:focus-within::before{background:radial-gradient(220px circle at var(--mx,50%) var(--my,50%),var(--luz-borde),transparent 70%),color-mix(in oklab,var(--texto) 30%,var(--linea))}
-/* el texto de la caja no tiene contorno propio: con el foco, el borde de la caja pasa a 2 px de tinta */
-.caja:not(.pensando):has(textarea:focus-visible)::before{padding:2px;background:radial-gradient(220px circle at var(--mx,50%) var(--my,50%),var(--luz-borde),transparent 70%),var(--accion)}
+/* el texto de la caja no tiene contorno propio: si se llegó con el teclado, el borde de la caja pasa a
+   2 px de tinta (DISENO.md); con el mouse o tocando queda el borde suave de arriba. Mientras responde
+   manda el borde del espectro. data-entrada lo pone app.js. */
+:root[data-entrada="teclado"] .caja:not(.pensando):has(textarea:focus)::before{padding:2px;background:radial-gradient(220px circle at var(--mx,50%) var(--my,50%),var(--luz-borde),transparent 70%),var(--accion)}
 .caja.pensando::before{padding:1.5px;background:var(--espectro);animation:girar 2.4s linear infinite}
 @keyframes girar{to{--giro:360deg}}
 .caja textarea{border:0;resize:none;background:transparent;font:var(--t-4)/1.5 var(--letra);padding:6px 0 2px;min-height:34px;max-height:200px;outline:none;width:100%}

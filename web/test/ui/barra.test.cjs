@@ -933,7 +933,8 @@ test('los campos de texto nuevos y la caja muestran el contorno de foco de 2 px 
       const c = getComputedStyle(document.querySelector(s));
       return [c.outlineStyle, c.outlineWidth, c.outlineColor];
     }, selector);
-    // La caja de escribir: su borde pasa a 2 px de tinta.
+    // La caja de escribir, a la que se llega con el teclado: su borde pasa a 2 px de tinta.
+    await pagina.keyboard.press('Tab');
     await pagina.locator('#texto').focus();
     assert.deepEqual(await pagina.evaluate(() => {
       const c = getComputedStyle(document.querySelector('#caja'), '::before');
@@ -960,4 +961,111 @@ test('los campos de texto nuevos y la caja muestran el contorno de foco de 2 px 
     await pagina.waitForFunction(() => document.querySelector('#paleta').open);
     assert.deepEqual(await anillo('#paleta .p-cab'), ['solid', '2px', tinta]);
   }, { datos: { chats: [chat('a', 'Chat A')] } });
+});
+
+// ---- Segunda revisión de la Tarea 14 ----
+
+test('un chat ramificado de uno con un título de 200 caracteres se exporta y se vuelve a importar', async () => {
+  const archivo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'quantum-')), 'ramas.json');
+  const titulo = `${'Un título muy largo '.repeat(10)}`.slice(0, 200);
+  await abrirApp(async (pagina) => {
+    await simularChat(pagina, [sse('Hola.')]);
+    await fila(pagina, 'a').getByRole('link').click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .ia-msg').length === 1);
+    // Rama de la rama: cada vez suma "Rama: " adelante.
+    for (let n = 0; n < 2; n++) {
+      const antes = await pagina.evaluate(() => location.hash);
+      await pagina.locator('#hilo .ia-msg').getByRole('button', { name: 'Más opciones', exact: true }).click();
+      await pagina.locator('#flota').getByRole('menuitem', { name: 'Ramificar en un chat nuevo' }).click();
+      await pagina.waitForFunction((h) => location.hash !== h && document.querySelectorAll('#hilo .ia-msg').length === 1, antes);
+    }
+    const { chats } = await esperarAlmacen(pagina, (d) => d.chats.length === 3);
+    for (const c of chats) assert.ok(c.titulo.length <= 200, `${c.titulo.length}: ${c.titulo}`);
+    assert.ok(chats.some((c) => c.titulo.startsWith('Rama: Rama: ')));
+    await pagina.evaluate(() => { location.hash = '#/chats'; });
+    await enPagina(pagina, 'Chats');
+    const [descarga] = await Promise.all([pagina.waitForEvent('download'), pagina.locator('#pagina').getByRole('button', { name: 'Exportar' }).click()]);
+    await descarga.saveAs(archivo);
+  }, { datos: { chats: [chat('a', titulo)] } });
+
+  await abrirApp(async (pagina) => {
+    await pagina.evaluate(() => { location.hash = '#/chats'; });
+    await enPagina(pagina, 'Chats');
+    const [elegir] = await Promise.all([pagina.waitForEvent('filechooser'), pagina.locator('#pagina').getByRole('button', { name: 'Importar' }).click()]);
+    await elegir.setFiles(archivo);
+    await pagina.locator('#aviso').getByText('Se sumaron 3 chats').waitFor();
+    assert.equal((await leerAlmacen(pagina)).chats.length, 3);
+  });
+});
+
+test('pasar de un menú abierto a otro no deja que la barra se repinte debajo', async () => {
+  const meter = (pagina, id) => pagina.evaluate(async (i) => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    await a.chats.guardar({ id: i, proyectoId: null, titulo: `Chat ${i}`, fijado: false, mensajes: [], creado: Date.now(), actualizado: Date.now() });
+    window.dispatchEvent(new CustomEvent('quantum:chats', { detail: { id: i } }));
+  }, id);
+  const clicEn = async (pagina, selector) => {
+    const caja = await pagina.locator(selector).boundingBox();
+    await pagina.mouse.click(caja.x + caja.width / 2, caja.y + caja.height / 2);
+  };
+  await abrirApp(async (pagina) => {
+    // De la fila B a la fila C, con el mouse y con el menú de B abierto.
+    await clicEn(pagina, '#lista .chat[data-id="b"] .mas');
+    await pagina.waitForFunction(() => document.querySelector('#flota').getAttribute('aria-label') === 'Opciones de Chat B');
+    await clicEn(pagina, '#lista .chat[data-id="c"] .mas');
+    await pagina.waitForFunction(() => document.querySelector('#flota').matches(':popover-open')
+      && document.querySelector('#flota').getAttribute('aria-label') === 'Opciones de Chat C');
+    const botonC = await pagina.evaluateHandle(() => document.querySelector('#lista .chat[data-id="c"] .mas'));
+    await meter(pagina, 'nuevo');
+    await pagina.waitForTimeout(400);
+    assert.deepEqual(await botonC.evaluate((b) => [b.isConnected, b.getAttribute('aria-expanded')]), [true, 'true']);
+    assert.equal(await pagina.locator('#lista .chat[data-id="nuevo"]').count(), 0, 'no se repinta con el menú abierto');
+    await pagina.keyboard.press('Escape');
+    await fila(pagina, 'nuevo').waitFor();
+    assert.equal((await enfocado(pagina)).etiqueta, 'Opciones de Chat C');
+
+    // Del menú del título a la fila B.
+    await fila(pagina, 'a').getByRole('link').click();
+    await pagina.waitForFunction(() => document.querySelector('#titulo-texto').textContent === 'Chat A');
+    await clicEn(pagina, '#b-titulo');
+    await pagina.waitForFunction(() => document.querySelector('#flota').matches(':popover-open'));
+    await clicEn(pagina, '#lista .chat[data-id="b"] .mas');
+    await pagina.waitForFunction(() => document.querySelector('#flota').getAttribute('aria-label') === 'Opciones de Chat B');
+    const botonB = await pagina.evaluateHandle(() => document.querySelector('#lista .chat[data-id="b"] .mas'));
+    await meter(pagina, 'otro');
+    await pagina.waitForTimeout(400);
+    assert.deepEqual(await botonB.evaluate((b) => [b.isConnected, b.getAttribute('aria-expanded')]), [true, 'true']);
+    await pagina.keyboard.press('Escape');
+    await fila(pagina, 'otro').waitFor();
+  }, {
+    // C queda arriba de B: el menú de B se abre hacia abajo y no tapa el ⋯ de C.
+    datos: { chats: [chat('c', 'Chat C', { actualizado: 4 }), chat('a', 'Chat A', { actualizado: 3 }), chat('b', 'Chat B', { actualizado: 2 })] },
+  });
+});
+
+test('la caja de escribir: borde suave con el mouse o tocando y contorno de 2 px con el teclado', async () => {
+  await abrirApp(async (pagina) => {
+    const tinta = await pagina.evaluate(() => getComputedStyle(document.body).color);
+    const borde = () => pagina.evaluate(() => {
+      const c = getComputedStyle(document.querySelector('#caja'), '::before');
+      return [c.paddingTop, c.backgroundColor];
+    });
+    await pagina.locator('#texto').click();
+    assert.equal(await pagina.evaluate(() => document.documentElement.dataset.entrada), 'puntero');
+    const [anchoMouse, colorMouse] = await borde();
+    assert.equal(anchoMouse, '1px');
+    assert.notEqual(colorMouse, tinta);
+    // Con Tab sale de la caja y con Shift+Tab vuelve: ahora el contorno es el del teclado.
+    await pagina.keyboard.press('Tab');
+    await pagina.keyboard.press('Shift+Tab');
+    assert.equal((await enfocado(pagina)).id, 'texto');
+    assert.equal(await pagina.evaluate(() => document.documentElement.dataset.entrada), 'teclado');
+    assert.deepEqual(await borde(), ['2px', tinta]);
+    // Escribir no cambia la forma de entrar; un clic vuelve al borde suave.
+    await pagina.keyboard.type('hola');
+    assert.deepEqual(await borde(), ['2px', tinta]);
+    await pagina.locator('#texto').click();
+    assert.equal((await borde())[0], '1px');
+  });
 });

@@ -257,6 +257,18 @@ export function ponerProyectoNuevo(proyecto) {
   $('en-proyecto').hidden = !proyecto;
 }
 
+// Cómo se está moviendo la persona: con el teclado (Tab, Shift+Tab, flechas) o con el mouse o el
+// dedo. Queda en <html data-entrada="teclado|puntero">: la caja de escribir muestra el contorno de
+// foco fuerte solo con teclado; tocando o con el mouse, el borde suave de la muestra aprobada.
+const TECLAS_DE_MOVERSE = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+function iniciarEntrada() {
+  const raiz = document.documentElement;
+  document.addEventListener('keydown', (ev) => {
+    if (TECLAS_DE_MOVERSE.has(ev.key)) raiz.dataset.entrada = 'teclado';
+  }, true);
+  document.addEventListener('pointerdown', () => { raiz.dataset.entrada = 'puntero'; }, true);
+}
+
 function iniciarTeclado() {
   document.addEventListener('keydown', (ev) => {
     const mod = ev.ctrlKey || ev.metaKey;
@@ -519,6 +531,7 @@ function arrancar() {
   iniciarBarra();
   iniciarVistas();
   iniciarTeclado();
+  iniciarEntrada();
   iniciarCaja();
   iniciarEtiquetas();
   iniciarConversacion();

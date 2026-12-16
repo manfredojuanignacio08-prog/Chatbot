@@ -471,3 +471,47 @@ test('importar cuenta aparte lo que ya estaba y lo que viene repetido dentro del
   assert.deepEqual(r.contados, { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 1 }, duplicados: { proyectos: 1, chats: 1 } });
   assert.deepEqual(r.proyecto, ['P']);
 });
+
+// ---- Segunda revisión de la Tarea 14 ----
+
+test('importar recorta a 200 los títulos y nombres más largos en lugar de rechazar el archivo, pero no los tipos raros', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const contados = await a.importar(new Blob([JSON.stringify({
+      version: 1,
+      proyectos: [{ id: 'p', nombre: 'n'.repeat(300) }],
+      chats: [{ id: 'c', proyectoId: 'p', titulo: 't'.repeat(300), mensajes: [], creado: 1, actualizado: 1 }],
+    })]));
+    const [c] = await a.chats.listar();
+    const [p] = await a.proyectos.listar();
+    let tipo;
+    try {
+      await a.importar(new Blob([JSON.stringify({ version: 1, chats: [{ id: 'd', titulo: 300, mensajes: [] }] })]));
+      tipo = 'entró';
+    } catch (e) {
+      tipo = e.message;
+    }
+    return { contados: [contados.chats, contados.proyectos], titulo: c.titulo, nombre: p.nombre, tipo };
+  });
+  assert.deepEqual(r.contados, [1, 1]);
+  assert.equal(r.titulo.length, 200);
+  assert.ok(r.titulo.startsWith('ttt'));
+  assert.equal(r.nombre.length, 200);
+  assert.match(r.tipo, /formato/);
+});
+
+test('un archivo anidado más hondo de lo que se puede leer dice que tiene un formato inesperado', async () => {
+  const r = await enPagina(async () => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const hondo = '['.repeat(200000) + ']'.repeat(200000);
+    try {
+      await a.importar(new Blob([`{"version":1,"proyectos":[],"chats":${hondo}}`]));
+      return 'entró';
+    } catch (e) {
+      return e.message;
+    }
+  });
+  assert.match(r, /formato/);
+});

@@ -22,12 +22,20 @@ const MAX_PROFUNDIDAD = 64; // versiones dentro de versiones
 // Las instrucciones de un proyecto: el mismo tope que acepta el Worker (src/chat.js). La página del
 // proyecto lo usa también como maxlength de lo que se escribe.
 export const MAX_INSTRUCCIONES = 4000;
-const MAX_NOMBRE = 200; // títulos de chats y nombres de proyectos (lo mismo que deja cambiar la barra)
+// Títulos de chats y nombres de proyectos: lo más largo que guarda la app (cambiar el nombre en la
+// barra, una rama de una rama...). Lo que se importa más largo se recorta, no se rechaza.
+export const MAX_NOMBRE = 200;
 const ROLES = new Set(['usuario', 'asistente']); // los únicos que escribe la app
 // Claves que se sacan al leer el archivo, estén donde estén: nunca llegan a un objeto de la app.
 const CLAVES_PELIGROSAS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // ---------- Utilidades ----------
+
+// Recorta un título o un nombre a max caracteres, con "…" al final si no entraba.
+export function acortar(texto, max = MAX_NOMBRE) {
+  const s = String(texto ?? '');
+  return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+}
 
 function normalizar(texto) {
   return String(texto ?? '')
@@ -245,10 +253,10 @@ function idsUnicos(mensajes, vistos = new Set()) {
 
 const textoHasta = (max) => (v) => esTexto(v) && v.length <= max;
 
-const proyectoBien = (p) => esObjeto(p) && esId(p.id) && textoHasta(MAX_NOMBRE)(p.nombre)
+const proyectoBien = (p) => esObjeto(p) && esId(p.id) && esTexto(p.nombre)
   && opcional(p.instrucciones, textoHasta(MAX_INSTRUCCIONES)) && opcional(p.creado, esNumero) && opcional(p.actualizado, esNumero);
 
-const chatBien = (c) => esObjeto(c) && esId(c.id) && textoHasta(MAX_NOMBRE)(c.titulo)
+const chatBien = (c) => esObjeto(c) && esId(c.id) && esTexto(c.titulo)
   && opcional(c.proyectoId, esId) && opcional(c.modelo, esTexto) && opcional(c.anclado, esTexto)
   && opcional(c.fijado, esBool) && opcional(c.noLeido, esBool) && opcional(c.archivado, esBool)
   && opcional(c.creado, esNumero) && opcional(c.actualizado, esNumero)
@@ -274,8 +282,9 @@ async function leerImportacion(archivo) {
   let datos;
   try {
     datos = JSON.parse(texto, (clave, valor) => (CLAVES_PELIGROSAS.has(clave) ? undefined : valor));
-  } catch {
-    fallar('noJson');
+  } catch (error) {
+    // Anidado más hondo de lo que se puede recorrer: es JSON, pero no una copia de Quantum.
+    fallar(error instanceof RangeError ? 'formato' : 'noJson');
   }
   if (!esObjeto(datos) || datos.version !== 1) fallar('version');
   const proyectos = datos.proyectos ?? [];
@@ -283,8 +292,10 @@ async function leerImportacion(archivo) {
   if (!Array.isArray(proyectos) || !Array.isArray(chats)) fallar('formato');
   if (proyectos.length > MAX_PROYECTOS || chats.length > MAX_CHATS) fallar('demasiados');
   if (!proyectos.every(proyectoBien) || !chats.every(chatBien)) fallar('formato');
-  const [proyectosUnicos, proyectosDuplicados] = sinDuplicados(proyectos);
-  const [chatsUnicos, chatsDuplicados] = sinDuplicados(chats);
+  const [proyectosUnicos, proyectosDuplicados] = sinDuplicados(proyectos.map((p) => (
+    p.nombre.length > MAX_NOMBRE ? { ...p, nombre: acortar(p.nombre) } : p)));
+  const [chatsUnicos, chatsDuplicados] = sinDuplicados(chats.map((c) => (
+    c.titulo.length > MAX_NOMBRE ? { ...c, titulo: acortar(c.titulo) } : c)));
   return { proyectos: proyectosUnicos, chats: chatsUnicos, duplicados: { proyectos: proyectosDuplicados, chats: chatsDuplicados } };
 }
 

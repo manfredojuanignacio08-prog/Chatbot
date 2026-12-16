@@ -30,6 +30,7 @@ let pintada = null; // { pagina, id } de lo que se ve, para refrescar sus listas
 let filtroChats = 'todos';
 let conMenu = false; // con el menú del proyecto abierto la página no se rearma (perdería su botón)
 let atrasada = false;
+let menuVivo = 0; // solo el último menú abierto suelta la espera (como en la barra)
 let tBuscar = 0;
 
 // ---- ayudas ----
@@ -178,7 +179,7 @@ function formularioDeProyecto() {
   form.append(lNombre, nombre, error, lInstr, instr, ayuda, acc);
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const limpio = nombre.value.trim();
+    const limpio = nombre.value.trim().slice(0, LARGO_NOMBRE);
     if (!limpio) {
       error.textContent = t('proyectos.sinNombre');
       nombre.setAttribute('aria-invalid', 'true');
@@ -354,6 +355,7 @@ async function guardarInstrucciones(teclado) {
 async function menuDelProyecto(b) {
   const proyecto = await proyectoQueSeVe();
   if (!proyecto) return;
+  const yo = ++menuVivo;
   conMenu = true;
   let accion;
   try {
@@ -366,9 +368,9 @@ async function menuDelProyecto(b) {
       devolverA: () => pagina.querySelector('[data-accion="menu-proyecto"]'),
     });
   } finally {
-    conMenu = false;
+    if (yo === menuVivo) conMenu = false;
   }
-  if (atrasada && accion !== 'renombrar') programarRefresco();
+  if (yo === menuVivo && atrasada && accion !== 'renombrar') programarRefresco();
   if (accion === 'renombrar') renombrarProyecto(proyecto);
   else if (accion === 'borrar') borrarProyecto(proyecto);
 }

@@ -9,12 +9,12 @@
 import { t } from './textos.js';
 import { icono } from './marca.js';
 import { abrirMenu, aviso } from './flotantes.js';
-import { almacenDeLaApp } from './almacen.js';
+import { acortar, almacenDeLaApp, MAX_NOMBRE } from './almacen.js';
 import { cambiarChat, chatActual, detener, obtenerChat, soltarNaciente } from './chat.js';
 import { estado, irA } from './app.js';
 import { fichaDeModelo } from './mensajes.js';
 
-const LARGO_NOMBRE = 200;
+const LARGO_NOMBRE = MAX_NOMBRE; // cambiar el nombre de un chat: lo mismo que acepta importar
 const LARGO_PROYECTO = 60;
 
 const $ = (id) => document.getElementById(id);
@@ -36,6 +36,9 @@ let renombrando = false; // mientras se cambia un nombre en la lista no se repin
 // y, con él, su aria-expanded y a dónde vuelve el foco. Lo que llegó en el medio se pinta al cerrarlo.
 let conMenu = false;
 let atrasado = false;
+// Cada menú abierto lleva su número: al pasar de un menú a otro, el primero se cierra después de que
+// se abrió el segundo, y solo el último puede soltar la espera.
+let menuVivo = 0;
 let enfocarLuego = null; // { id, tipo: 'enlace' | 'mas' }: a dónde va el foco cuando termine el próximo pintado
 
 // ---- la lista ----
@@ -234,7 +237,7 @@ async function continuarComoProyecto(id) {
   const chat = await obtenerChat(id);
   if (!chat) return;
   const base = (chat.titulo || t('barra.sinTitulo')).trim();
-  const nombre = base.length > LARGO_PROYECTO ? `${base.slice(0, LARGO_PROYECTO - 1).trimEnd()}…` : base;
+  const nombre = acortar(base, LARGO_PROYECTO);
   const ahora = Date.now();
   const proyecto = { id: nuevoId(), nombre, instrucciones: '', creado: ahora, actualizado: ahora };
   try {
@@ -334,7 +337,7 @@ export function campoDeNombre(nodo, valor, { clase, alGuardar, alTerminar }) {
   const terminar = async (guardarlo, teclado) => {
     if (hecho) return;
     hecho = true;
-    const nuevo = campo.value.trim();
+    const nuevo = campo.value.trim().slice(0, LARGO_NOMBRE);
     if (guardarlo && nuevo && nuevo !== valor) await alGuardar(nuevo);
     alTerminar({ teclado, campo });
   };
@@ -399,12 +402,15 @@ export async function menuDeChat(boton, id, { desdeTitulo = false } = {}) {
   const vivo = chatActual();
   const chat = vivo?.id === id ? vivo : resumenes.get(id);
   if (!chat) return;
+  const yo = ++menuVivo;
   conMenu = true;
   try {
     await accionDeMenu(boton, id, chat, desdeTitulo);
   } finally {
-    conMenu = false;
-    if (atrasado) programarLista();
+    if (yo === menuVivo) {
+      conMenu = false;
+      if (atrasado) programarLista();
+    }
   }
 }
 

@@ -14,7 +14,7 @@ import { icono } from './marca.js';
 import { estado, actualizarCaja, mostrarRuta } from './app.js';
 import { api, datosDeRespuesta, leerError } from './api.js';
 import { leerEventos } from './sse.js';
-import { almacenDeLaApp } from './almacen.js';
+import { acortar, almacenDeLaApp } from './almacen.js';
 import { ambiente, movimientoReducido } from './luz.js';
 import { abrirInfo, abrirMenu, aviso, conTransicion } from './flotantes.js';
 import {
@@ -882,7 +882,8 @@ async function restaurar(chatId, m, { firma, eraAnclado }) {
 function ramificar(chat, m) {
   const i = chat.mensajes.indexOf(m);
   const rama = {
-    ...crearChat(''), titulo: t('chat.tituloRama', chat.titulo), proyectoId: chat.proyectoId ?? null, modelo: chat.modelo,
+    // "Rama: <título>": recortado al largo que guarda la app (una rama de una rama sigue sumando).
+    ...crearChat(''), titulo: acortar(t('chat.tituloRama', chat.titulo)), proyectoId: chat.proyectoId ?? null, modelo: chat.modelo,
     mensajes: structuredClone(chat.mensajes.slice(0, i + 1).map(paraGuardar)).map((x) => ({ ...x, id: nuevoId() })),
   };
   vivos.set(rama.id, rama);
