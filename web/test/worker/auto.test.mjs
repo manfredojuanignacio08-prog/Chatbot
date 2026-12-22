@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { detectarIntencion, armarCadena } from '../../src/auto.js';
+import { APARTADOS, REVISADOS } from '../ayudas/mensajes.mjs';
 import { CATALOGO } from '../../src/modelos.js';
 
 const ids = (r) => r.cadena.map((c) => c.id);
@@ -18,6 +19,24 @@ test('detecta razonar, acentuadas o no', () => {
     'una estrategia', 'por qué pasa', 'POR QUE pasa']) {
     assert.equal(detectarIntencion(t), 'razonar', t);
   }
+});
+
+test('los mensajes cortos de todos los días van a la lista que les toca', () => {
+  assert.equal(REVISADOS.length, 40);
+  for (const [intencion, texto] of REVISADOS) assert.equal(detectarIntencion(texto), intencion, texto);
+});
+
+test('con mensajes que no se usaron para ajustar las reglas acierta al menos 85 de cada 100, y reparte entre las tres', () => {
+  const casos = Object.entries(APARTADOS).flatMap(([intencion, textos]) => textos.map((texto) => [intencion, detectarIntencion(texto)]));
+  const bien = casos.filter(([esperada, dio]) => esperada === dio).length;
+  assert.ok(casos.length >= 70 && bien / casos.length >= 0.85, `${bien} de ${casos.length}`);
+  for (const intencion of Object.keys(APARTADOS)) assert.ok(casos.filter(([, dio]) => dio === intencion).length >= casos.length / 5, intencion);
+});
+
+test('las palabras de todos los días no son código aunque se usen al programar', () => {
+  for (const t of ['me perdí la función de las 20', 'pasame el código postal de Rosario', 'me tocó un código de descuento', 'qué script usan los vendedores', 'me compré una consola nueva',
+    'me atendió un bot, qué bronca', 'vi un programa buenísimo anoche', 'una página para ver películas gratis?', 'una lista: pan;\nvino;\nqueso']) assert.notEqual(detectarIntencion(t), 'codigo', t);
+  for (const t of ['un plan de celular barato', 'qué plan tenés para el finde?', 'armemos un plan para el sábado']) assert.equal(detectarIntencion(t), 'charla', t);
 });
 
 test('"error" solo no alcanza para ser código: hace falta otra señal técnica', () => {

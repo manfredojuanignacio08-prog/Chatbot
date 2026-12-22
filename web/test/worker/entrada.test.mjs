@@ -213,6 +213,12 @@ test('un cuerpo hostil de hasta 1 MB se contesta sin quemar CPU', async () => {
     'texto de signos': JSON.stringify({ modelo: 'auto', mensajes: [u(relleno('<¿?\n- ').slice(0, 500_000))] }),
     'texto de espacios': JSON.stringify({ modelo: 'auto', mensajes: [u(relleno(' \n').slice(0, 500_000))] }),
     'casi código': JSON.stringify({ modelo: 'auto', mensajes: [u(relleno('class a'))] }),
+    'casi excel': JSON.stringify({ modelo: 'auto', mensajes: [u(relleno('excel '))] }),
+    'casi una duda': JSON.stringify({ modelo: 'auto', mensajes: [u(relleno('compro o hacer '))] }),
+    'casi una cuenta': JSON.stringify({ modelo: 'auto', mensajes: [u(relleno('1 cuant '))] }),
+    'casi un pedido': JSON.stringify({ modelo: 'auto', mensajes: [u(relleno('hacer me un '))] }),
+    'casi un arreglo': JSON.stringify({ modelo: 'auto', mensajes: [u(relleno('array('))] }),
+    'una sola palabra': JSON.stringify({ modelo: 'auto', mensajes: [u(relleno('o'))] }),
     'plugins enormes': JSON.stringify({ mensajes: [u('hola')], plugins: [{ nombre: relleno(' '), instrucciones: 'x' }] }),
     'marcas sin fin': JSON.stringify({ modelo: 'auto', mensajes: [u('hola')], plugins: [{ nombre: 'x', instrucciones: '<p'.repeat(6000) }] }),
   };
