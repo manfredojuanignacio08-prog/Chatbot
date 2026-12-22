@@ -16,10 +16,11 @@ import { cerrarAjustes, sumarSeccion } from './dialogos.js';
 import { sumarALaPaleta } from './paleta.js';
 import {
   alternar, desinstalar, deTerceros, instalados, instalar, listaDePlugins, pluginPorId, sumarPlugins, textoDe,
+  textoDelMotivo,
 } from './plugins.js';
 import {
-  aComando, enUnaLinea, escribirSkill, leerSkill, MAX_BYTES_SKILL, MAX_DESCRIPCION, MAX_INSTRUCCIONES_PLUGIN, MAX_NOMBRE_PLUGIN,
-  recortarTexto, textoCompleto,
+  aComando, enUnaLinea, escribirSkill, leerBorrador, leerSkill, limpiarTexto, MAX_BYTES_SKILL, MAX_DESCRIPCION, MAX_INSTRUCCIONES_PLUGIN, MAX_NOMBRE_PLUGIN,
+  recortarTexto, sinArgumentos, textoCompleto,
 } from './skill.js';
 
 const FILTROS = ['todos', 'instalados', 'estudio', 'comprension', 'codigo', 'diseno', 'escritura', 'datos', 'trabajo', 'github', 'mios'];
@@ -85,7 +86,7 @@ function marcarInterruptores() {
     if (!p) continue;
     b.setAttribute('aria-checked', String(p.activo));
     const texto = b.closest('.plug')?.querySelector('.plug-estado');
-    if (texto) texto.textContent = t(p.activo ? 'plugins.activado' : 'plugins.listo');
+    if (texto) texto.textContent = t(p.activo ? 'plugins.activado' : 'plugins.apagado');
   }
 }
 
@@ -116,7 +117,7 @@ function crearTarjeta(p) {
 
   const pie = el('div', 'plug-pie');
   if (p.instalado) pie.append(crearInterruptor(p));
-  pie.append(el('small', 'plug-estado', t(!p.instalado ? 'plugins.gratis' : p.activo ? 'plugins.activado' : 'plugins.listo')));
+  pie.append(el('small', 'plug-estado', t(!p.instalado ? 'plugins.gratis' : p.activo ? 'plugins.activado' : 'plugins.apagado')));
   const propio = p.origen === 'propio';
   const b = boton(p.instalado && !propio ? 'instalar instalado' : 'instalar', t(propio ? 'plugins.borrar' : p.instalado ? 'plugins.instalado' : 'plugins.instalar'),
     p.instalado && !propio ? 'ok' : null, () => (p.instalado ? sacar(p) : poner(p)));
@@ -127,9 +128,24 @@ function crearTarjeta(p) {
   return art;
 }
 
+// El botón "Usar ahora" de un aviso: prende los que se acaban de sumar y lleva a un chat nuevo, donde se
+// ven las pastillas. Si alguno no entra, alternar() dice por qué.
+const usarAhora = (ids) => ({
+  accion: {
+    texto: t('plugins.usarAhora'),
+    hacer: async () => {
+      const prendidos = [];
+      for (const id of ids) if (await alternar(id, true)) prendidos.push(pluginPorId(id).nombre);
+      if (!prendidos.length) return;
+      irA('#/');
+      if (prendidos.length === ids.length) aviso(t('plugins.prendido', prendidos.join(', ')));
+    },
+  },
+});
+
 async function poner(p) {
   await instalar(p.id);
-  aviso(t('plugins.instalaste', p.nombre));
+  aviso(t('plugins.instalaste', p.nombre), usarAhora([p.id]));
 }
 
 async function sacar(p) {
@@ -306,6 +322,7 @@ async function exportarMd(p) {
     descargar(`${aComando(nombre)}.md`, escribirSkill({
       nombre, descripcion, instrucciones, ...(p.origen === 'quantum' ? { categoria, icono: ic } : {}),
     }));
+    decir(t('plugins.exportado'));
   } catch {
     decir(t('plugins.noCargo', p.nombre));
   }
@@ -376,6 +393,7 @@ function completarUrl(crudo) {
 function mensajeDeGitHub({ estado: http, tipo }) {
   if (http === 0) return t('plugins.github.errores.red');
   if (http === 400) return t('plugins.github.errores.link');
+  if (tipo === 'rama' || tipo === 'grande') return t(`plugins.github.errores.${tipo}`);
   if (http === 404) return t('plugins.github.errores.noEsta');
   if (http === 422) return t('plugins.github.errores.sinPlugins');
   return t(http === 429 && tipo === 'cupo' ? 'plugins.github.errores.cupo' : 'plugins.github.errores.github');
@@ -454,6 +472,9 @@ function registroDeGitHub(p, repo, licencia) {
   };
 }
 
+// Lo que un comando de Claude Code corre antes de leerse: !`git status`.
+const PIDE_COMANDOS = /(?:^|[\s(:])!`[^`\n]+`/m;
+
 function itemDeVistaPrevia(p, k) {
   const li = el('li', 'prev');
   const cab = el('div', 'prev-cab');
@@ -468,6 +489,7 @@ function itemDeVistaPrevia(p, k) {
   if (pluginPorId(p.id)) li.append(el('small', 'tenue', t('plugins.github.yaEsta')));
   li.append(el('p', p.descripcion ? null : 'tenue', p.descripcion || t('plugins.github.sinDescripcion')));
   if (p.recortado) li.append(el('small', 'tenue', t('plugins.recortado', MAX_INSTRUCCIONES_PLUGIN)));
+  if (PIDE_COMANDOS.test(p.instrucciones)) li.append(el('small', 'prev-ojo', t('plugins.github.pideComandos')));
   const lineas = p.instrucciones.split('\n').filter((l) => l.trim());
   li.append(el('pre', 'prev-lineas', recortarTexto(lineas.slice(0, LINEAS_VISTA).join('\n'), 600)));
   const todo = el('details');
@@ -489,6 +511,17 @@ function listaDeIgnorados(ignorados, mas) {
   if (mas > 0) ul.append(el('li', null, t('plugins.github.masIgnorados', mas)));
   d.append(el('summary', null, t('plugins.github.ignorados', ignorados.length + Math.max(0, mas))), el('p', 'tenue', t('plugins.github.ignoradosAyuda')), ul);
   return d;
+}
+
+// Qué pasó con cada uno: nuevos (apagados), o los que ya estaban y se actualizaron. previos: cómo estaban antes.
+function avisarInstalados(elegidos, previos) {
+  const actualizados = previos.every(Boolean);
+  const clave = actualizados ? 'actualizaste' : 'instalaste';
+  const partes = [elegidos.length === 1 ? t(`plugins.${clave}`, elegidos[0].nombre) : t(`plugins.${clave}Varios`, elegidos.length)];
+  const cambiaron = elegidos.filter((p, i) => previos[i]?.activo && !pluginPorId(p.id)?.activo);
+  if (cambiaron.length) partes.push(t('plugins.cambioYSeApago', cambiaron.map((p) => p.nombre)));
+  const apagados = elegidos.filter((p, i) => (actualizados ? cambiaron.includes(p) : !previos[i]) && !pluginPorId(p.id)?.activo);
+  aviso(partes.join(' '), apagados.length ? usarAhora(apagados.map((p) => p.id)) : {});
 }
 
 function mostrarVistaPrevia(datos, url) {
@@ -517,10 +550,11 @@ function mostrarVistaPrevia(datos, url) {
   instalarBoton.addEventListener('click', async () => {
     const elegidos = encontrados.filter((_, k) => casillas[k].checked);
     if (!elegidos.length) return;
+    const previos = elegidos.map((p) => pluginPorId(p.id));
     dlg.close();
     await sumarPlugins(elegidos);
     if (pagina) ponerFiltro('github');
-    aviso(elegidos.length === 1 ? t('plugins.instalaste', elegidos[0].nombre) : t('plugins.instalasteVarios', elegidos.length));
+    avisarInstalados(elegidos, previos);
   });
   const origen = el('p', 'plug-datos');
   origen.append(el('span', null, t('plugins.github.de', datos.repo, datos.rama)),
@@ -581,13 +615,6 @@ function campoDeTexto(form, { nombre, etiqueta, ayuda, ejemplo, filas = 0, max }
   };
 }
 
-// La IA puede mandar el archivo adentro de un bloque de código o con una frase antes.
-function leerBorrador(texto) {
-  const enBloque = /^[^\n]*```[a-z]*[ \t]*\n(---\n[\s\S]*?)\n```\s*$/m.exec(texto)?.[1];
-  const inicio = texto.search(/^---[ \t]*$/m);
-  return leerSkill(enBloque ?? (inicio > 0 ? texto.slice(inicio) : texto));
-}
-
 // "Ayudame a escribirlo": pide el borrador a Auto y completa los campos. Nunca guarda solo.
 function armarAyuda({ poner: ponerCampos, leer }) {
   const caja = el('div', 'ayuda-ia');
@@ -623,8 +650,13 @@ function armarAyuda({ poner: ponerCampos, leer }) {
       throw new Error(error.tipo === 'cupo' ? t('errores.cupo') : error.tipo === 'clave' && deProveedor ? t('errores.clave', deProveedor) : t('plugins.editor.sinBorrador'));
     }
     let texto = '';
-    for await (const ev of leerEventos(r.body)) if (ev.tipo === 'texto') texto += ev.texto;
+    let cortado = false;
+    for await (const ev of leerEventos(r.body)) {
+      if (ev.tipo === 'texto') texto += ev.texto;
+      else if (ev.cortado) cortado = true;
+    }
     const leido = leerBorrador(texto);
+    leido.cortado ||= cortado;
     if (!leido.instrucciones) throw new Error(t('plugins.editor.sinBorrador'));
     return leido;
   };
@@ -644,10 +676,10 @@ function armarAyuda({ poner: ponerCampos, leer }) {
     atras.hidden = true;
     estadoTexto.textContent = t('plugins.editor.escribiendo');
     try {
-      const { nombre, descripcion, instrucciones } = await pedir(idea, este.signal);
+      const { nombre, descripcion, instrucciones, cortado } = await pedir(idea, este.signal);
       previo = leer();
       ponerCampos({ nombre, descripcion, instrucciones: recortarTexto(instrucciones, MAX_INSTRUCCIONES_PLUGIN), ejemplos: '' });
-      estadoTexto.textContent = t('plugins.editor.borradorListo');
+      estadoTexto.textContent = t(cortado ? 'plugins.editor.borradorCortado' : 'plugins.editor.borradorListo');
       atras.hidden = !previo.nombre && !previo.instrucciones;
     } catch (error) {
       estadoTexto.textContent = este.signal.aborted ? t('plugins.editor.detenido')
@@ -688,11 +720,14 @@ export function abrirEditor({ plugin = null, campos = null, avisoArriba = '' } =
   const nuevo = !plugin && !campos;
   ponerCampos(plugin ?? campos ?? borrador ?? {});
 
-  // Revisa y guarda. Devuelve el id, o null si falta algo (el foco va a ese campo).
+  // Revisa y guarda. Devuelve { id, motivo } (motivo: por qué quedó apagado, si estaba prendido y ya no
+  // entra), o null si falta algo (el foco va a ese campo).
   const guardar = async () => {
     const c = leer();
     c.nombre = enUnaLinea(c.nombre, MAX_NOMBRE_PLUGIN);
     c.descripcion = enUnaLinea(c.descripcion, MAX_DESCRIPCION);
+    c.instrucciones = limpiarTexto(c.instrucciones);
+    c.ejemplos = limpiarTexto(c.ejemplos);
     if (!c.nombre) nombre.fallar(t(`${E}.sinNombre`));
     else if (!c.instrucciones) instr.fallar(t(`${E}.sinInstrucciones`));
     else if (textoCompleto(c).length > MAX_INSTRUCCIONES_PLUGIN) instr.fallar(t(`${E}.largas`, MAX_INSTRUCCIONES_PLUGIN));
@@ -702,11 +737,11 @@ export function abrirEditor({ plugin = null, campos = null, avisoArriba = '' } =
       const { ejemplos: conEjemplos, ...resto } = c;
       guardado = true;
       if (nuevo) borrador = null;
-      await sumarPlugins([{
+      const apagados = await sumarPlugins([{
         id, origen: 'propio', ...resto, ...(conEjemplos ? { ejemplos: conEjemplos } : {}), activo: pluginPorId(id)?.activo === true,
         creado: plugin?.creado ?? ahora, actualizado: ahora,
       }]);
-      return id;
+      return { id, motivo: apagados[id] ?? null };
     }
     return null;
   };
@@ -715,20 +750,23 @@ export function abrirEditor({ plugin = null, campos = null, avisoArriba = '' } =
   enviar.type = 'submit';
   const probar = boton('boton borde', t(`${E}.probar`), null, async (ev) => {
     const teclado = porTeclado(ev);
-    const id = await guardar();
-    if (!id) return;
-    await alternar(id, true);
+    const r = await guardar();
+    if (!r) return;
+    await alternar(r.id, true); // si no entra, avisa por qué
     cerrarSinDevolverFoco();
     irA('#/');
     if (teclado) $('texto').focus();
   });
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    const id = await guardar();
-    if (!id) return;
-    if (abridor) abridor.buscar = nombreEnTarjeta(id);
+    const r = await guardar();
+    if (!r) return;
+    if (abridor) abridor.buscar = nombreEnTarjeta(r.id);
     dlg.close();
-    aviso(t('plugins.guardaste', pluginPorId(id)?.nombre ?? ''));
+    const p = pluginPorId(r.id);
+    if (r.motivo) aviso(t('plugins.guardasteNoEntra', p.nombre, textoDelMotivo(r.motivo)));
+    else if (p.activo) aviso(t('plugins.guardaste', p.nombre));
+    else aviso(t('plugins.guardasteApagado', p.nombre), usarAhora([p.id]));
   });
   const pie = filaDeBotones(boton('boton borde', t(`${E}.cancelar`), null, () => dlg.close()), probar, enviar);
   pie.classList.add('pie-fijo');
@@ -766,7 +804,8 @@ export function importarMd() {
       aviso(t('plugins.importadoNoLeido'));
       return;
     }
-    const { nombre, descripcion, instrucciones } = leerSkill(texto);
+    const { nombre, descripcion, instrucciones: crudas } = leerSkill(texto);
+    const instrucciones = sinArgumentos(crudas); // puede ser un comando de Claude Code
     if (!instrucciones) {
       aviso(t('plugins.importadoVacio'));
       return;
@@ -822,7 +861,7 @@ export function iniciarTienda() {
         hacer: async () => {
           const estaba = p.activo;
           const quedo = await alternar(p.id);
-          if (quedo !== estaba) aviso(t(quedo ? 'plugins.prendido' : 'plugins.apagado', p.nombre)); // si no entró, ya se avisó
+          if (quedo !== estaba) aviso(t(quedo ? 'plugins.prendido' : 'plugins.seApago', p.nombre)); // si no entró, ya se avisó
         },
       })) : []),
     ];

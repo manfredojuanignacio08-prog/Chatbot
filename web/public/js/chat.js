@@ -479,7 +479,7 @@ async function recibir(chat, m, envio, { modelo, origen, momento = false, alMost
   const inicio = performance.now();
   const pedido = {
     modelo, mensajes: mensajesParaPedir(chat, chat.mensajes.indexOf(m)), instrucciones: await instruccionesDe(chat),
-    plugins: await pluginsParaPedir(), signal: control.signal,
+    plugins: await pluginsParaPedir({ signal: control.signal }), signal: control.signal,
   };
   if (momento) estado.atomo.modo('eligiendo');
   let r = null;
@@ -700,7 +700,7 @@ async function comparar(chat, m) {
     const i = chat.mensajes.indexOf(m);
     const mensajes = mensajesParaPedir(chat, i);
     const instrucciones = await instruccionesDe(chat);
-    const plugins = await pluginsParaPedir();
+    const plugins = await pluginsParaPedir({ signal });
     if (signal.aborted) return;
     const comparacion = { columnas: modelos.map((modelo) => ({ id: nuevoId(), modelo, texto: '', pendiente: true })) };
     comparaciones.set(m.id, comparacion);

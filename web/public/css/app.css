@@ -694,10 +694,24 @@ a.boton{text-decoration:none}
 .sug-plugin .boton{padding:4px 12px}
 .sug-plugin .icono{width:30px;height:30px}
 .sug-plugin .icono svg.i{width:14px;height:14px}
+/* en el celular: con uno se lee su nombre; con varios, una sola pastilla que abre el +. Mandar no se
+   achica nunca y la IA elegida tampoco se queda sin nombre */
+.mandar{flex:none}
+.pastilla-n{display:none;border-radius:var(--r-pastilla);padding:6px 11px;font-size:13px;font-weight:600;white-space:nowrap;background:color-mix(in oklab,var(--accion) 8%,var(--fondo));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--accion) 20%,transparent)}
+.pastilla-n:hover,.pastilla-n[aria-expanded="true"]{background:var(--superficie-2)}
 @container (max-width:480px){
-  .txt-p{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  .pastilla{position:relative;padding-left:8px;gap:2px}
+  .activos{flex:1 1 0;flex-wrap:nowrap}
+  .activos[data-n="varios"]{flex:none}
+  .activos[data-n="varios"] .pastilla{display:none}
+  .activos[data-n="varios"] .pastilla-n{display:inline-flex}
+  .pastilla{padding-left:9px;max-width:100%}
+  .pastilla>svg.i{display:none}
+  .modelo{flex:0 1 auto;min-width:98px}
 }
+/* los avisos de plugins dicen también por qué: pueden ocupar dos renglones */
+#aviso{white-space:normal;width:max-content;border-radius:var(--r-3)}
+#aviso button{flex:none}
+.prev-ojo{border-left:2px solid var(--peligro);padding-left:10px}
 @media (max-width:480px){
   .dlg-p .pie-fijo{padding-inline:14px}
   .dlg-p .pie-fijo .boton{padding:8px 11px;font-size:13.5px}

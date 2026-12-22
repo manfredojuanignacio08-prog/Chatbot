@@ -312,8 +312,8 @@ function ocultarAviso() {
   else tLimpiar = setTimeout(() => el.replaceChildren(), MS_FUNDIDO);
 }
 
-// Un aviso corto abajo; con deshacer, suma el botón "Deshacer" y dura más.
-export function aviso(texto, { deshacer } = {}) {
+// Un aviso corto abajo; con deshacer suma el botón "Deshacer", o con accion { texto, hacer } el suyo, y dura más.
+export function aviso(texto, { deshacer, accion = deshacer && { texto: t('avisos.deshacer'), hacer: deshacer } } = {}) {
   const el = obtenerAviso();
   clearTimeout(tLimpiar);
   const span = document.createElement('span');
@@ -322,14 +322,14 @@ export function aviso(texto, { deshacer } = {}) {
   el.replaceChildren(span);
   moverFocoTrasAviso(origen);
   encima.foco = false;
-  msAviso = deshacer ? MS_AVISO_DESHACER : MS_AVISO;
-  if (deshacer) {
+  msAviso = accion ? MS_AVISO_DESHACER : MS_AVISO;
+  if (accion) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = t('avisos.deshacer');
+    b.textContent = accion.texto;
     b.addEventListener('click', () => {
       ocultarAviso();
-      deshacer();
+      accion.hacer();
     });
     el.append(b);
   }

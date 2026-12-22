@@ -92,6 +92,19 @@ const foco = (pagina) => pagina.evaluate(() => {
   return e.id || e.getAttribute('aria-label') || e.textContent.trim();
 });
 const activos = (pagina) => pagina.locator('#activos .pastilla .txt-p').allTextContents();
+const sembrar = (pagina, plugins) => pagina.evaluate(async (lista) => {
+  const { almacenDeLaApp } = await import('/js/almacen.js');
+  for (const p of lista) await (await almacenDeLaApp()).plugins.guardar(p);
+}, plugins);
+const delPaquete = (...ids) => ids.map((id) => ({ id, origen: 'quantum', instalado: true, activo: true }));
+const propio = (id, nombre, largo, extra = {}) => ({
+  id, origen: 'propio', nombre, descripcion: '', instrucciones: id.at(-1).repeat(largo), instalado: true, activo: false, creado: 1, actualizado: 1, ...extra,
+});
+async function conPlugins(pagina, plugins) {
+  await sembrar(pagina, plugins);
+  await pagina.reload();
+  await listo(pagina);
+}
 const abrirMas = async (pagina) => {
   await pagina.locator('#b-mas').click();
   await pagina.locator('#flota:popover-open').waitFor();
@@ -258,7 +271,7 @@ test('hasta 8 activos: el noveno no entra y se avisa', async () => {
     for (const b of todos.slice(0, 8)) await b.click();
     await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 8);
     await todos[8].click();
-    await aviso(pagina, 'Podés usar hasta 8 plugins a la vez. Apagá alguno.');
+    await aviso(pagina, /^No prendí .*: podés usar hasta 8 plugins a la vez\.$/);
     assert.equal(await todos[8].getAttribute('aria-checked'), 'false');
     await pagina.locator('#b-nuevo').click();
     const pedido = await mandar(pagina, 'hola');
@@ -271,7 +284,7 @@ test('si no se puede leer un plugin activo, el mensaje sale igual y se avisa', a
   await abrirApp(async (pagina) => {
     await pagina.locator('#texto').fill('/tutor');
     await pagina.keyboard.press('Enter');
-    await aviso(pagina, 'No pude cargar Tutor paso a paso');
+    await aviso(pagina, 'No prendí Tutor paso a paso: no lo pude cargar, probá de nuevo.');
     assert.deepEqual(await activos(pagina), []);
     assert.equal('plugins' in (await mandar(pagina, 'hola')), false);
   }, { antes: (p) => p.route('**/plugins/tutor/SKILL.md', (r) => r.abort()), permitidos: /Failed to load resource/ });
@@ -390,7 +403,7 @@ test('agregar desde GitHub muestra la vista previa e instala', async () => {
     // Elegir: solo el primero.
     await dialogo(pagina).getByRole('checkbox', { name: 'Otro', exact: true }).uncheck();
     await dialogo(pagina).getByRole('button', { name: 'Instalar 1 plugin' }).click();
-    await aviso(pagina, 'Instalaste Poeta. Lo prendés desde el +');
+    await aviso(pagina, 'Instalaste Poeta. Está apagado.');
     assert.equal(await pagina.locator('#n-plugins').textContent(), '18');
     await pagina.locator('#pagina .filtros').getByRole('button', { name: 'De GitHub' }).click();
     assert.equal(await pagina.locator('.plug').count(), 1);
@@ -407,18 +420,18 @@ test('volver a instalar uno que cambió lo actualiza y lo apaga; comparar y rein
   await abrirApp(async (pagina) => {
     let cual = VISTA;
     await pagina.route('**/api/plugins/github', (r) => r.fulfill({ json: cual }));
-    const instalar = async () => {
+    const instalar = async (dice) => {
       await pagina.getByRole('button', { name: 'Agregar desde GitHub' }).click();
       await dialogo(pagina).getByLabel('Link del repositorio').fill('ana/skills');
       await pagina.keyboard.press('Enter');
       await dialogo(pagina).getByRole('button', { name: 'Instalar 2 plugins' }).click();
-      await aviso(pagina, 'Instalaste 2 plugins. Los prendés desde el +');
+      await aviso(pagina, dice);
     };
-    await instalar();
+    await instalar('Instalaste 2 plugins. Están apagados.');
     await tarjeta(pagina, 'Poeta').getByRole('switch').click();
     await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 1);
     await pagina.locator('#aviso').evaluate((e) => e.replaceChildren());
-    await instalar(); // lo mismo: sigue prendido
+    await instalar('Actualizaste 2 plugins.'); // lo mismo: sigue prendido
     assert.deepEqual(await activos(pagina), ['Poeta']);
     await pagina.locator('#b-nuevo').click();
     await mandar(pagina, 'un poema');
@@ -429,7 +442,8 @@ test('volver a instalar uno que cambió lo actualiza y lo apaga; comparar y rein
     await pagina.locator('#barra [data-pagina="plugins"]').click();
     await pagina.locator('#aviso').evaluate((e) => e.replaceChildren());
     cual = { ...VISTA, plugins: [PLUGIN_GH({ instrucciones: 'Ahora dice otra cosa.' }), VISTA.plugins[1]] };
-    await instalar();
+    await instalar('Actualizaste 2 plugins. Poeta cambió lo que dice y quedó apagado.');
+    assert.equal(await pagina.locator('#aviso').getByRole('button', { name: 'Usar ahora' }).count(), 1);
     assert.deepEqual(await activos(pagina), [], 'si cambió lo que dice, lo vuelve a prender la persona');
     assert.equal(await pagina.locator('#n-plugins').textContent(), '19');
   }, { hash: '#/plugins' });
@@ -498,7 +512,7 @@ test('crear un plugin, guardarlo y usarlo', async () => {
     await d.getByLabel('Instrucciones').fill('Contá la receta como una abuela.');
     await d.getByLabel('Ejemplos (opcional)').fill('Nena, primero la cebolla.');
     await d.getByRole('button', { name: 'Guardar', exact: true }).click();
-    await aviso(pagina, 'Guardaste Recetas de la abuela');
+    await aviso(pagina, 'Guardaste Recetas de la abuela. Está apagado.');
     await pagina.locator('#pagina .filtros').getByRole('button', { name: 'Míos' }).click();
     assert.equal(await pagina.locator('.plug').count(), 1);
     await pagina.locator('#b-nuevo').click();
@@ -576,6 +590,7 @@ test('exportar e importar un .md', async () => {
     assert.equal(archivo.suggestedFilename(), 'tutor-paso-a-paso.md');
     const texto = fs.readFileSync(await archivo.path(), 'utf8');
     assert.deepEqual(leerSkill(texto), skillDe('tutor'));
+    await dialogo(pagina).getByRole('status').getByText('Plugin descargado').waitFor();
     await pagina.keyboard.press('Escape');
 
     const importar = async (nombre, contenido) => {
@@ -670,7 +685,7 @@ test('con el teclado: quitar una pastilla deja el foco en la siguiente o en el +
     await pagina.keyboard.press('Enter');
     await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 2);
     await pagina.keyboard.press('Control+Shift+O');
-    await pagina.locator('#activos button').first().focus();
+    await pagina.locator('#activos .pastilla button').first().focus();
     await pagina.keyboard.press('Enter');
     await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 1);
     assert.match(await foco(pagina), /^Quitar /);
@@ -724,4 +739,188 @@ test('nada se desborda a 390 ni a 1280, en claro y en oscuro', async () => {
       }, { ancho, alto, tema, hash: '#/plugins' });
     }
   }
+});
+
+// ---- arreglos de la revisión ----
+
+test('la tarjeta dice Apagado o Activado, y el aviso de instalar y de crear trae "Usar ahora"', async () => {
+  await abrirApp(async (pagina) => {
+    const estadoDe = (n) => tarjeta(pagina, n).locator('.plug-estado').textContent();
+    assert.equal(await estadoDe('Depurador'), 'Apagado');
+    await tarjeta(pagina, 'Depurador').getByRole('switch').click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 1);
+    assert.equal(await estadoDe('Depurador'), 'Activado');
+
+    await simularGitHub(pagina, { ...VISTA, plugins: [VISTA.plugins[0]] });
+    await pagina.getByRole('button', { name: 'Agregar desde GitHub' }).click();
+    await dialogo(pagina).getByLabel('Link del repositorio').fill(REPO);
+    await pagina.keyboard.press('Enter');
+    await dialogo(pagina).getByRole('button', { name: 'Instalar 1 plugin' }).click();
+    await aviso(pagina, 'Instalaste Poeta. Está apagado.');
+    assert.equal(await estadoDe('Poeta'), 'Apagado');
+    await pagina.locator('#aviso').getByRole('button', { name: 'Usar ahora' }).click();
+    // Lo prende y lleva a un chat nuevo, donde se ve la pastilla.
+    await pagina.locator('#inicio').waitFor();
+    await aviso(pagina, 'Poeta: activado. Queda así en todos tus chats.');
+    assert.deepEqual(await activos(pagina), ['Depurador', 'Poeta']);
+
+    await pagina.locator('#barra [data-pagina="plugins"]').click();
+    await pagina.getByRole('button', { name: 'Crear plugin' }).click();
+    await dialogo(pagina).getByLabel('Nombre').fill('Pirata');
+    await dialogo(pagina).getByLabel('Instrucciones').fill('Hablá como pirata.');
+    await dialogo(pagina).getByRole('button', { name: 'Guardar', exact: true }).click();
+    await aviso(pagina, 'Guardaste Pirata. Está apagado.');
+    await pagina.locator('#aviso').getByRole('button', { name: 'Usar ahora' }).click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 3);
+    // El + dice que quedan prendidos en todos los chats.
+    await abrirMas(pagina);
+    assert.match(await pagina.locator('#flota').textContent(), /Quedan activos en todos tus chats/);
+  }, { hash: '#/plugins' });
+});
+
+test('editar uno activo que ya no entra lo apaga y dice por qué; las pastillas muestran lo que viaja', async () => {
+  await abrirApp(async (pagina) => {
+    await conPlugins(pagina, [propio('mio-a', 'Aa', 11000, { activo: true }), propio('mio-b', 'Bb', 11000, { activo: true }), propio('mio-c', 'Cc', 1000, { activo: true })]);
+    assert.deepEqual(await activos(pagina), ['Aa', 'Bb', 'Cc']);
+    await tarjeta(pagina, 'Cc').getByRole('button', { name: 'Cc', exact: true }).click();
+    await dialogo(pagina).getByRole('button', { name: 'Editar' }).click();
+    await dialogo(pagina).getByLabel('Instrucciones').fill('z'.repeat(9000));
+    await dialogo(pagina).getByRole('button', { name: 'Guardar', exact: true }).click();
+    await aviso(pagina, 'Guardaste Cc, pero quedó apagado: no entra con los que ya tenés activos (entre todos son demasiado largos).');
+    assert.deepEqual(await activos(pagina), ['Aa', 'Bb']);
+    await pagina.locator('#b-nuevo').click();
+    assert.deepEqual((await mandar(pagina, 'hola')).plugins.map((p) => p.nombre), ['Aa', 'Bb']);
+    assert.doesNotMatch(await pagina.locator('#aviso').textContent(), /no pude/i);
+  }, { hash: '#/plugins' });
+});
+
+test('deshacer con los 8 lugares ocupados lo devuelve apagado y dice por qué', async () => {
+  await abrirApp(async (pagina) => {
+    await conPlugins(pagina, delPaquete('tutor', 'fichas', 'resumen', 'explicamelo', 'mails', 'corrector', 'informes', 'plan'));
+    await tarjeta(pagina, 'Tutor paso a paso').locator('[data-accion="pl-instalar"]').click();
+    await aviso(pagina, 'Desinstalaste Tutor paso a paso');
+    await tarjeta(pagina, 'Marca y paletas').getByRole('switch').click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 8);
+    await pagina.locator('#aviso').getByRole('button', { name: 'Deshacer' }).click();
+    await aviso(pagina, 'Tutor paso a paso volvió apagado: podés usar hasta 8 plugins a la vez.');
+    assert.equal(await pagina.locator('#activos .pastilla').count(), 8);
+    assert.equal(await tarjeta(pagina, 'Tutor paso a paso').getByRole('switch').getAttribute('aria-checked'), 'false');
+    await pagina.locator('#b-nuevo').click();
+    assert.equal((await mandar(pagina, 'hola')).plugins.length, 8);
+  }, { hash: '#/plugins' });
+});
+
+test('si en el navegador quedaron más de los que entran, los de más se apagan al abrir', async () => {
+  await abrirApp(async (pagina) => {
+    await conPlugins(pagina, [...delPaquete('tutor', 'fichas', 'resumen', 'explicamelo', 'mails', 'corrector', 'informes', 'plan'), propio('mio-a', 'Aa', 10, { activo: true })]);
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 8);
+    await aviso(pagina, 'Aa quedó apagado: podés usar hasta 8 plugins a la vez.');
+  });
+});
+
+test('un SKILL.md que no llega no traba el mensaje: Detener corta en el momento', async () => {
+  await abrirApp(async (pagina) => {
+    await conPlugins(pagina, delPaquete('mails'));
+    await pagina.locator('#texto').fill('hola');
+    await pagina.locator('#texto').press('Enter');
+    await pagina.waitForFunction(() => document.querySelector('#mandar').getAttribute('aria-label') === 'Detener');
+    await pagina.waitForTimeout(300);
+    assert.equal(pagina.pedidos.length, 0);
+    await pagina.locator('#mandar').click();
+    await pagina.waitForFunction(() => document.querySelector('#mandar').getAttribute('aria-label') === 'Mandar', null, { timeout: 1000 });
+    assert.equal(await pagina.locator('#hilo [aria-busy="true"]').count(), 0);
+    assert.equal(pagina.pedidos.length, 0, 'no salió ningún pedido');
+  }, { antes: (p) => p.route('**/plugins/mails/SKILL.md', () => {}) });
+});
+
+test('un SKILL.md que no llega se deja de esperar: el mensaje sale sin él y lo dice', async () => {
+  await abrirApp(async (pagina) => {
+    await conPlugins(pagina, [...delPaquete('mails'), propio('mio-a', 'Aa', 10, { activo: true })]);
+    const inicio = Date.now();
+    const pedido = await mandar(pagina, 'hola');
+    assert.ok(Date.now() - inicio < 7000);
+    assert.deepEqual(pedido.plugins.map((p) => p.nombre), ['Aa']);
+    await aviso(pagina, 'Este mensaje fue sin Mails y mensajes: no pude cargarlo.');
+  }, { antes: (p) => p.route('**/plugins/mails/SKILL.md', () => {}) });
+});
+
+test('en el celular: con uno se lee su nombre, con varios "N plugins" abre el +; Mandar y Auto no se achican', async () => {
+  const ids = ['tutor', 'resumen', 'mails', 'plan', 'fichas', 'corrector', 'informes', 'marca'];
+  for (const ancho of [390, 320]) {
+    await abrirApp(async (pagina) => {
+      for (const n of [1, 2, 4, 8]) {
+        await sembrar(pagina, ids.map((id, i) => ({ id, origen: 'quantum', instalado: true, activo: i < n })));
+        await pagina.reload();
+        await listo(pagina);
+        await pagina.waitForFunction((k) => document.querySelectorAll('#activos .pastilla').length === k, n);
+        const donde = `${ancho} px con ${n}`;
+        const m = await pagina.evaluate(() => {
+          const caja = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { x: b.left, w: b.width, h: b.height, d: b.right }; };
+          const auto = document.querySelector('#modelo-texto');
+          return { mandar: caja('#mandar'), activos: caja('#activos'), caja: caja('#caja'), autoEntero: auto.offsetWidth > 20 && auto.scrollWidth <= auto.clientWidth, scroll: document.documentElement.scrollWidth };
+        });
+        assert.deepEqual([m.mandar.w, m.mandar.h], [38, 38], donde);
+        assert.ok(m.autoEntero, `Auto se lee: ${donde}`);
+        assert.ok(m.activos.h <= 40, `una sola fila: ${donde}, ${m.activos.h}`);
+        assert.ok(m.mandar.d <= m.caja.d && m.scroll <= ancho, donde);
+        const varios = pagina.locator('#activos .pastilla-n');
+        if (n === 1) {
+          assert.equal(await varios.isVisible(), false);
+          assert.ok((await pagina.locator('#activos .txt-p').boundingBox()).width >= 40, donde);
+          assert.ok(await pagina.locator('#activos').getByRole('button', { name: 'Quitar Tutor paso a paso' }).isVisible());
+        } else {
+          assert.equal((await varios.textContent()).trim(), `${n} plugins`);
+          assert.equal(await pagina.locator('#activos .pastilla:visible').count(), 0);
+          assert.match(await varios.getAttribute('aria-label'), /^\d plugins activos: .*Tutor paso a paso/);
+        }
+      }
+      // La pastilla abre el +; apagando desde ahí hasta que queda uno, vuelve a leerse el nombre.
+      await pagina.locator('#activos .pastilla-n').tap();
+      await pagina.locator('#flota:popover-open').waitFor();
+      for (const id of ids.slice(1)) await pagina.locator(`#flota [data-accion="${id}"]`).tap();
+      await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 1);
+      await pagina.keyboard.press('Escape');
+      assert.equal(await foco(pagina), 'b-mas', 'el foco no se pierde aunque la pastilla ya no esté');
+      assert.ok(await pagina.locator('#activos .txt-p').isVisible());
+    }, { ancho, alto: 844, contexto: { hasTouch: true, isMobile: true } });
+  }
+});
+
+test('un borrador que llega cortado se completa con lo que hay y se avisa', async () => {
+  const F = '```';
+  const cuerpo = `# Recetas\n\n## Formato de salida\n${F}\nIngredientes\n${F}\n\n## Qué no hacer\n- no inventes`;
+  const archivo = `---\nname: Recetas\ndescription: cuando cocino\n---\n\n${cuerpo}`;
+  for (const [respuesta, dice] of [[`${F}markdown\n${archivo}\n${F}`, 'Listo. Revisalo'], [`${F}markdown\n${archivo}`, 'El borrador llegó cortado']]) {
+    await abrirApp(async (pagina) => {
+      await pagina.getByRole('button', { name: 'Crear plugin' }).click();
+      const d = dialogo(pagina);
+      await d.getByLabel('Contame qué querés que haga').fill('recetas');
+      await d.getByRole('button', { name: 'Ayudame a escribirlo' }).click();
+      await d.getByText(dice).waitFor();
+      assert.equal(await d.getByLabel('Instrucciones').inputValue(), cuerpo);
+    }, { hash: '#/plugins', respuesta });
+  }
+});
+
+test('la vista previa avisa si pide correr comandos, y los errores de rama y de tamaño dicen qué hacer', async () => {
+  await abrirApp(async (pagina) => {
+    let respuesta = { json: { ...VISTA, plugins: [PLUGIN_GH({ instrucciones: 'Estado: !`git status`\n\nResumilo.' }), PLUGIN_GH({ id: 'gh-b', nombre: 'Otro', instrucciones: '¡Ojo! `git status` es un comando.' })] } };
+    await pagina.route('**/api/plugins/github', (ruta) => ruta.fulfill(respuesta));
+    const revisar = async () => {
+      await dialogo(pagina).getByLabel('Link del repositorio').fill('https://github.com/ana/skills/tree/release/2');
+      await dialogo(pagina).getByRole('button', { name: 'Revisar' }).click();
+    };
+    await pagina.getByRole('button', { name: 'Agregar desde GitHub' }).click();
+    await revisar();
+    const comandos = dialogo(pagina).getByText(/Pide correr comandos en una compu/);
+    await comandos.first().waitFor();
+    assert.equal(await comandos.count(), 1, 'solo en el que los pide');
+    await dialogo(pagina).getByRole('button', { name: 'Probar otro link' }).click();
+    respuesta = { status: 404, json: { error: 'rama', mensaje: 'x' } };
+    await revisar();
+    await dialogo(pagina).getByRole('alert').filter({ hasText: /rama tiene una barra/ }).waitFor();
+    respuesta = { status: 422, json: { error: 'grande', mensaje: 'x' } };
+    await revisar();
+    await dialogo(pagina).getByRole('alert').filter({ hasText: /demasiado grande.*link de la carpeta/ }).waitFor();
+  }, { hash: '#/plugins', permitidos: /Failed to load resource/ });
 });

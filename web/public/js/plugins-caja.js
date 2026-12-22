@@ -26,32 +26,49 @@ function el(etiqueta, clase, texto) {
 
 const deInterruptor = (p) => ({ accion: p.id, texto: p.nombre, detalle: p.descripcion, icono: p.icono, interruptor: p.activo });
 
-async function abrirMas() {
+// boton: el + o, en el celular, la pastilla "N plugins".
+async function abrirMas(boton) {
   const lista = instalados();
   const plan = lista.find((p) => p.id === PLAN);
   const otros = lista.filter((p) => p !== plan);
-  const items = [];
+  const items = lista.length ? [{ nota: { titulo: t('plugins.caja.titulo'), texto: t('plugins.caja.quedan') } }] : [];
   if (plan) items.push({ titulo: t('plugins.caja.herramientas') }, deInterruptor(plan), { separador: true });
   if (otros.length) items.push({ titulo: t('plugins.caja.plugins') }, ...otros.map(deInterruptor));
   items.push({ accion: 'tienda:', texto: t('plugins.caja.verTodos'), detalle: t('plugins.caja.verTodosDetalle', lista.length), icono: 'plug', alPie: true });
-  const elegido = await abrirMenu($('b-mas'), items, {
-    arriba: estado.ruta?.nombre === 'chat', ancho: 320, etiqueta: t('caja.mas'),
-    alAlternar: async (id, boton) => {
+  const elegido = await abrirMenu(boton, items, {
+    arriba: estado.ruta?.nombre === 'chat', ancho: 320, etiqueta: lista.length ? `${t('caja.mas')}. ${t('plugins.caja.quedan')}` : t('caja.mas'),
+    alAlternar: async (id, opcion) => {
       const quedo = await alternar(id);
-      boton.setAttribute('aria-checked', String(quedo));
+      opcion.setAttribute('aria-checked', String(quedo));
     },
   });
   if (elegido === 'tienda:') irA('#/plugins');
+  else if (!boton.getClientRects().length) {
+    // La pastilla se va si quedó uno solo o ninguno: el foco, que estaba en ella o en el menú, pasa al +.
+    const activo = document.activeElement;
+    if (!activo || activo === document.body || $('flota').contains(activo)) $('b-mas').focus({ preventScroll: true });
+  }
 }
 
 // ---- las pastillas ----
 
+// Una por plugin y, para cuando no entran (en el celular, con más de uno), una sola que los junta y abre
+// el +: cuál se ve lo decide el CSS según data-n y el ancho.
+
+let juntas; // la pastilla "N plugins": siempre el mismo botón, así el menú que abre sigue atado a él
+
 function pintarPastillas() {
   const cont = $('activos');
-  const foco = cont.contains(document.activeElement) ? [...cont.querySelectorAll('button')].indexOf(document.activeElement) : -1;
+  const lista = activos();
+  const quitares = () => [...cont.querySelectorAll('.pastilla button')];
+  const foco = quitares().indexOf(document.activeElement);
   const teclado = foco >= 0 && document.activeElement.matches(':focus-visible');
-  const antes = new Set([...cont.children].map((x) => x.dataset.id));
-  cont.replaceChildren(...activos().map((p) => {
+  const antes = new Set([...cont.querySelectorAll('.pastilla')].map((x) => x.dataset.id));
+  cont.dataset.n = lista.length > 1 ? 'varios' : String(lista.length);
+  juntas.textContent = t('plugins.caja.cuantos', lista.length);
+  juntas.setAttribute('aria-label', t('plugins.caja.cuantosDetalle', lista.map((p) => p.nombre)));
+  for (const vieja of cont.querySelectorAll('.pastilla')) vieja.remove();
+  cont.append(...lista.map((p) => {
     const s = el('span', antes.has(p.id) ? 'pastilla' : 'pastilla entra');
     s.dataset.id = p.id;
     s.title = p.nombre;
@@ -65,7 +82,7 @@ function pintarPastillas() {
     return s;
   }));
   // Con el teclado, el foco pasa a la que quedó en ese lugar o al +; tocando, se suelta.
-  if (teclado) (cont.querySelectorAll('button')[Math.min(foco, cont.children.length - 1)] ?? $('b-mas')).focus({ preventScroll: true });
+  if (teclado) (quitares()[Math.min(foco, lista.length - 1)] ?? $('b-mas')).focus({ preventScroll: true });
 }
 
 // ---- comandos con / ----
@@ -156,7 +173,7 @@ async function usar(comando, resto = '') {
   }
   const estaba = pluginPorId(comando.id)?.activo === true;
   const quedo = await alternar(comando.id, resto ? true : undefined);
-  if (quedo !== estaba) aviso(t(quedo ? 'plugins.prendido' : 'plugins.apagado', comando.nombre));
+  if (quedo !== estaba) aviso(t(quedo ? 'plugins.prendido' : 'plugins.seApago', comando.nombre));
 }
 
 function alEscribir() {
@@ -305,7 +322,13 @@ function iniciarSugerencia() {
 
 export function iniciarPluginsEnLaCaja() {
   $('b-mas').setAttribute('aria-haspopup', 'menu');
-  $('b-mas').addEventListener('click', abrirMas);
+  $('b-mas').addEventListener('click', () => abrirMas($('b-mas')));
+  juntas = el('button', 'pastilla-n');
+  juntas.type = 'button';
+  juntas.setAttribute('aria-haspopup', 'menu');
+  juntas.setAttribute('aria-expanded', 'false');
+  juntas.addEventListener('click', () => abrirMas(juntas));
+  $('activos').append(juntas);
   $('activos').setAttribute('role', 'group');
   $('activos').setAttribute('aria-label', t('plugins.caja.activos'));
   iniciarLista();

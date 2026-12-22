@@ -14,7 +14,7 @@ import { almacenDeLaApp } from './almacen.js';
 import { aComando, leerSkill, MAX_INSTRUCCIONES_TOTAL, MAX_PLUGINS, textoCompleto } from './skill.js';
 
 const RUTA_PAQUETE = '/plugins/';
-const MS_ESPERA = 3000;
+const MS_ESPERA = 4000; // lo que se espera un SKILL.md (o el arranque) antes de seguir sin él
 const COMANDOS_DE_LA_APP = ['plugins']; // /plugins abre la tienda: ningún plugin se queda con ese nombre
 
 let paquete = []; // lo de indice.json
@@ -53,11 +53,11 @@ function armar() {
 // ---- lo que dice cada uno ----
 
 // El texto que viaja a la IA. El de los del paquete se pide una sola vez, cuando hace falta; si falla
-// se rechaza, y la próxima vez se vuelve a pedir.
+// o tarda demasiado se rechaza, y la próxima vez se vuelve a pedir.
 export function textoDe(p) {
   if (p.origen !== 'quantum') return Promise.resolve(textoCompleto(p));
   if (!textos.has(p.id)) {
-    const pedido = fetch(`${RUTA_PAQUETE}${encodeURIComponent(p.id)}/SKILL.md`).then(async (r) => {
+    const pedido = fetch(`${RUTA_PAQUETE}${encodeURIComponent(p.id)}/SKILL.md`, { signal: AbortSignal.timeout(MS_ESPERA) }).then(async (r) => {
       const { instrucciones } = r.ok ? leerSkill(await r.text()) : {};
       if (!instrucciones) throw new Error(`Sin instrucciones: ${p.id}`);
       return instrucciones;
@@ -69,22 +69,32 @@ export function textoDe(p) {
 }
 
 // Lo que se suma a un pedido de /api/chat: [{ nombre, instrucciones }] de los prendidos, siempre dentro
-// de los topes del Worker. Si uno no se puede leer, el mensaje sale igual sin él y se avisa.
-export async function pluginsParaPedir() {
-  await Promise.race([listos, new Promise((r) => setTimeout(r, MS_ESPERA))]); // un mensaje nunca queda esperando
+// de los topes del Worker. Si uno no se puede leer o no entra, el mensaje sale igual sin él y se avisa.
+// signal: el del envío. Si la persona toca Detener, no se espera nada más.
+export async function pluginsParaPedir({ signal } = {}) {
+  const cortado = new Promise((r) => {
+    if (signal?.aborted) r(null);
+    signal?.addEventListener('abort', () => r(null), { once: true });
+  });
+  await Promise.race([listos, cortado, new Promise((r) => setTimeout(r, MS_ESPERA))]);
+  const elegidos = activos();
+  const leidos = await Promise.race([cortado, Promise.all(elegidos.map((p) => textoDe(p).catch(() => '')))]);
+  if (!leidos || signal?.aborted) return [];
   const lista = [];
-  const sinUsar = [];
+  const sinCargar = [];
+  const sinLugar = [];
   let total = 0;
-  for (const p of activos()) {
-    const instrucciones = await textoDe(p).catch(() => '');
-    if (!instrucciones || lista.length >= MAX_PLUGINS || total + instrucciones.length > MAX_INSTRUCCIONES_TOTAL) {
-      sinUsar.push(p.nombre);
-      continue;
+  elegidos.forEach((p, i) => {
+    const instrucciones = leidos[i];
+    if (!instrucciones) sinCargar.push(p.nombre);
+    else if (lista.length >= MAX_PLUGINS || total + instrucciones.length > MAX_INSTRUCCIONES_TOTAL) sinLugar.push(p.nombre);
+    else {
+      total += instrucciones.length;
+      lista.push({ nombre: p.nombre, instrucciones });
     }
-    total += instrucciones.length;
-    lista.push({ nombre: p.nombre, instrucciones });
-  }
-  if (sinUsar.length) aviso(t('plugins.sinUsar', sinUsar.join(', ')));
+  });
+  if (sinCargar.length) aviso(t('plugins.sinCargar', sinCargar.join(', ')));
+  else if (sinLugar.length) aviso(t('plugins.sinLugar', sinLugar.join(', ')));
   return lista;
 }
 
@@ -114,19 +124,23 @@ function registroDe(p, cambios) {
   return { ...base, ...cambios };
 }
 
-// Si p entra junto con los demás prendidos: null, o por qué no.
+// Si p entra junto con los demás prendidos: null, o por qué no ('muchos', 'largos' o 'noCargo': los
+// textos están en plugins.motivos). Se mira siempre que uno queda prendido: así las pastillas muestran
+// lo que de verdad viaja.
 async function porQueNoEntra(p) {
   const otros = activos().filter((x) => x.id !== p.id);
-  if (otros.length >= MAX_PLUGINS) return t('plugins.muchos', MAX_PLUGINS);
+  if (otros.length >= MAX_PLUGINS) return 'muchos';
   let largo;
   try {
     largo = (await textoDe(p)).length;
   } catch {
-    return t('plugins.noCargo', p.nombre);
+    return 'noCargo';
   }
   for (const x of otros) largo += (await textoDe(x).catch(() => '')).length;
-  return largo > MAX_INSTRUCCIONES_TOTAL ? t('plugins.largos') : null;
+  return largo > MAX_INSTRUCCIONES_TOTAL ? 'largos' : null;
 }
+
+export const textoDelMotivo = (motivo) => t(`plugins.motivos.${motivo}`, MAX_PLUGINS);
 
 // Prende o apaga un plugin (sin decir cuál, lo contrario de como está). Devuelve cómo quedó. avisar:
 // dónde se cuenta por qué no se pudo prender.
@@ -138,7 +152,7 @@ export function alternar(id, prender, { avisar = aviso } = {}) {
     if (si === p.activo) return si;
     const motivo = si ? await porQueNoEntra(p) : null;
     if (motivo) {
-      avisar(motivo);
+      avisar(t('plugins.noSePrendio', p.nombre, textoDelMotivo(motivo)));
       cambio({ soloActivos: true });
       return false;
     }
@@ -150,13 +164,21 @@ export function alternar(id, prender, { avisar = aviso } = {}) {
   });
 }
 
-// Suma plugins (o reemplaza los que ya estaban con ese id). Quedan instalados.
+// Suma plugins (o reemplaza los que ya estaban con ese id). Quedan instalados. Uno que viene prendido y
+// ya no entra queda apagado: devuelve por qué, { [id]: motivo }.
 export function sumarPlugins(registros) {
   return enCola(async () => {
-    const todos = Promise.all(registros.map((r) => guardar({ ...r, instalado: true })));
-    armar();
+    const apagados = {};
+    const guardando = [];
+    for (const r of registros) {
+      const motivo = r.activo ? await porQueNoEntra(r) : null;
+      if (motivo) apagados[r.id] = motivo;
+      guardando.push(guardar({ ...r, instalado: true, activo: r.activo === true && !motivo }));
+      armar();
+    }
     cambio();
-    await todos;
+    await Promise.all(guardando);
+    return apagados;
   });
 }
 
@@ -175,9 +197,11 @@ export function instalar(id) {
 // función que lo deja como estaba.
 export async function desinstalar(id) {
   let antes = null;
+  let nombre = '';
   await enCola(async () => {
     const p = pluginPorId(id);
     if (!p) return;
+    nombre = p.nombre;
     antes = registroDe(p, {});
     if (p.origen === 'quantum') {
       const guardado = guardar(registroDe(p, { instalado: false, activo: false }));
@@ -197,14 +221,39 @@ export async function desinstalar(id) {
   });
   return () => enCola(async () => {
     if (!antes) return;
-    const guardado = guardar(antes);
+    const motivo = antes.activo ? await porQueNoEntra({ ...pluginPorId(id), ...antes }) : null;
+    const guardado = guardar({ ...antes, activo: antes.activo && !motivo });
     armar();
     cambio();
+    if (motivo) aviso(t('plugins.volvioApagado', nombre, textoDelMotivo(motivo)));
     await guardado;
   });
 }
 
 // ---- arranque ----
+
+// Si lo guardado trae más prendidos de los que entran (dos pestañas, por ejemplo), los de más se apagan.
+// Uno que no se pudo leer ahora sigue prendido: puede andar en el próximo mensaje.
+function apagarSobrantes() {
+  return enCola(async () => {
+    const vistos = activos();
+    const largos = await Promise.all(vistos.map((p) => textoDe(p).then((texto) => texto.length, () => 0)));
+    let cuantos = 0;
+    let total = 0;
+    for (const [i, p] of vistos.entries()) {
+      const motivo = cuantos >= MAX_PLUGINS ? 'muchos' : total + largos[i] > MAX_INSTRUCCIONES_TOTAL ? 'largos' : null;
+      if (!motivo) {
+        cuantos += 1;
+        total += largos[i];
+        continue;
+      }
+      p.activo = false;
+      cambio({ soloActivos: true });
+      aviso(t('plugins.quedoApagado', p.nombre, textoDelMotivo(motivo)));
+      await guardar(registroDe(p, { activo: false }));
+    }
+  });
+}
 
 // Vuelve a leer el almacén: después de importar, de borrar todo o de volver de otra pestaña.
 export function recargarPlugins() {
@@ -222,6 +271,7 @@ export function recargarPlugins() {
     guardados = nuevos;
     armar();
     cambio();
+    apagarSobrantes();
   });
 }
 
@@ -251,7 +301,7 @@ async function cargar() {
   guardados = new Map(lista.map((p) => [p.id, p]));
   armar();
   cambio();
-  for (const p of activos()) textoDe(p).catch(() => {}); // así el primer mensaje no los espera
+  apagarSobrantes(); // de paso lee los prendidos: el primer mensaje no los espera
 }
 
 let listos = Promise.resolve();
