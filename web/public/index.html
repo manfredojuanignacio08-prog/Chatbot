@@ -146,6 +146,22 @@
     </div>
     <div class="dlg-anuncio solo-lector" id="ajustes-anuncio" role="status"></div>
   </dialog>
+  <!-- Bienvenida (Tarea 17): se abre la primera vez, la maneja bienvenida.js. -->
+  <dialog class="bienvenida" id="bienvenida" closedby="none" aria-labelledby="bv-titulo" aria-describedby="bv-resumen">
+    <div class="bv-luz" aria-hidden="true"><i data-q></i></div>
+    <div class="bv-cuerpo">
+      <h2 id="bv-titulo" tabindex="-1" autofocus data-t="bienvenida.titulo"></h2>
+      <p class="tenue" id="bv-resumen" data-t="bienvenida.resumen"></p>
+      <ul class="bv-items">
+        <li><i data-icono="rayo"></i><span><b data-t="bienvenida.autoTitulo"></b> <span data-t="bienvenida.auto"></span></span></li>
+        <li><i data-icono="privacidad"></i><span><b data-t="bienvenida.chatsTitulo"></b> <span data-t="bienvenida.chats"></span></span></li>
+        <li><i data-icono="plug"></i><span><b data-t="bienvenida.sumarTitulo"></b> <span data-t="bienvenida.sumar"></span></span></li>
+      </ul>
+      <label class="acepto"><input type="checkbox" id="acepto" aria-describedby="bv-pestana"><span><span data-t="bienvenida.acepto"></span> <a href="/terminos/" target="_blank" rel="noopener" data-t="bienvenida.terminos"></a> <span data-t="bienvenida.y"></span> <a href="/privacidad/" target="_blank" rel="noopener" data-t="bienvenida.privacidad"></a>.</span></label>
+      <p class="bv-pestana" id="bv-pestana" data-t="bienvenida.pestana"></p>
+      <button type="button" class="boton" id="b-empezar" disabled data-t="bienvenida.empezar"></button>
+    </div>
+  </dialog>
 </div>
 <noscript><p class="sin-js">Quantum necesita JavaScript para funcionar.</p></noscript>
 </body>

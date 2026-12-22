@@ -20,6 +20,7 @@ import { iniciarListaDeChats } from './barra.js';
 import { iniciarPaginas } from './paginas.js';
 import { iniciarPaleta } from './paleta.js';
 import { iniciarDialogos } from './dialogos.js';
+import { iniciarBienvenida } from './bienvenida.js';
 import { vistaAlAbrir } from './ajustes.js';
 
 const CLAVES = { tema: 'quantum.tema', vista: 'quantum.vista', barra: 'quantum.barra', movimiento: 'quantum.movimiento' };
@@ -583,6 +584,7 @@ function arrancar() {
   sistemaOscuro.addEventListener('change', () => estado.atomo?.redibujar());
   alCambiarMovimiento(() => estado.atomo?.redibujar());
   iniciarIAs();
+  iniciarBienvenida();
 }
 
 arrancar();

@@ -79,6 +79,25 @@ export const TEXTOS = {
     terminos: 'Términos',
     privacidad: 'Privacidad',
   },
+  // La Bienvenida (Tarea 17): el diálogo de la primera vez. Los links van en medio de la frase:
+  // "Leí y acepto los <Términos> y la <Política>."
+  bienvenida: {
+    titulo: 'Te damos la bienvenida a Quantum',
+    resumen: 'Un chat que elige una IA gratis para cada cosa que necesitás.',
+    autoTitulo: 'Auto elige por vos.',
+    auto: 'Prueba entre varias IAs gratis y te dice por qué usó cada una.',
+    chatsTitulo: 'Tus chats quedan en tu navegador.',
+    chats: 'Para responderte, cada mensaje viaja a la IA que contesta. No hace falta cuenta.',
+    sumarTitulo: 'Sumá lo tuyo.',
+    sumar: 'Tus claves de IA, gratis o pagas, y plugins.',
+    acepto: 'Leí y acepto los',
+    terminos: 'Términos y condiciones',
+    y: 'y la',
+    privacidad: 'Política de privacidad',
+    pestana: 'Se abren en otra pestaña: podés leerlos y volver acá.',
+    empezar: 'Empezar',
+    listo: 'Listo: escribí lo que necesitás',
+  },
   // Cada sugerencia: [ícono, etiqueta, texto que se pone en la caja]
   sugerencias: [
     ['codigo', 'Código', 'Me tira error este código, ¿qué está mal?\n\n'],
