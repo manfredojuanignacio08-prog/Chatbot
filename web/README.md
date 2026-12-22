@@ -37,6 +37,7 @@ Las IAs gratis salen de una sola cuenta de Groq y una de Cloudflare: su capacida
 | Pedidos a las IAs gratis por persona y por día | 60 (los 40 mensajes y 20 más, cortados o fallidos); no se devuelven nunca | `LIMITES.intento`, `src/cupo.js` |
 | Neuronas de Cloudflare por persona y por día | 1.500; no se devuelven si la persona corta con la IA ya trabajando | `NEURONAS_POR_PERSONA`, `src/cupo.js` |
 | Neuronas de Cloudflare entre todas, por día | 9.000, de las 10.000 gratis | `PRESUPUESTO_NEURONAS`, `src/cupo.js` |
+| Letras que recibe Groq por pedido | 18.000 en total; Cloudflare y las claves propias, 48.000 de mensajes | `MAX_ENTRADA_GROQ`, `src/modelos.js` |
 | Pedidos al chat por minuto y por persona | unos 10 | `ratelimits`, `wrangler.jsonc` |
 | Comentarios y repositorios revisados por día | 10 y 20 | `LIMITES`, `src/cupo.js` |
 
@@ -82,12 +83,18 @@ Para probar la limpieza diaria: `curl "http://localhost:8787/cdn-cgi/local/sched
 
 ## Publicar
 
+Antes de empezar hacen falta tres cosas, todas gratis:
+
+- Una cuenta de [Cloudflare](https://dash.cloudflare.com/sign-up). No pide tarjeta. Confirmá el mail: sin eso no deja publicar.
+- Una clave de Groq: en [console.groq.com/keys](https://console.groq.com/keys), **Create API Key**. Se muestra una sola vez: dejala a mano para el paso 5 y no la pegues en ningún archivo.
+- [Node](https://nodejs.org) 22.13 o más nuevo. `node --version` muestra cuál tenés.
+
 La primera vez, en este orden y desde `web/`:
 
 1. `npm install` y `npx wrangler login`.
-2. `npx wrangler d1 create quantum`. Muestra un `database_id`: ponelo en `wrangler.jsonc` en lugar de `COMPLETAR`. No es secreto.
+2. `npx wrangler d1 create quantum`. Si ofrece agregar la base a `wrangler.jsonc` por su cuenta, contestá que **no**: ya está, y quedaría repetida. Muestra un `database_id`: ponelo en `wrangler.jsonc` en lugar de `COMPLETAR`. No es secreto.
 3. Creá las tablas: `npx wrangler d1 execute quantum --remote --file schema.sql`
-4. `npm test`, y si todo pasa, `npx wrangler deploy`. Al final muestra la dirección del sitio.
+4. `npm test`, y si todo pasa, `npx wrangler deploy`. Si es lo primero que publicás en esa cuenta, pide elegir un nombre para `workers.dev`: es de la cuenta entera, queda a la vista en la dirección (`https://quantum.ESE-NOMBRE.workers.dev`) y conviene que no diga nada personal. Al final muestra la dirección del sitio.
 5. Cargá los secretos (abajo). Hasta que estén, la página abre pero el chat responde "Algo falló en Quantum".
 6. Hacé la [prueba de humo](#prueba-de-humo).
 7. Guardá el `database_id` en un commit. Para que cada cambio en GitHub se publique solo, conectá el repositorio en el panel de Cloudflare: **Workers & Pages**, `quantum`, **Settings**, **Builds**. Carpeta: `web`. Comando: `npx wrangler deploy`.
@@ -132,9 +139,30 @@ Cuando pida el valor, escribí `apagadas`. Las IAs gratis avisan que están apag
 
 También se puede desde el panel: `quantum`, **Settings**, **Variables and Secrets**. Cargalo como *Secret*: una variable común se borra en la próxima publicación.
 
+## Si algo sale mal
+
+**Volver a la versión anterior.** Si la última publicación rompió algo:
+
+```bash
+npx wrangler rollback
+```
+
+Pide un motivo y confirma. Vuelven el código, la página y **los secretos** a como estaban en esa versión; la base de datos no cambia. Cada cambio de un secreto también cuenta como una versión, así que:
+
+- Mirá antes la lista con `npx wrangler deployments list`, y si hace falta elegí una: `npx wrangler rollback ID-DE-LA-VERSION`.
+- Si avisa que cambió un secreto, sabé que vuelve el de antes. Después cargá de nuevo `GROQ_API_KEY` si la habías cambiado, e `IAS_GRATIS` si las IAs gratis tenían que seguir apagadas.
+
+Después arreglá el problema y publicá de nuevo; si el repositorio está conectado, el próximo cambio que subas a GitHub publica otra vez lo que haya ahí.
+
+**Sacar el sitio de internet.** En el panel: **Workers & Pages**, `quantum`, **Settings**, **Domains & Routes**, y desactivá `workers.dev` y también las direcciones de versiones (**Version URLs** o **Preview URLs**). Si hay un dominio propio, sacalo de ahí también. El sitio deja de abrir para todas las personas y no se borra nada: los chats están en el navegador de cada una. Para volver, activala de nuevo.
+
+Esa dirección también se vuelve a activar con la próxima publicación. Si tiene que quedar apagada, agregá `"workers_dev": false` y `"preview_urls": false` en `wrangler.jsonc` y desconectá el repositorio en **Builds**.
+
+No uses `npx wrangler delete` para esto: borra el Worker con sus secretos.
+
 ## Cuánto se está usando
 
-- **Groq:** los límites de la cuenta están en [console.groq.com/settings/limits](https://console.groq.com/settings/limits). En el plan gratis son 10 pedidos por minuto y 100 por día para cada modelo (revisado el 22/12/2026).
+- **Groq:** los límites de la cuenta están en [console.groq.com/settings/limits](https://console.groq.com/settings/limits). En el plan gratis, para cada modelo, son 10 pedidos y 8.000 tokens por minuto, y 100 pedidos y 200.000 tokens por día (revisado el 22/12/2026). Con chats largos se terminan antes los tokens: 200.000 son unos 30 a 40 pedidos de 18.000 letras.
 - **Cloudflare:** en [dash.cloudflare.com](https://dash.cloudflare.com), **Workers AI** muestra las neuronas del día (10.000 gratis), y **Workers & Pages**, `quantum`, los pedidos (100.000 por día gratis).
 - **Los contadores de Quantum:**
 

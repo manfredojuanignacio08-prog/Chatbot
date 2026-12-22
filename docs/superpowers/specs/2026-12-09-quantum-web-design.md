@@ -267,6 +267,8 @@ tamaño y nunca ve las claves.
   se devuelven si se corta con la IA de Cloudflare ya trabajando;
   unos 10 pedidos por minuto; y un freno, `IAS_GRATIS=apagadas`, que apaga las IAs de la casa y deja andar
   las claves propias. Una persona es su IPv4 o su red /64 de IPv6. Los POST salen solo de la propia página.
+- Largo de lo que recibe la IA: hasta 48.000 caracteres de mensajes; en Groq, 18.000 en total, porque su plan
+  gratis deja 8.000 tokens por minuto. Un mensaje que no entra entero en Groq va primero a Cloudflare.
 - Tope de largo de respuesta: 2.048 tokens con claves de la casa y 8.192 con clave propia (4.096 en Groq).
   Tope de tamaño de adjuntos con claves de la casa.
 

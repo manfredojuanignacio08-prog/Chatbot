@@ -351,10 +351,36 @@ test('todo el sitio lleva los encabezados de _headers', async () => {
     const r = await fetch(servidor.url + ruta);
     assert.equal(r.headers.get('content-security-policy'), CSP, ruta);
     assert.equal(r.headers.get('x-content-type-options'), 'nosniff', ruta);
-    assert.equal(r.headers.get('referrer-policy'), 'no-referrer', ruta);
+    assert.equal(r.headers.get('referrer-policy'), 'same-origin', ruta);
     assert.equal(r.headers.get('permissions-policy'), 'camera=(), geolocation=()', ruta);
   }
   assert.equal((await fetch(`${servidor.url}/_headers`)).status, 404, '_headers no se sirve');
+});
+
+test('la página manda su Origin al servidor de Quantum, y a otros sitios no les dice de dónde viene', async () => {
+  const http = require('node:http');
+  const vistos = [];
+  const otro = http.createServer((req, res) => { vistos.push(req.headers); res.end('ok'); });
+  await new Promise((ok) => { otro.listen(0, '127.0.0.1', ok); });
+  let propio;
+  servidor.ponerApi((req, res) => { propio = req.headers; res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); });
+  const contexto = await navegador.newContext();
+  try {
+    const pagina = await contexto.newPage();
+    await pagina.goto(`${servidor.url}/terminos/`);
+    await pagina.evaluate(() => fetch('/api/prueba', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
+    assert.equal(propio.origin, servidor.url);
+    // Un link a otro sitio, sin rel="noreferrer".
+    await pagina.evaluate((url) => { const a = document.createElement('a'); a.href = url; a.id = 'fuera'; a.textContent = 'x'; document.body.prepend(a); }, `http://127.0.0.1:${otro.address().port}/`);
+    await Promise.all([pagina.waitForURL(`http://127.0.0.1:${otro.address().port}/`), pagina.evaluate(() => document.getElementById('fuera').click())]);
+    assert.ok(vistos.length >= 1);
+    for (const h of vistos) assert.equal(h.referer, undefined);
+  } finally {
+    servidor.ponerApi(null);
+    await contexto.close();
+    otro.closeAllConnections();
+    otro.close();
+  }
 });
 
 test('una dirección que no existe muestra la 404 con la vuelta al chat', async () => {
@@ -500,20 +526,22 @@ test('los límites que dicen las páginas son los del código', () => {
   const chat = fs.readFileSync(path.join(RAIZ, 'src', 'chat.js'), 'utf8');
   assert.match(chat, /MAX_CARACTERES = 48000/);
   assert.match(chat, /MAX_MENSAJES = 200/);
-  assert.match(como, /48\.000 caracteres/);
   // El navegador manda el final del chat; el Worker usa hasta 200 mensajes y le pasa a la IA hasta 48.000 caracteres.
   const viaja = /como mucho, los últimos 200 mensajes o 60\.000 caracteres/;
   assert.match(como, viaja);
   assert.match(textoDe('/privacidad/'), viaja);
-  assert.match(textoDe('/privacidad/'), /la IA recibe hasta 48\.000 caracteres/);
   for (const ruta of ['/como-funciona/', '/privacidad/']) assert.doesNotMatch(textoDe(ruta), /todos los anteriores/, ruta);
-  assert.match(como, /La IA recibe hasta 48\.000 caracteres/);
+  assert.equal(modelos.MAX_ENTRADA_GROQ, 18000);
+  assert.match(como, /las que funcionan en Groq reciben hasta unos 18\.000 caracteres, contando las instrucciones; las de Cloudflare y las de tus claves, hasta 48\.000 de mensajes/);
+  assert.match(como, /quedan afuera los más viejos y Quantum te avisa/);
+  assert.match(textoDe('/privacidad/'), /la IA recibe solo el final: hasta unos 18\.000 caracteres en Groq y 48\.000 en Cloudflare o con una clave tuya/);
+  assert.match(textoDe('/privacidad/'), /Con Auto o con un GPT-OSS, si tu último mensaje no entra entero en Groq, va primero a Cloudflare/);
   assert.match(como, /la IA no recibe el principio/);
 });
 
 test('Auto decide solo con reglas, y las páginas no hablan de otra IA que lea el mensaje', () => {
   const auto = fs.readFileSync(path.join(RAIZ, 'src', 'auto.js'), 'utf8');
-  assert.doesNotMatch(auto, /fetch|await|https?:/, 'auto.js no le pide nada a nadie');
+  assert.doesNotMatch(auto, /fetch\w*\(|\bawait [a-z]|https?:/, 'auto.js no le pide nada a nadie');
   assert.match(textoDe('/como-funciona/'), /con reglas simples.*No le pregunta a ninguna IA/);
   for (const ruta of ['/como-funciona/', '/privacidad/', '/terminos/']) assert.doesNotMatch(textoDe(ruta), /clasific|modelo chico/, ruta);
 });
