@@ -15,13 +15,15 @@ const entrada = (mensaje) => errorJson('entrada', mensaje, 400);
 
 async function leerComentario(request) {
   if (Number(request.headers.get('content-length')) > MAX_CUERPO) return { error: 'El comentario es demasiado largo.' };
-  let crudo;
+  let bytes;
   try {
-    crudo = await request.text();
+    bytes = await request.arrayBuffer();
   } catch {
     return { error: 'No pude leer el comentario.' };
   }
-  if (crudo.length > MAX_CUERPO) return { error: 'El comentario es demasiado largo.' };
+  // En bytes, como content-length (que puede no venir).
+  if (bytes.byteLength > MAX_CUERPO) return { error: 'El comentario es demasiado largo.' };
+  const crudo = new TextDecoder().decode(bytes);
   let cuerpo;
   try {
     cuerpo = JSON.parse(crudo);

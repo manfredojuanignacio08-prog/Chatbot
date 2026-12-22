@@ -6,6 +6,12 @@
 export const ES_MAC = typeof navigator !== 'undefined'
   && /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || '');
 const mod = () => (ES_MAC ? '⌘' : 'Ctrl');
+// "a, b o c" ("u" delante de una palabra que empieza con o).
+const unirConO = (lista) => {
+  if (lista.length < 2) return lista.join('');
+  const ultimo = lista.at(-1);
+  return `${lista.slice(0, -1).join(', ')} ${/^h?o/i.test(ultimo) ? 'u' : 'o'} ${ultimo}`;
+};
 
 export const TEXTOS = {
   app: {
@@ -113,8 +119,13 @@ export const TEXTOS = {
     agregarDetalle: (nombres, mas) => (mas > 0 ? `${nombres.join(', ')} y ${mas} más` : nombres.join(', ')),
     // Debajo de cada modelo de una clave propia: de qué proveedor es.
     deProveedor: (proveedor) => `${proveedor} · tu clave`,
-    recomendado: (proveedor) => `${proveedor} · tu clave · el que usa Auto`,
+    // Solo en las claves que Auto prueba primero en los pedidos de código (propiosParaCodigo de /api/modelos).
+    recomendado: (proveedor) => `${proveedor} · tu clave · el que usa Auto en código`,
     revisar: (proveedor) => `Revisar tu clave de ${proveedor}`,
+    cargando: 'Cargando tus modelos…',
+    // Al abrir un chat cuya IA ya no se puede usar: la caja queda en Auto.
+    sinSuClave: (proveedor) => `Este chat usaba tu clave de ${proveedor}: sin ella, responde Auto`,
+    yaNoEsta: 'La IA de este chat ya no está disponible: responde Auto',
     noAcepto: 'No aceptó la clave',
   },
   // El botón de abajo en la barra: el anillo con el cupo del día y el menú de la persona.
@@ -173,7 +184,8 @@ export const TEXTOS = {
   },
   // Configuración > Modelos y claves.
   claves: {
-    intro: (n) => `${n > 0 ? `Las ${n} IAs gratis` : 'Las IAs gratis'} andan sin clave. Si tenés una clave propia, gratis o paga, agregala acá: elegís sus modelos en el selector y, en los pedidos de código, Auto la prueba primero.`,
+    intro: (n) => `${n > 0 ? `Las ${n} IAs gratis` : 'Las IAs gratis'} andan sin clave. Si tenés una clave propia, gratis o paga, agregala acá y elegí sus modelos en el selector. En los pedidos de código, Auto prueba primero una clave marcada «Auto la usa en código», si tenés alguna.`,
+    autoCodigo: 'Auto la usa en código',
     sinLista: 'No pude traer la lista de proveedores. Probá de nuevo en un rato.',
     aviso: 'Tus claves se guardan solo en este navegador. Viajan cifradas a Quantum en cada pedido y no se guardan en ningún otro lado.',
     lista: 'Proveedores con clave propia',
@@ -352,7 +364,8 @@ export const TEXTOS = {
     fallo: 'no respondió o no tenía cupo',
     respaldo: 'de respaldo si la anterior falla o se queda sin cupo',
     conClave: 'con tu clave',
-    clave: 'Si agregás una clave propia, Auto la prueba primero.',
+    // Solo en las respuestas de código: con las demás intenciones Auto no usa claves propias.
+    clave: (proveedores) => `En los pedidos de código, Auto prueba primero tu clave de ${unirConO(proveedores)}, si tenés una.`,
     manualTitulo: 'La elegiste vos',
     manual: (nombre) => `Elegiste ${nombre} en el selector. Volvé a Auto para que Quantum elija por vos.`,
     reintentoTitulo: 'Pediste reintentar',

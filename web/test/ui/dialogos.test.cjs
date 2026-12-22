@@ -83,11 +83,11 @@ async function abrirApp(fn, {
     let pedidosCupo = 0;
     await pagina.route('**/api/cupo', (ruta) => ruta.fulfill({ json: typeof cupo === 'function' ? cupo(pedidosCupo++) : cupo }));
     pagina.__propios = [];
-    await pagina.route('**/api/modelos-propios**', (ruta) => {
+    await pagina.route('**/api/modelos-propios**', async (ruta) => {
       const url = new URL(ruta.request().url());
       const proveedor = url.searchParams.get('proveedor');
       pagina.__propios.push({ proveedor, claves: ruta.request().headers()['x-quantum-claves'] ?? null });
-      const r = propios[proveedor];
+      const r = typeof propios[proveedor] === 'function' ? await propios[proveedor]() : propios[proveedor];
       if (typeof r === 'number') return ruta.fulfill(error(r, { error: r === 401 ? 'clave' : 'proveedor', mensaje: 'no', proveedor }));
       return ruta.fulfill({ json: r ?? { modelos: [] } });
     });
@@ -207,6 +207,15 @@ const enfocado = (pagina) => pagina.evaluate(() => {
   const el = document.activeElement;
   return { id: el?.id || '', etiqueta: el?.getAttribute('aria-label') || '', texto: el?.textContent?.trim() || '', tag: el?.tagName || '' };
 });
+// Cerrar un <dialog> devuelve el foco en el evento close, que llega después: se espera a que llegue.
+async function esperarFoco(pagina, campo, valor) {
+  await pagina.waitForFunction(([c, v]) => {
+    const el = document.activeElement;
+    const datos = { id: el?.id || '', etiqueta: el?.getAttribute('aria-label') || '', texto: el?.textContent?.trim() || '' };
+    return datos[c] === v;
+  }, [campo, valor], { timeout: 3000 }).catch(() => {});
+  assert.equal((await enfocado(pagina))[campo], valor);
+}
 const clavesGuardadas = (pagina) => pagina.evaluate(() => JSON.parse(localStorage.getItem('quantum.claves') || 'null'));
 const menu = (pagina) => pagina.locator('#flota');
 const ajustes = (pagina) => pagina.locator('#ajustes');
@@ -354,6 +363,8 @@ test('guardar una clave la manda en x-quantum-claves y borrarla deja de mandarla
     assert.equal(await campo.getAttribute('type'), 'password');
     assert.equal(await campo.getAttribute('autocomplete'), 'off');
     assert.equal(await campo.getAttribute('spellcheck'), 'false');
+    // Que los gestores de contraseñas no ofrezcan guardarla.
+    for (const atributo of ['data-1p-ignore', 'data-lpignore', 'data-bwignore']) assert.notEqual(await campo.getAttribute(atributo), null, atributo);
     await campo.fill(CLAVE);
     const ver = f.getByRole('button', { name: 'Mostrar la clave' });
     await ver.click();
@@ -415,7 +426,7 @@ test('una clave con espacios o letras raras no se guarda y dice por qué', async
     await confirmar.getByRole('button', { name: 'Sí, borrar todas' }).click();
     assert.equal(await clavesGuardadas(pagina), null);
     // Lo que pasó se anuncia dentro del diálogo (lo de atrás no se oye mientras está abierto).
-    assert.match(await ajustes(pagina).locator('[role="status"].dlg-anuncio').textContent(), /Borraste todas tus claves/);
+    await ajustes(pagina).locator('[role="status"].dlg-anuncio', { hasText: 'Borraste todas tus claves' }).waitFor({ state: 'attached' });
     assert.equal(await ajustes(pagina).getByRole('button', { name: 'Borrar todas las claves' }).isVisible(), false);
   });
 });
@@ -424,6 +435,8 @@ test('con clave de deepseek aparecen sus modelos en el selector', async () => {
   await abrirApp(async (pagina) => {
     const pedidos = await simularChat(pagina, [sse('Hola.', 'deepseek:deepseek-reasoner')]);
     await abrirSelector(pagina);
+    await menu(pagina).getByRole('menuitemradio', { name: /^deepseek-reasoner/ }).waitFor();
+    await menu(pagina).getByRole('menuitem', { name: /Revisar tu clave de OpenAI/ }).waitFor();
     const textos = await menu(pagina).locator('[role^="menuitem"], .m-tit').evaluateAll((els) => els.map((e) => e.textContent.trim()));
     const desde = textos.indexOf('Con tu clave');
     assert.ok(desde > 0);
@@ -471,7 +484,7 @@ test('una respuesta 401 tipo clave ofrece abrir Tus claves en ese proveedor', as
     assert.doesNotMatch(await pagina.locator('#aviso').textContent(), /Todavía no se pueden cargar claves/);
     await pagina.keyboard.press('Escape');
     assert.equal(await ajustes(pagina).evaluate((d) => d.open), false);
-    assert.equal((await enfocado(pagina)).texto, 'Tus claves');
+    await esperarFoco(pagina, 'texto', 'Tus claves');
     assert.deepEqual(errores.filter((e) => !/Failed to load resource/.test(e)), []);
   });
 });
@@ -606,19 +619,19 @@ test('los diálogos se cierran con Escape y devuelven el foco', async () => {
     await pagina.waitForFunction(() => document.querySelector('#ajustes').open);
     await pagina.keyboard.press('Escape');
     assert.equal(await ajustes(pagina).evaluate((d) => d.open), false);
-    assert.equal((await enfocado(pagina)).id, 'b-usuario');
+    await esperarFoco(pagina, 'id', 'b-usuario');
     // Ctrl+/ abre Atajos desde la caja y Escape vuelve a la caja.
     await pagina.locator('#texto').focus();
     await pagina.keyboard.press('Control+/');
     await pagina.waitForFunction(() => document.querySelector('#ajustes').open);
     assert.equal(await ajustes(pagina).getByRole('tab', { selected: true }).textContent(), 'Atajos');
     await pagina.keyboard.press('Escape');
-    assert.equal((await enfocado(pagina)).id, 'texto');
+    await esperarFoco(pagina, 'id', 'texto');
     // Cerrar con el mouse devuelve el foco al que lo abrió, no a la caja.
     await abrirAjustes(pagina);
     await ajustes(pagina).getByRole('button', { name: 'Cerrar', exact: true }).click();
     assert.equal(await ajustes(pagina).evaluate((d) => d.open), false);
-    assert.equal((await enfocado(pagina)).id, 'b-usuario');
+    await esperarFoco(pagina, 'id', 'b-usuario');
     // Escape en el diálogo no cierra la capa de la barra ni otra cosa.
     assert.deepEqual(errores, []);
   });
@@ -856,10 +869,13 @@ test('Ctrl+Shift+O, Ctrl+K y Escape cuentan como teclado: la caja muestra el con
     await pagina.keyboard.press('Escape');
     await pagina.waitForFunction(() => document.activeElement?.id === 'texto');
     assert.equal(await borde(), '2px');
-    // Pegar con Ctrl+V en la caja (con el mouse) no cambia la forma de entrar.
+    // Pegar con Ctrl+V, borrar palabras con Ctrl+Retroceso o Ctrl+Suprimir y mandar con Ctrl+Enter
+    // en la caja (con el mouse) no cambian la forma de entrar.
     await pagina.locator('#texto').click();
-    await pagina.keyboard.press('Control+v');
-    assert.equal(await entrada(), 'puntero');
+    for (const tecla of ['Control+v', 'Control+Backspace', 'Control+Delete', 'Control+Enter']) {
+      await pagina.keyboard.press(tecla);
+      assert.equal(await entrada(), 'puntero', tecla);
+    }
   }, { contexto: { permissions: ['clipboard-read', 'clipboard-write'] } });
 });
 
@@ -907,5 +923,163 @@ test('Plugins y Compartir siguen ocultos hasta su tarea', async () => {
   await abrirApp(async (pagina) => {
     assert.equal(await pagina.locator('#barra [data-pagina="plugins"]').isVisible(), false);
     assert.equal(await pagina.locator('#b-compartir').isVisible(), false);
+  });
+});
+
+// ---- lo que se promete de Auto con una clave propia ----
+
+test('el selector marca "el que usa Auto" solo en las claves que Auto prueba para código', async () => {
+  await abrirApp(async (pagina) => {
+    assert.ok(CATALOGO.propiosParaCodigo.includes('deepseek'));
+    assert.ok(!CATALOGO.propiosParaCodigo.includes('mistral'));
+    await abrirSelector(pagina);
+    await menu(pagina).getByRole('menuitemradio', { name: /^mistral-medium-latest/ }).waitFor();
+    const detalle = (nombre) => menu(pagina).getByRole('menuitemradio', { name: new RegExp(`^${nombre}`) }).locator('small').textContent();
+    assert.equal(await detalle('deepseek-flash'), 'DeepSeek · tu clave · el que usa Auto en código');
+    assert.equal(await detalle('mistral-medium-latest'), 'Mistral · tu clave');
+  }, {
+    claves: { deepseek: CLAVE, mistral: 'prueba-789' },
+    propios: { deepseek: { modelos: [{ id: 'deepseek-flash', nombre: 'deepseek-flash' }] }, mistral: 500 },
+  });
+});
+
+test('Modelos y claves no promete Auto para todas las claves: marca las que usa en código', async () => {
+  await abrirApp(async (pagina) => {
+    await abrirAjustes(pagina, 'Modelos y claves');
+    const panel = ajustes(pagina).getByRole('tabpanel');
+    const intro = await panel.locator('p.tenue').first().textContent();
+    assert.doesNotMatch(intro, /en los pedidos de código, Auto la prueba primero/);
+    assert.match(intro, /En los pedidos de código, Auto prueba primero una clave marcada «Auto la usa en código», si tenés alguna\./);
+    const marcadas = await panel.locator('.prov:has(.prov-auto)').evaluateAll((lis) => lis.map((li) => li.dataset.proveedor));
+    assert.deepEqual(marcadas.sort(), [...CATALOGO.propiosParaCodigo].sort());
+    assert.equal(await fila(pagina, 'deepseek').locator('.prov-auto').textContent(), 'Auto la usa en código');
+    assert.equal(await fila(pagina, 'mistral').locator('.prov-auto').count(), 0);
+  });
+});
+
+test('el "por qué" habla de claves propias solo en las respuestas de código', async () => {
+  await abrirApp(async (pagina) => {
+    await simularChat(pagina, (cuerpo, n) => ({
+      status: 200,
+      headers: { ...encabezados(GPT20), 'x-quantum-intencion': n === 0 ? 'charla' : 'codigo' },
+      body: trozo('Listo.') + FIN,
+    }));
+    const porque = async (n) => {
+      await pagina.locator('#hilo .ia-msg').nth(n).locator('.chip .motivo').click();
+      await menu(pagina).waitFor();
+      const texto = await menu(pagina).textContent();
+      await pagina.keyboard.press('Escape');
+      return texto;
+    };
+    await mandar(pagina, 'hola');
+    await esperarRespuesta(pagina);
+    assert.doesNotMatch(await porque(0), /clave/);
+    await mandar(pagina, 'arreglá este código');
+    await esperarRespuesta(pagina, 2);
+    assert.match(await porque(1), /En los pedidos de código, Auto prueba primero tu clave de Anthropic \(Claude\), OpenAI, DeepSeek, .* u OpenRouter, si tenés una\./);
+  });
+});
+
+// ---- arreglos de la revisión ----
+
+test('abrir Configuración con un menú o la caja de comentarios abiertos devuelve el foco a su botón', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.locator('#modelo').focus();
+    await pagina.keyboard.press('Enter');
+    await pagina.waitForFunction(() => document.querySelector('#flota').matches(':popover-open'));
+    await pagina.keyboard.press('Control+,');
+    await pagina.waitForFunction(() => document.querySelector('#ajustes').open);
+    await pagina.keyboard.press('Escape');
+    await esperarFoco(pagina, 'id', 'modelo');
+    // La caja de comentarios (desde el menú de la persona): vuelve a su botón y guarda lo escrito.
+    await pagina.locator('#b-usuario').click();
+    await menu(pagina).getByRole('menuitem', { name: 'Enviar comentarios', exact: true }).click();
+    await menu(pagina).getByLabel('Comentario').fill('a medias');
+    await pagina.keyboard.press('Control+,');
+    await pagina.waitForFunction(() => document.querySelector('#ajustes').open);
+    await pagina.keyboard.press('Escape');
+    await esperarFoco(pagina, 'id', 'b-usuario');
+  });
+});
+
+test('un chat con una IA que ya no se puede usar abre en Auto con un aviso, sin perderla: vuelve con la clave', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.evaluate(() => { location.hash = '#/chat/a'; });
+    await pagina.waitForFunction(() => document.querySelector('#titulo-texto').textContent === 'Chat A');
+    assert.equal(await pagina.textContent('#modelo-texto'), 'Auto');
+    await pagina.waitForFunction(() => /Mistral/.test(document.querySelector('#aviso').textContent));
+    // Lo guardado no cambia hasta que la persona mande o elija.
+    await pagina.waitForTimeout(200);
+    assert.equal((await leerAlmacen(pagina)).chats.find((c) => c.id === 'a').modelo, 'mistral:mistral-medium-latest');
+    // Un modelo de la casa que ya no está en el catálogo.
+    await pagina.evaluate(() => { location.hash = '#/chat/b'; });
+    await pagina.waitForFunction(() => document.querySelector('#titulo-texto').textContent === 'Chat B');
+    assert.equal(await pagina.textContent('#modelo-texto'), 'Auto');
+    await pagina.waitForFunction(() => /ya no está/.test(document.querySelector('#aviso').textContent));
+    // Con la clave de Mistral, el chat A vuelve a su IA.
+    await abrirAjustes(pagina, 'Modelos y claves');
+    await fila(pagina, 'mistral').getByRole('button', { name: 'Agregar clave' }).click();
+    await fila(pagina, 'mistral').getByLabel('Clave de Mistral').fill('prueba-789');
+    await fila(pagina, 'mistral').getByRole('button', { name: 'Guardar', exact: true }).click();
+    await pagina.keyboard.press('Escape');
+    await pagina.evaluate(() => { location.hash = '#/chat/a'; });
+    await pagina.waitForFunction(() => document.querySelector('#titulo-texto').textContent === 'Chat A');
+    assert.equal(await pagina.textContent('#modelo-texto'), 'mistral-medium-latest');
+  }, {
+    datos: {
+      chats: [
+        chat('a', 'Chat A', { modelo: 'mistral:mistral-medium-latest', actualizado: 2 }),
+        chat('b', 'Chat B', { modelo: 'groq:un-modelo-que-ya-no-esta' }),
+      ],
+    },
+  });
+});
+
+test('el selector se abre al instante, muestra los modelos de la clave cargando y reintenta si fallaron', async () => {
+  let pedidos = 0;
+  let soltar;
+  const espera = new Promise((r) => { soltar = r; });
+  await abrirApp(async (pagina) => {
+    // Pedido 1, al arrancar: falla. Pedido 2, al abrir el selector: se demora y también falla.
+    for (let i = 0; i < 80 && pedidos < 1; i++) await new Promise((r) => setTimeout(r, 25));
+    const inicio = Date.now();
+    await abrirSelector(pagina);
+    assert.ok(Date.now() - inicio < 1500, 'se abre sin esperar a la clave');
+    await menu(pagina).getByText('Cargando tus modelos…').waitFor();
+    assert.equal(await menu(pagina).getByRole('menuitemradio', { name: /^GPT-OSS 20B/ }).count(), 1);
+    soltar();
+    // Sin la lista, el recomendado, sin cerrar el menú.
+    await menu(pagina).getByRole('menuitemradio', { name: /^deepseek-flash/ }).waitFor();
+    assert.equal(await menu(pagina).getByText('Cargando tus modelos…').count(), 0);
+    await pagina.keyboard.press('Escape');
+    // La próxima vez que se abre, lo vuelve a pedir: ahora llega la lista.
+    await abrirSelector(pagina);
+    await menu(pagina).getByRole('menuitemradio', { name: /^deepseek-reasoner/ }).waitFor();
+    assert.equal(pedidos, 3);
+  }, {
+    claves: { deepseek: CLAVE },
+    propios: {
+      deepseek: async () => {
+        pedidos += 1;
+        if (pedidos === 1) return 502;
+        if (pedidos === 2) {
+          await espera;
+          return 502;
+        }
+        return { modelos: [{ id: 'deepseek-reasoner', nombre: 'deepseek-reasoner' }] };
+      },
+    },
+  });
+});
+
+test('el comentario se corta en 1.000 letras, como cuenta el servidor (un emoji es una letra)', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.locator('#b-usuario').click();
+    await menu(pagina).getByRole('menuitem', { name: 'Enviar comentarios', exact: true }).click();
+    const campo = menu(pagina).getByLabel('Comentario');
+    await campo.fill('😀'.repeat(1001));
+    assert.equal(await campo.evaluate((a) => [...a.value].length), 1000);
+    await campo.fill('a'.repeat(1200));
+    assert.equal(await campo.evaluate((a) => [...a.value].length), 1000);
   });
 });

@@ -296,7 +296,7 @@ test('el motivo abre la cadena con la IA marcada', async () => {
     assert.equal(await flota.locator('.cadena li.elegida b').textContent(), 'GPT-OSS 120B');
     assert.match(await flota.locator('.cadena li.elegida').textContent(), /respondió esta/);
     assert.match(await eslabones.nth(0).textContent(), /no respondió/);
-    assert.match(await flota.textContent(), /Si agregás una clave propia, Auto la prueba primero\./);
+    assert.match(await flota.textContent(), /En los pedidos de código, Auto prueba primero tu clave de .*OpenRouter, si tenés una\./);
     await pagina.keyboard.press('Escape');
     await pagina.waitForFunction(() => !document.querySelector('#flota').matches(':popover-open'));
     assert.equal(await pagina.evaluate(() => document.activeElement.classList.contains('motivo')), true);

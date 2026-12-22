@@ -57,3 +57,25 @@ test('GET /api/modelos trae cadenas: la lista de Auto para cada intención, igua
     assert.deepEqual(lista, cadena.map((p) => p.id), intencion);
   }
 });
+
+test('GET /api/modelos dice con qué claves propias prueba Auto los pedidos de código, y es la misma lista que usa', async () => {
+  const r = await worker.fetch(new Request('https://q.test/api/modelos'), crearEntorno());
+  const { propiosParaCodigo } = await r.json();
+  assert.ok(Array.isArray(propiosParaCodigo) && propiosParaCodigo.length > 0);
+  for (const id of propiosParaCodigo) {
+    assert.equal(PROVEEDORES[id]?.casa, false, id);
+    // Con solo esa clave, la cadena de código empieza por su modelo recomendado.
+    const { cadena } = armarCadena({ intencion: 'codigo', clavesPropias: new Set([id]), pesadosDisponibles: true });
+    assert.equal(cadena[0].id, `${id}:${PROVEEDORES[id].recomendado}`, id);
+    // En las otras intenciones, nunca.
+    for (const intencion of ['charla', 'razonar']) {
+      assert.ok(armarCadena({ intencion, clavesPropias: new Set([id]), pesadosDisponibles: true }).cadena.every((p) => p.casa), intencion);
+    }
+  }
+  // Las demás claves no entran en Auto.
+  for (const [id, p] of Object.entries(PROVEEDORES)) {
+    if (p.casa || propiosParaCodigo.includes(id)) continue;
+    const { cadena } = armarCadena({ intencion: 'codigo', clavesPropias: new Set([id]), pesadosDisponibles: true });
+    assert.ok(cadena.every((paso) => paso.casa), id);
+  }
+});

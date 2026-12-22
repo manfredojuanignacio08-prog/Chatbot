@@ -176,6 +176,30 @@ export function abrirMenu(boton, items, opciones = {}) {
   return mostrar(boton, items.map(crearOpcion), 'menu', opciones);
 }
 
+// Cambia las opciones del menú que abrió boton, si sigue abierto (por ejemplo, cuando llegan datos
+// que se estaban cargando). El foco queda en la misma opción (por su data-accion) si estaba en el
+// menú. Devuelve false si ese menú ya no está abierto.
+export function cambiarOpciones(boton, items) {
+  if (!abierto || abierto.boton !== boton || flota.getAttribute('role') !== 'menu') return false;
+  const enfocada = flota.contains(document.activeElement) ? document.activeElement.dataset?.accion : null;
+  const desplazado = flota.scrollTop;
+  flota.replaceChildren(...items.map(crearOpcion));
+  flota.scrollTop = desplazado;
+  ubicar(boton, { arriba: abierto.arriba, derecha: abierto.derecha });
+  if (enfocada != null) {
+    const destino = opciones().find((b) => b.dataset.accion === enfocada)
+      || flota.querySelector('[aria-checked="true"]:not(:disabled)') || opciones()[0];
+    destino?.focus({ preventScroll: true });
+  }
+  return true;
+}
+
+// Si el foco está en el popover, lo cierra y devuelve el foco a su botón (sin elegir nada). Lo usa
+// quien abre algo encima, como Configuración: así sabe a dónde volver.
+export function soltarPopover() {
+  if (abierto && flota?.contains(document.activeElement)) terminar(null);
+}
+
 // Un cartel con contenido propio (por ejemplo, el "por qué" de una respuesta) en el mismo popover,
 // como diálogo: se cierra con Escape, Tab o clic afuera y devuelve el foco al botón.
 export function abrirInfo(boton, nodos, opciones = {}) {
@@ -206,7 +230,7 @@ function mostrar(boton, nodos, rol, {
   else flota.style.removeProperty('--ancho');
 
   return new Promise((resolver) => {
-    abierto = { boton, resolver, devolverA, formulario };
+    abierto = { boton, resolver, devolverA, formulario, arriba, derecha };
     boton.setAttribute('aria-haspopup', rol);
     boton.setAttribute('aria-expanded', 'true');
     // Con source, el botón queda como "invocador": tocarlo no cierra el menú por clic afuera.

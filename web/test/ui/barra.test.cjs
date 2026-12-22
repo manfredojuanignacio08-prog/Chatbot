@@ -452,10 +452,16 @@ test('la paleta encuentra un chat y lo abre con Enter; flechas y Escape', async 
     // Busca por título y por el texto de los mensajes.
     await pagina.keyboard.press('Control+k');
     await campo.fill('masa casera');
+    // La lista sin texto también tiene "Receta de empanadas": se espera a que la búsqueda la repinte.
+    await paleta.getByRole('option', { name: /Plan de estudio/ }).waitFor({ state: 'detached' });
     await paleta.getByRole('option', { name: /Receta de empanadas/ }).waitFor();
     assert.equal(await paleta.getByRole('option', { name: /Plan de estudio/ }).count(), 0);
     await campo.fill('empanadas');
     await paleta.getByRole('option', { name: /Receta de empanadas/ }).waitFor();
+    await pagina.waitForFunction(() => {
+      const c = document.querySelector('#p-busca');
+      return /Receta de empanadas/.test(document.getElementById(c.getAttribute('aria-activedescendant'))?.textContent ?? '');
+    });
     assert.match(await activa(), /Receta de empanadas/);
     await pagina.keyboard.press('Enter');
     await pagina.waitForFunction(() => location.hash === '#/chat/e');

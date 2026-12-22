@@ -25,7 +25,7 @@ import {
 import { abrirPanel, artefactosDe, cerrarPanel } from './artefactos.js';
 import { mandarConEnter, vozParaLeer } from './ajustes.js';
 // dialogos.js también importa de este módulo: solo se usa adentro de funciones, después del arranque.
-import { ponerModelo } from './dialogos.js';
+import { ponerModelo, ponerModeloDelChat } from './dialogos.js';
 
 const MS_ENTRE_PINTADOS = 50; // el texto en vivo se repinta como mucho unas 20 veces por segundo
 const CERCA_DEL_FINAL = 120; // px: si la persona está leyendo más arriba, no se la arrastra hacia abajo
@@ -1040,8 +1040,8 @@ function mostrarChat(chat) {
     chat.noLeido = false; // abrirlo es leerlo
     guardar(chat);
   }
-  // La IA elegida es de cada chat: el selector muestra la de este.
-  ponerModelo(chat.modelo || 'auto', { avisar: false, animar: false });
+  // La IA elegida es de cada chat: el selector muestra la de este (o Auto, con un aviso, si ya no anda).
+  ponerModeloDelChat(chat.modelo || 'auto');
   pintarHilo(chat);
   ambiente(colorDelChat(chat));
   actualizarEstadoCaja();
@@ -1116,6 +1116,8 @@ export function iniciarConversacion() {
   // Llegó la lista de modelos: los nombres y colores del chat que se ve ya se pueden poner.
   window.addEventListener('quantum:modelos', () => {
     if (!actual) return;
+    // Recién ahora se sabe si la IA del chat sigue estando.
+    ponerModeloDelChat(actual.modelo || 'auto');
     pintarHilo(actual);
     ambiente(colorDelChat(actual));
   });

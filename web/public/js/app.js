@@ -36,6 +36,7 @@ export const estado = {
   modelos: [], // tal como llegan de /api/modelos
   proveedores: [], // de /api/modelos: [{ id, nombre, casa, ... }]
   cadenas: {}, // de /api/modelos: las listas de Auto por intención { codigo: [ids], razonar: [...], charla: [...] }
+  propiosParaCodigo: [], // de /api/modelos: los proveedores cuya clave propia Auto prueba primero en código
   ias: [], // [{ id, nombre, para, empresa, color }], en el mismo orden que los electrones
   elegida: -1, // índice en ias, -1 = Auto
   modelo: 'auto', // id del modelo elegido o 'auto'
@@ -264,11 +265,11 @@ export function ponerProyectoNuevo(proyecto) {
 // Cómo se está moviendo la persona: con el teclado (Tab, Shift+Tab, flechas, Escape o un atajo con
 // Ctrl o ⌘) o con el mouse o el dedo. Queda en <html data-entrada="teclado|puntero">: la caja de
 // escribir muestra el contorno de foco fuerte solo con teclado; tocando o con el mouse, el borde
-// suave de la muestra aprobada. Copiar, pegar, cortar, deshacer y seleccionar todo con Ctrl no
-// cuentan: los usa también quien escribe después de tocar la caja.
+// suave de la muestra aprobada. Copiar, pegar, cortar, deshacer, seleccionar todo, borrar palabras
+// y mandar con Ctrl no cuentan: los usa también quien escribe después de tocar la caja.
 const TECLAS_DE_MOVERSE = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape']);
 const MODIFICADORES = new Set(['Control', 'Meta', 'Shift', 'Alt', 'AltGraph']);
-const DE_EDITAR = new Set(['a', 'c', 'v', 'x', 'z', 'y']);
+const DE_EDITAR = new Set(['a', 'c', 'v', 'x', 'z', 'y', 'backspace', 'delete', 'enter']);
 function iniciarEntrada() {
   const raiz = document.documentElement;
   document.addEventListener('keydown', (ev) => {
@@ -485,6 +486,8 @@ async function iniciarIAs() {
   estado.modelos = Array.isArray(datos?.modelos) ? datos.modelos : [];
   estado.proveedores = Array.isArray(datos?.proveedores) ? datos.proveedores : [];
   estado.cadenas = datos?.cadenas && typeof datos.cadenas === 'object' ? datos.cadenas : {};
+  estado.propiosParaCodigo = Array.isArray(datos?.propiosParaCodigo)
+    ? datos.propiosParaCodigo.filter((id) => typeof id === 'string') : [];
   estado.ias = estado.modelos.map((m) => ({
     id: m.id, nombre: m.nombre, para: m.para, empresa: m.empresa, color: colorDeEmpresa(m.empresa),
   }));

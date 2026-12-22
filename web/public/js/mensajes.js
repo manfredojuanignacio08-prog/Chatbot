@@ -434,7 +434,13 @@ export function contenidoPorque(m) {
     li.append(num, el('span', 'punto'), textos);
     cadena.append(li);
   });
-  const pie = el('div', 'm-pad pie');
-  pie.append(el('p', null, t('porque.clave')));
-  return [cabeza, tipos, el('div', 'm-tit', t('porque.cadena', t(`porque.intenciones.${m.intencion}`))), cadena, pie];
+  const partes = [cabeza, tipos, el('div', 'm-tit', t('porque.cadena', t(`porque.intenciones.${m.intencion}`))), cadena];
+  // Auto prueba una clave propia solo en código, y solo de estos proveedores (GET /api/modelos).
+  const conClave = (estado.propiosParaCodigo ?? []).map(nombreDeProveedor).filter(Boolean);
+  if (m.intencion === 'codigo' && conClave.length) {
+    const pie = el('div', 'm-pad pie');
+    pie.append(el('p', null, t('porque.clave', conClave)));
+    partes.push(pie);
+  }
+  return partes;
 }

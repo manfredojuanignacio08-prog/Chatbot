@@ -73,11 +73,6 @@ export function borrarTodas() {
   return escribir({});
 }
 
-// Vuelve a poner un juego entero (Deshacer de "Borrar todas").
-export function ponerClaves(claves) {
-  return escribir(Object.fromEntries(Object.entries(claves ?? {}).filter(([, c]) => typeof c === 'string' && claveValida(c))));
-}
-
 export const tieneClaves = () => Object.keys(leerClaves()).length > 0;
 
 // El valor de x-quantum-claves: base64 de JSON UTF-8, o null sin claves (entonces no se manda).

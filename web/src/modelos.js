@@ -84,9 +84,14 @@ export const CADENAS_AUTO = {
   charla: ['groq:openai/gpt-oss-20b', 'gemini:gemini-3.5-flash-lite', 'cloudflare:@cf/google/gemma-4-26b-a4b-it'],
 };
 
+// Las claves propias que Auto prueba primero, y solo en los pedidos de código: la primera de esta lista
+// que la persona tenga (armarCadena, auto.js). GET /api/modelos la publica para que la interfaz no
+// prometa más de lo que hace.
+export const PROPIOS_PARA_CODIGO = ['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter'];
+
 // Para GET /api/modelos: nunca expone el nombre del secreto.
 export function catalogoPublico() {
   const proveedores = Object.entries(PROVEEDORES).map(([id, { secreto, ...resto }]) => ({ id, ...resto }));
   const cadenas = Object.fromEntries(Object.entries(CADENAS_AUTO).map(([intencion, ids]) => [intencion, [...ids]]));
-  return { proveedores, modelos: CATALOGO, cadenas };
+  return { proveedores, modelos: CATALOGO, cadenas, propiosParaCodigo: [...PROPIOS_PARA_CODIGO] };
 }
