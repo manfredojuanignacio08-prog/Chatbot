@@ -1,7 +1,8 @@
 // El átomo 3D del inicio (canvas). Tres órbitas inclinadas, un anillo graduado de instrumento,
 // una IA por electrón con su estela de luz y un núcleo de 9 partículas con un anillo iridiscente.
 // Los colores salen de los tokens, leídos con una sonda dentro de la app (light-dark() se
-// resuelve según el elemento). Se pausa fuera de pantalla y con "reducir movimiento".
+// resuelve según el elemento). Se pausa fuera de pantalla, con la pestaña oculta, con "reducir
+// movimiento" y después de un rato sin que nadie toque nada: vuelve a girar con cualquier movimiento.
 import { movimientoReducido } from './luz.js';
 
 const TAU = Math.PI * 2;
@@ -9,6 +10,9 @@ const INCLINACION = 1.18;
 const GIROS = [0, Math.PI / 3, (2 * Math.PI) / 3];
 const LATIDO = 1.6; // segundos entre una onda suave y la siguiente
 const COLAPSO_MS = 450;
+const REPOSO_MS = 30000; // sin actividad por este rato, se frena de a poco y deja de dibujar
+const CASI_QUIETO = 0.02;
+const ACTIVIDAD = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin'];
 const RADIO_TOQUE = { mouse: 18, pen: 18, touch: 28 };
 const NUCLEO = Array.from({ length: 9 }, (_, k) => {
   const y = 1 - (2 * (k + 0.5)) / 9;
@@ -60,6 +64,7 @@ export function crearAtomo(canvas, { ias = [], alElegir, alResaltar } = {}) {
   let latido = 0;
   let focoAvisado = -1;
   let destruido = false;
+  let ultimaActividad = performance.now();
   let pal = null;
 
   const s = {
@@ -373,7 +378,9 @@ export function crearAtomo(canvas, { ias = [], alElegir, alResaltar } = {}) {
     const dt = Math.min(0.05, (t - (ultimo || t)) / 1000);
     ultimo = t;
     reloj += dt;
-    s.vel += (s.obj - s.vel) * Math.min(1, dt * 3);
+    // Mientras elige o colapsa no se duerme.
+    const cansado = s.obj === 1 && s.elegida < 0 && !s.arrastre && t - ultimaActividad > REPOSO_MS;
+    s.vel += ((cansado ? 0 : s.obj) - s.vel) * Math.min(1, dt * 3);
     s.tYaw += (s.mYaw - s.tYaw) * Math.min(1, dt * 5);
     s.tPitch += (s.mPitch - s.tPitch) * Math.min(1, dt * 5);
     if (!s.arrastre) {
@@ -383,7 +390,7 @@ export function crearAtomo(canvas, { ias = [], alElegir, alResaltar } = {}) {
     }
     s.giro += dt * 0.12 * Math.min(s.vel, 3);
     for (const el of electrones) el.t += dt * (0.45 - el.o * 0.08) * s.vel;
-    if (n && s.obj === 1 && s.elegida < 0 && reloj > proximoLatido) {
+    if (n && !cansado && s.obj === 1 && s.elegida < 0 && reloj > proximoLatido) {
       proximoLatido = reloj + LATIDO;
       ondas.push({ i: latido, t: 0, suave: true });
       latido = (latido + saltoLatido) % n;
@@ -393,13 +400,17 @@ export function crearAtomo(canvas, { ias = [], alElegir, alResaltar } = {}) {
       if (ondas[k].t >= 1) ondas.splice(k, 1);
     }
     dibujar();
-    if (visible && !movimientoReducido()) raf = requestAnimationFrame(paso);
+    if (cansado && s.vel < CASI_QUIETO && !ondas.length) return; // despierta con alActuar()
+    if (seMueve()) raf = requestAnimationFrame(paso);
   }
+
+  const seMueve = () => visible && document.visibilityState === 'visible' && !movimientoReducido();
 
   // Arranca la animación si se puede; si no, dibuja un solo cuadro.
   function arrancar() {
     if (destruido) return;
-    if (visible && !movimientoReducido()) {
+    ultimaActividad = performance.now();
+    if (seMueve()) {
       if (!raf) {
         ultimo = 0;
         raf = requestAnimationFrame(paso);
@@ -412,6 +423,11 @@ export function crearAtomo(canvas, { ias = [], alElegir, alResaltar } = {}) {
   }
 
   const quieto = () => !raf;
+
+  function alActuar() {
+    ultimaActividad = performance.now();
+    if (!raf && seMueve()) arrancar();
+  }
 
   function masCercana(x, y, alcance) {
     let mejor = -1;
@@ -492,6 +508,8 @@ export function crearAtomo(canvas, { ias = [], alElegir, alResaltar } = {}) {
   canvas.addEventListener('pointerdown', alApretar);
   canvas.addEventListener('pointerup', alSoltar);
   canvas.addEventListener('pointercancel', alCancelar);
+  for (const tipo of ACTIVIDAD) document.addEventListener(tipo, alActuar, { passive: true, capture: true });
+  document.addEventListener('visibilitychange', arrancar);
 
   const tamano = new ResizeObserver(medir);
   tamano.observe(canvas);
@@ -567,6 +585,8 @@ export function crearAtomo(canvas, { ias = [], alElegir, alResaltar } = {}) {
       canvas.removeEventListener('pointerdown', alApretar);
       canvas.removeEventListener('pointerup', alSoltar);
       canvas.removeEventListener('pointercancel', alCancelar);
+      for (const tipo of ACTIVIDAD) document.removeEventListener(tipo, alActuar, { capture: true });
+      document.removeEventListener('visibilitychange', arrancar);
       sonda.remove();
     },
   };
