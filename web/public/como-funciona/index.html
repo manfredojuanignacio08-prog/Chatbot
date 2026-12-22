@@ -35,14 +35,14 @@
 
   <h2>Qué pasa cuando mandás un mensaje</h2>
   <ol class="p-pasos">
-    <li><b>Viaja al servidor de Quantum.</b> Van tu mensaje, todos los anteriores de ese chat y las instrucciones del proyecto, si tiene.</li>
+    <li><b>Viaja al servidor de Quantum.</b> Van tu mensaje, todos los anteriores de ese chat, las instrucciones del proyecto, si tiene, y las de los plugins que tengas activos.</li>
     <li><b>Se elige la IA.</b> La elige Auto, o es la que marcaste vos.</li>
-    <li><b>La IA responde.</b> El servidor le manda el pedido y te pasa la respuesta a medida que llega. La IA recibe hasta 48.000 caracteres de mensajes: si el chat es más largo, quedan afuera los más viejos. Y si tu último mensaje solo ya pasa ese límite, la IA no recibe el principio.</li>
+    <li><b>La IA responde.</b> El servidor le manda el pedido y te pasa la respuesta a medida que llega. La IA recibe hasta 48.000 caracteres de mensajes: si el chat es más largo, quedan afuera los más viejos. El texto de los plugins activos ocupa parte de ese lugar. Y si tu último mensaje solo ya pasa ese límite, la IA no recibe el principio.</li>
     <li><b>Queda en tu navegador.</b> El servidor de Quantum no guarda la conversación.</li>
   </ol>
 
   <h2>Cómo elige Auto</h2>
-  <p>Auto mira tu mensaje y decide de qué tipo es. Primero usa reglas simples: palabras como “código” o “compará”, o el largo del texto. Si no le queda claro, le manda tu mensaje a un modelo chico de Groq para que lo clasifique.</p>
+  <p>Auto mira tu mensaje y decide de qué tipo es. Primero usa reglas simples: palabras como “código” o “compará”, o el largo del texto. Si no le queda claro, le manda tu mensaje a un modelo chico de Groq para que lo clasifique. Con un plugin activo no hace falta: lo que no es código va a la lista Razonar.</p>
   <p>Cada tipo tiene su lista. Si la primera IA no responde, prueba con la que sigue:</p>
   <div class="p-grilla">
     <section class="p-tarjeta">
@@ -101,8 +101,9 @@
   <h2>Cuántos mensajes tenés</h2>
   <ul>
     <li><b>40 mensajes por día</b> con las IAs gratis.</li>
-    <li>Reintentar gasta un mensaje. Comparar gasta uno por cada IA que suma.</li>
+    <li>Reintentar gasta un mensaje. Comparar gasta uno por cada IA que suma. “Ayudame a escribirlo”, al crear un plugin, cuenta como un mensaje más.</li>
     <li>Si todas las IAs fallan antes de empezar a responder, el mensaje no se descuenta. Si una empieza y se corta, o termina sin escribir nada, sí.</li>
+    <li>Aparte, podés revisar hasta <b>20 repositorios de GitHub por día</b> para agregar plugins. Cada vez que tocás Revisar o “Ver e instalar” cuenta una, aunque el repositorio no tenga plugins.</li>
     <li>El cupo se renueva a las 21:00 de Argentina (medianoche UTC).</li>
     <li>Se cuenta por conexión a internet: si varias personas usan la misma, pueden compartir el cupo.</li>
     <li>Además, Groq y Cloudflare ponen límites a las IAs gratis, y son los mismos para todas las personas juntas. Si se llenan, Quantum te avisa y ese mensaje no se descuenta.</li>
@@ -114,7 +115,12 @@
   <p>Si agregás una clave de Google sin la facturación activada, Google puede usar lo que escribís para mejorar sus productos, salvo que estés en el Espacio Económico Europeo, Suiza o el Reino Unido. Está explicado en <a href="/privacidad/#clave-google">Privacidad</a>.</p>
 
   <h2>Plugins</h2>
-  <p>Un plugin es un texto con instrucciones que le enseña a la IA a hacer mejor una tarea. Algunos vienen con Quantum, otros los podés traer de GitHub o escribir vos. Los de GitHub los escribe otra persona: Quantum te muestra el texto antes de instalarlo, y conviene leerlo.</p>
+  <p>Un plugin es un texto con instrucciones que le enseña a la IA a hacer mejor una tarea. Hay 17 que ya vienen con Quantum, y podés sumar otros desde GitHub o escribirlos vos. Se prenden desde el <b>+</b>, escribiendo <b>/</b> en la caja o en la página Plugins.</p>
+  <ul>
+    <li>Uno activo vale para <b>todos tus chats:</b> su texto va a la IA con cada mensaje hasta que lo apagues. Podés tener hasta 8 a la vez, si entre todos no son demasiado largos.</li>
+    <li>Quantum usa solo el texto. Si un plugin trae programas, no los corre: puede funcionar a medias.</li>
+    <li>Los de GitHub los escriben otras personas, y Quantum no los revisa por vos. Antes de instalarlos ves el texto que va a leer la IA: conviene leerlo.</li>
+  </ul>
 
   <h2>Antes de confiar en una respuesta</h2>
   <ul>
