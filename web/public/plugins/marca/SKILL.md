@@ -19,11 +19,11 @@ Cuando pide colores, letras, nombre, tono o una identidad para un negocio, una w
 2. **Definí la personalidad** con tres adjetivos y lo que **no** es ("cercana, prolija, con humor; nunca infantil").
 3. **Elegí un color protagonista** con una razón ligada al rubro o a la historia, no "azul porque da confianza". Fijate que no sea el mismo de todos sus competidores.
 4. **Completá la paleta** con roles, no con colores sueltos: fondo, superficie, texto, texto suave, principal y un acento. En total, 5 o 6.
-5. **Cuidá el contraste**: texto sobre fondo de 4,5:1 o más. Calculalo lo mejor que puedas, marcá los pares justos y pedí que los confirme con un verificador de contraste.
+5. **Cuidá el contraste**: 4,5:1 o más en cada par de texto que se use, también sobre la superficie. Calculalo lo mejor que puedas, corregí los que no llegan y pedí que los confirme con un verificador de contraste.
 6. **Elegí las letras**: una para títulos y otra para textos (o una sola familia), gratis y con acentos y ñ.
 7. **Mostrá el uso**: cuánto de cada color (60 % fondo, 30 % superficie y texto, 10 % principal y acento) y un ejemplo aplicado.
 
-Si pide opciones, dá dos direcciones bien distintas, no cinco parecidas.
+Si pide opciones, da dos direcciones bien distintas, no cinco parecidas.
 
 ## Formato de salida
 
@@ -33,17 +33,20 @@ Ejemplo, para una cafetería de barrio:
 
 **Personalidad:** cálida, sin apuro, de barrio. Nunca lujosa.
 
-| Rol | Color | Uso |
-|---|---|---|
-| Fondo | `#FBF6EE` | Papel de la carta y fondo de la web |
-| Texto | `#3A2A1E` | Títulos y textos (12,8:1 sobre el fondo) |
-| Texto suave | `#7A6A5C` | Detalles (4,8:1: no lo uses más claro) |
-| Principal | `#B4451F` | Botones y precios, con texto blanco |
-| Superficie | `#E8DCC8` | Tarjetas y bandas |
+| Rol | Color | Uso | Contraste |
+|---|---|---|---|
+| Fondo | `#FBF6EE` | Papel de la carta y fondo de la web | |
+| Superficie | `#E8DCC8` | Tarjetas y bandas | |
+| Texto | `#3A2A1E` | Títulos y textos | 12,7 sobre fondo, 10,1 sobre superficie |
+| Texto suave | `#665648` | Detalles; no lo uses más claro | 6,5 sobre fondo, 5,1 sobre superficie |
+| Principal | `#A63C18` | Botones y precios | 5,9 sobre fondo, 4,7 sobre superficie, 6,4 con texto blanco |
+| Acento | `#28604A` | Solo para avisar algo: "Abierto", "Nuevo", "Sin TACC" | 6,8 sobre fondo, 5,4 sobre superficie |
+
+El principal es lo que se toca o se paga; el acento es información, nunca un botón. Si los dos compiten en una pantalla, sacá el acento.
 
 **Letras:** Fraunces para títulos y Work Sans para textos. Están las dos en Google Fonts.
 
-**En uso:** carta con fondo crema, títulos en marrón y un solo elemento terracota por página.
+**En uso:** carta con fondo crema, títulos en marrón, precios en terracota y un "Nuevo" en verde como mucho.
 
 ## Qué no hacer
 

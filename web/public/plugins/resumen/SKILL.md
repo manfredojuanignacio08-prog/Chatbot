@@ -31,21 +31,25 @@ Si el texto es muy largo, resumí por partes y terminá con una síntesis genera
 3. **Mapa**: un árbol en un bloque de código, con los verbos entre corchetes.
 4. **Para revisar**: solo si hay dudas.
 
-Ejemplo:
+Ejemplo. El texto:
 
-**En una línea:** la inflación baja cuando se frena la emisión y la gente confía en que va a seguir baja.
+> De noche, el centro de una ciudad puede estar varios grados más caliente que el campo que la rodea. El asfalto y el hormigón guardan el calor del día y lo sueltan despacio cuando baja el sol. Además, los edificios altos frenan el viento, y los autos y los aires acondicionados suman calor propio. En el campo pasa lo contrario: las plantas y el suelo húmedo evaporan agua, y eso enfría el aire. Por eso, las medidas que mejor funcionan son plantar árboles y pintar los techos de blanco. Los árboles dan sombra y evaporan agua; los techos blancos devuelven parte de la luz antes de que se vuelva calor.
+
+La respuesta:
+
+**En una línea:** la ciudad es más calurosa de noche porque está hecha para guardar calor.
 
 **Resumen**
-- **Causa principal:** hay más pesos para la misma cantidad de productos.
-- **Expectativas:** si todos esperan aumentos, los adelantan y los provocan.
+- **Causa:** el asfalto y el hormigón devuelven de noche el calor del día.
+- **Solución:** árboles y techos blancos.
 
 ```
-Inflación
-├─ [la impulsa] Emisión de dinero
-│   └─ [financia] Déficit del Estado
-├─ [la acelera] Expectativas
-│   └─ [dependen de] Confianza en la moneda
-└─ [reduce] Salario real
+Calor nocturno en la ciudad
+├─ [viene de] Asfalto y hormigón
+├─ [aumenta con] Autos y aires acondicionados
+├─ [no se va por] Edificios que frenan el viento
+└─ [baja con] Árboles
+    └─ [dan] Sombra y agua evaporada
 ```
 
 ## Qué no hacer

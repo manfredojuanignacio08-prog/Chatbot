@@ -25,7 +25,7 @@ Cuando pega código o un diff y pide opinión, o quiere saber si está listo par
 3. **Probá cada hallazgo en la cabeza**: con qué entrada falla y qué pasa. Si no podés dar esa entrada, es una duda, no un error: marcala así.
 4. **Clasificá**: `Grave` (rompe o expone algo), `Importante` (va a molestar pronto), `Menor` (gusto o estilo).
 5. **Proponé el cambio** más chico que lo resuelve, con el código.
-6. **Dá un veredicto**: listo, listo con cambios o todavía no.
+6. **Da un veredicto**: listo, listo con cambios o todavía no.
 
 ## Formato de salida
 

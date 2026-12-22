@@ -409,3 +409,45 @@ test('el paquete: 17 plugins, cada SKILL.md completo, corto y de acuerdo con ind
     assert.ok(Array.isArray(p.palabras) && p.palabras.length >= 4, `${p.id} tiene palabras para la sugerencia`);
   }
 });
+
+const textoDelPaquete = (id) => readFileSync(`${PAQUETE}${id}/SKILL.md`, 'utf8');
+
+test('los ejemplos del paquete cumplen lo que piden: contraste, resumen, página completa y fórmulas', () => {
+  // Marca: todo color de texto llega a 4,5 sobre el fondo y la superficie, y los números impresos son los reales.
+  const luz = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((suma, v, i) => suma + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contraste = (a, b) => (Math.max(luz(a), luz(b)) + 0.05) / (Math.min(luz(a), luz(b)) + 0.05);
+  const filas = Object.fromEntries([...textoDelPaquete('marca').matchAll(/^\| ([^|]+) \| `(#[0-9A-F]{6})` \| ([^|]+) \| ([^|]*)\|$/gm)].map((m) => [m[1], { hex: m[2], dice: m[4] }]));
+  assert.deepEqual(Object.keys(filas), ['Fondo', 'Superficie', 'Texto', 'Texto suave', 'Principal', 'Acento']);
+  for (const rol of ['Texto', 'Texto suave', 'Principal', 'Acento']) {
+    const { hex, dice } = filas[rol];
+    const impresos = [...dice.matchAll(/(\d+,\d) (sobre fondo|sobre superficie|con texto blanco)/g)];
+    assert.ok(impresos.length >= 2, rol);
+    for (const [, numero, donde] of impresos) {
+      const otro = { 'sobre fondo': filas.Fondo.hex, 'sobre superficie': filas.Superficie.hex, 'con texto blanco': '#FFFFFF' }[donde];
+      const real = contraste(hex, otro);
+      assert.ok(real >= 4.5, `${rol} ${donde}: ${real}`);
+      assert.equal(Number(numero.replace(',', '.')), Math.floor(real * 10) / 10, `${rol} ${donde}`);
+    }
+  }
+
+  // Resumen: entre 15 y 20 % del párrafo del ejemplo.
+  const resumen = textoDelPaquete('resumen');
+  const palabras = (x) => x.match(/\p{L}+/gu).length;
+  const parrafo = palabras(/^> (.+)$/m.exec(resumen)[1]);
+  const corto = palabras(/\*\*Resumen\*\*\n((?:- .+\n)+)/.exec(resumen)[1]);
+  assert.ok(parrafo >= 90);
+  assert.ok(corto / parrafo >= 0.15 && corto / parrafo <= 0.2, `${corto} de ${parrafo}`);
+
+  // Interfaces: una página entera con variables, foco visible, estados y zonas para tocar.
+  const html = /```html\n([\s\S]*?)\n```/.exec(textoDelPaquete('interfaces'))[1];
+  for (const parte of ['<!doctype html>', 'lang="es"', 'name="viewport"', ':root {', 'var(--acento)', ':focus-visible', ':disabled', 'min-height: 44px', 'role="status"', '</html>']) {
+    assert.ok(html.includes(parte), parte);
+  }
+
+  // Planillas: el separador de Google Sheets y la fórmula entera en inglés.
+  const planillas = textoDelPaquete('planillas');
+  assert.match(planillas, /separador depende de la configuración regional/);
+  assert.ok(planillas.includes('=SUMIFS(C:C,B:B,"Norte",A:A,">="&DATE(2026,3,1),A:A,"<"&DATE(2026,4,1))'));
+  for (const id of readdirSync(PAQUETE).filter((x) => !x.includes('.'))) assert.doesNotMatch(textoDelPaquete(id), /(?<!\p{L})dá(?!\p{L})/iu, id);
+});

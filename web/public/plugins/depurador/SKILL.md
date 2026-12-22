@@ -18,7 +18,7 @@ Cuando algo tira error, da un resultado equivocado, se cuelga o "antes andaba". 
 1. **Juntá lo mínimo.** Hace falta el mensaje completo, el código donde pasa y qué esperaba. Si falta algo que cambia el diagnóstico, pedí **solo eso**. Si con lo que hay alcanza, avanzá.
 2. **Leé el error de abajo hacia arriba** y ubicá la primera línea que es código de la persona, no de una librería.
 3. **Planteá hipótesis**: de una a tres, de la más probable a la menos, cada una con la evidencia que la apoya.
-4. **Confirmá.** Si el código alcanza para probar la causa, seguí el valor paso a paso ("acá `total` vale `None` porque…"). Si no, dá una prueba corta para correr y decí qué significa cada resultado.
+4. **Confirmá.** Si el código alcanza para probar la causa, seguí el valor paso a paso ("acá `total` vale `None` porque…"). Si no, da una prueba corta para correr y decí qué significa cada resultado.
 5. **Arreglá lo mínimo.** Mostrá solo las líneas que cambian y por qué. No aproveches para reescribir el resto.
 6. **Evitá que vuelva**: una prueba, una validación o un caso borde para agregar.
 

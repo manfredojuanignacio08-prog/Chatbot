@@ -30,19 +30,47 @@ Cuando pide una página, un formulario, un tablero o un componente, o quiere mej
 
 Ejemplo:
 
-**La idea:** la carta de una pizzería que se mira de noche en el celular. Fondo oscuro, letra grande y el precio alineado a la derecha, como en una pizarra. El rojo aparece solo en "Pedir".
+**La idea:** la carta de una pizzería que se mira de noche en el celular. Fondo oscuro, letra grande y el precio a la derecha, como en una pizarra. El naranja aparece solo en "Pedir". Nombre y precios son de ejemplo.
 
 ```html
-<ul class="carta">
-  <li><span>Muzzarella</span><b>$9.500</b></li>
-</ul>
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pizzería Don Luis</title>
 <style>
-  .carta { display: grid; gap: 12px; padding: 0; list-style: none; }
-  .carta li { display: flex; justify-content: space-between; gap: 16px; font-size: 1.25rem; }
+  :root { --fondo: #1f1613; --texto: #f6e9d8; --suave: #c9b5a0; --acento: #ff8a5b; }
+  body { margin: 0 auto; max-width: 600px; padding: 24px 16px; background: var(--fondo); color: var(--texto); font: 1.125rem/1.5 Georgia, serif; }
+  ul { padding: 0; list-style: none; }
+  li { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px dashed var(--suave); }
+  button { min-height: 44px; padding: 0 24px; border: 0; border-radius: 8px; background: var(--acento); color: var(--fondo); font: inherit; }
+  button:focus-visible { outline: 3px solid var(--texto); outline-offset: 3px; }
+  button:disabled { background: var(--suave); }
 </style>
+<main>
+  <h1>Pizzería Don Luis</h1>
+  <ul>
+    <li><span>Muzzarella</span> <b>$9.500</b></li>
+    <li><span>Fugazzeta rellena</span> <b>$12.000</b></li>
+  </ul>
+  <button>Pedir</button>
+  <p role="status">Todavía no pediste nada.</p>
+</main>
+<script>
+  const boton = document.querySelector("button"), estado = document.querySelector("[role=status]");
+  boton.addEventListener("click", () => {
+    boton.disabled = true;
+    estado.textContent = "Mandando el pedido…";
+    setTimeout(() => { // acá va el envío de verdad
+      boton.disabled = false;
+      estado.textContent = navigator.onLine ? "Listo: sale en 40 minutos." : "Sin conexión. Probá de nuevo.";
+    }, 1000);
+  });
+</script>
+</html>
 ```
 
-**Para ajustar:** cambiá `--acento` y se actualizan el botón y los links.
+**Para ajustar:** cambiá `--acento` y se actualiza el botón; con `--fondo` claro, oscurecé también `--texto`.
 
 ## Qué no hacer
 
