@@ -1,3 +1,4 @@
+import { rechazarPost } from './entrada.js';
 import { errorJson, json } from './respuestas.js';
 import { catalogoPublico } from './modelos.js';
 import { manejarChat } from './chat.js';
@@ -18,6 +19,8 @@ export const RUTAS = {
 async function responderApi(request, env, ctx, pathname) {
   const manejador = RUTAS[`${request.method} ${pathname}`];
   if (!manejador) return errorJson('no-encontrado', 'No existe esa ruta.', 404);
+  const rechazo = request.method === 'POST' ? rechazarPost(request) : null;
+  if (rechazo) return rechazo;
   try {
     return await manejador(request, env, ctx);
   } catch {

@@ -4,6 +4,7 @@ import {
   consumir, devolver, devolverNeuronas, diaUTC, estadoCupo, quienEs, reservarNeuronas,
 } from './cupo.js';
 import { leerClaves } from './claves.js';
+import { ErrorLectura, leerJson } from './entrada.js';
 import { CATALOGO, conRespaldos, neuronasPara, PROVEEDORES } from './modelos.js';
 import { ErrorProveedor, pedir } from './proveedores.js';
 import { errorJson } from './respuestas.js';
@@ -13,15 +14,38 @@ export const SISTEMA_BASE = 'Sos Quantum, un asistente para tareas de trabajo de
 
 const MAX_TOKENS = 2048;
 const MAX_INSTRUCCIONES = 4000;
+const MAX_CUERPO = 1024 * 1024; // bytes: lo más grande que manda la app no llega a la mitad
+const MAX_MENSAJES = 200;
+const MAX_CARACTERES = 48000; // de mensajes, para la IA
 const MAX_ID_MODELO = 200;
 const ROLES = new Set(['usuario', 'asistente']);
 // Claves y nombres de modelos propios: ASCII visible, para que nunca rompan un encabezado.
 const ASCII_VISIBLE = /^[\x21-\x7e]+$/;
 
+// Los últimos max caracteres de un texto, sin partir un emoji.
+function finalDe(texto, max) {
+  if (texto.length <= max) return texto;
+  const final = texto.slice(-max);
+  return /^[\udc00-\udfff]/.test(final) ? final.slice(1) : final;
+}
+
+// Varios proveedores exigen que usuario y asistente se turnen, que empiece el usuario y que nada venga vacío.
+// Al reintentar o cortar quedan dos preguntas seguidas: se juntan, no se pierde ninguna.
+export function unirRoles(mensajes) {
+  const unidos = [];
+  for (const { rol, texto } of mensajes) {
+    if (!texto.trim() || (!unidos.length && rol !== 'usuario')) continue;
+    const anterior = unidos.at(-1);
+    if (anterior?.rol === rol) anterior.texto += `\n\n${texto}`;
+    else unidos.push({ rol, texto });
+  }
+  return unidos;
+}
+
 // Saca los mensajes más viejos hasta entrar; el último (del usuario) nunca sale: si solo él no entra, se corta por el principio.
 // reservado: lo que ocupan los plugins, que cuenta dentro del tope. Por ellos salen mensajes viejos, pero
 // el último no se corta: solo lo hace el tope entero.
-export function recortar(mensajes, maxCaracteres = 48000, reservado = 0) {
+export function recortar(mensajes, maxCaracteres = MAX_CARACTERES, reservado = 0) {
   const largo = (m) => m.texto.length;
   let total = mensajes.reduce((suma, m) => suma + largo(m), 0);
   const lugar = Math.max(0, maxCaracteres - reservado);
@@ -34,7 +58,7 @@ export function recortar(mensajes, maxCaracteres = 48000, reservado = 0) {
   const resto = mensajes.slice(desde);
   if (total > maxCaracteres) {
     const solo = resto[0];
-    resto[0] = { ...solo, texto: solo.texto.slice(solo.texto.length - maxCaracteres) };
+    resto[0] = { ...solo, texto: finalDe(solo.texto, maxCaracteres) };
   }
   return { mensajes: resto, recortado: desde > 0 || total > maxCaracteres };
 }
@@ -47,14 +71,17 @@ function armarSistema(instrucciones, bloquePlugins) {
 async function leerPedido(request) {
   let cuerpo;
   try {
-    cuerpo = await request.json();
-  } catch {
+    cuerpo = await leerJson(request, MAX_CUERPO);
+  } catch (e) {
+    if (e instanceof ErrorLectura) return { respuesta: errorJson('tamano', 'Ese pedido es demasiado grande.', 413) };
     return { error: 'El pedido no es JSON válido.' };
   }
   if (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) return { error: 'El pedido no es JSON válido.' };
-  const { modelo = 'auto', mensajes, instrucciones, plugins } = cuerpo;
-  if (typeof modelo !== 'string') return { error: 'Ese modelo no existe.' };
-  if (!Array.isArray(mensajes) || mensajes.length === 0) return { error: 'Faltan los mensajes.' };
+  const { modelo = 'auto', mensajes: todos, instrucciones, plugins } = cuerpo;
+  if (typeof modelo !== 'string' || modelo.length > MAX_ID_MODELO) return { error: 'Ese modelo no existe.' };
+  if (!Array.isArray(todos) || todos.length === 0) return { error: 'Faltan los mensajes.' };
+  // Lo que queda afuera no se revisa: un chat larguísimo no cuesta más que uno de 200 mensajes.
+  const mensajes = todos.slice(-MAX_MENSAJES);
   if (!mensajes.every((m) => m && ROLES.has(m.rol) && typeof m.texto === 'string')) {
     return { error: 'Cada mensaje necesita un rol (usuario o asistente) y un texto.' };
   }
@@ -64,7 +91,17 @@ async function leerPedido(request) {
   }
   const errorPlugins = revisarPlugins(plugins);
   if (errorPlugins) return { error: errorPlugins };
-  return { modelo, mensajes: mensajes.map(({ rol, texto }) => ({ rol, texto })), instrucciones, plugins: plugins ?? [] };
+  // Lo que la persona acaba de pedir, sin lo que no va a llegar a la IA: con esto se decide la intención.
+  const ultimo = finalDe(mensajes.at(-1).texto, MAX_CARACTERES);
+  if (!ultimo.trim()) return { error: 'Escribí un mensaje.' };
+  return {
+    modelo,
+    mensajes: unirRoles(mensajes.map(({ rol, texto }) => ({ rol, texto }))),
+    ultimo,
+    faltan: todos.length > mensajes.length,
+    instrucciones,
+    plugins: plugins ?? [],
+  };
 }
 
 const esPropio = (proveedor) => Object.hasOwn(PROVEEDORES, proveedor) && PROVEEDORES[proveedor].casa === false;
@@ -163,6 +200,7 @@ async function responder(request, env) {
   if (request.signal?.aborted) control.abort();
   request.signal?.addEventListener('abort', () => control.abort(), { once: true });
   const pedido = await leerPedido(request);
+  if (pedido.respuesta) return pedido.respuesta;
   if (pedido.error) return errorJson('entrada', pedido.error, 400);
   const claves = leerClaves(request);
   const db = env.DB;
@@ -175,7 +213,7 @@ async function responder(request, env) {
   let motivo;
   let intencion = null; // solo en Auto: 'codigo' | 'razonar' | 'charla'
   if (pedido.modelo === 'auto') {
-    const texto = pedido.mensajes.at(-1).texto;
+    const texto = pedido.ultimo;
     intencion = detectarIntencion(texto);
     // Con un plugin activo, lo que no es código va a la cadena de razonar: sigue mejor las instrucciones.
     const porPlugin = pedido.plugins.length > 0 && (intencion === null || intencion === 'charla');
@@ -264,7 +302,7 @@ async function responder(request, env) {
       };
       if (paso.casa) encabezados['x-quantum-proveedor'] = paso.proveedor; // dónde anduvo: puede ser el respaldo
       if (intencion) encabezados['x-quantum-intencion'] = intencion;
-      if (recortado) encabezados['x-quantum-recortado'] = '1';
+      if (recortado || pedido.faltan) encabezados['x-quantum-recortado'] = '1';
       return new Response(respuesta.body, { status: 200, headers: encabezados });
     } catch (e) {
       if (neuronas) await devolverSeguro(() => devolverNeuronas(db, { dia, neuronas }));
