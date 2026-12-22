@@ -26,7 +26,7 @@ const enviar = (env, url, opciones) => worker.fetch(pedido({ url }, opciones), e
 // Un GitHub simulado con un repositorio. archivos: { ruta: texto | { texto, tam (declarado), estado } }.
 function github({
   dueno = 'ana', repo = 'skills', rama = 'main', archivos = {}, licencia = { spdx_id: 'MIT', name: 'MIT License' },
-  info = {}, arbol = {}, otras = {},
+  info = {}, arbol = {}, otras = {}, ramas = null,
 } = {}) {
   const llamadas = [];
   const base = `https://api.github.com/repos/${dueno}/${repo}`;
@@ -35,10 +35,15 @@ function github({
     if (otras[url]) return otras[url]();
     if (url === base) return Response.json({ full_name: `${dueno}/${repo}`, default_branch: rama, private: false, license: licencia, ...info });
     if (url.startsWith(`${base}/git/trees/`)) {
+      // Como la API de verdad: "rama:carpeta" da solo esa carpeta, con las rutas desde ahí.
+      const [pedida, carpeta = ''] = decodeURIComponent(url.slice(`${base}/git/trees/`.length).split('?')[0]).split(':');
+      const prefijo = carpeta ? `${carpeta}/` : '';
+      const adentro = Object.entries(archivos).filter(([path]) => path.startsWith(prefijo));
+      if ((ramas && !ramas.includes(pedida)) || (carpeta && !adentro.length)) return new Response('{}', { status: 404 });
       return Response.json({
         sha: 'x', truncated: false, ...arbol,
-        tree: Object.entries(archivos).map(([path, a]) => ({
-          path, type: 'blob', mode: '100644', size: a.tam ?? Buffer.byteLength(a.texto ?? a),
+        tree: adentro.map(([path, a]) => ({
+          path: path.slice(prefijo.length), type: 'blob', mode: '100644', size: a.tam ?? Buffer.byteLength(a.texto ?? a),
         })),
       });
     }
@@ -63,7 +68,7 @@ test('una URL que no es de GitHub responde 400 y no se pide nada', async () => {
     'https://malo.com/https://github.com/ana/skills', 'https://github.com@malo.com/ana/skills', 'https://ana:clave@github.com/ana/skills',
     'https://github.com:8443/ana/skills', 'https://api.github.com/repos/ana/skills', 'https://raw.githubusercontent.com/ana/skills/main/SKILL.md',
     'https://gist.github.com/ana/123', 'file:///etc/passwd', 'https://169.254.169.254/ana/skills', 'https://github.com/ana',
-    'https://github.com/ana/skills/blob/main/SKILL.md', 'https://github.com/ana/skills/tree', 'https://github.com/ana/skills/issues/1',
+    'https://github.com/ana/skills/blob/main/README.md', 'https://github.com/ana/skills/blob/main', 'https://github.com/ana/skills/tree', 'https://github.com/ana/skills/issues/1',
     `https://github.com/ana/${'a'.repeat(200)}`, 7, null, { a: 1 }, ['https://github.com/ana/skills'],
   ]) {
     const r = await enviar(env, url);
@@ -97,7 +102,7 @@ test('dueño, repo, rama y ruta se validan: nada de .., barras escondidas ni car
 test('un repo con dos SKILL.md los devuelve con nombre, descripción y licencia', async () => {
   const { env, llamadas } = github({ archivos: {
     'README.md': '# hola', 'skills/uno/SKILL.md': skill('uno', '"Usalo: siempre"'), 'skills/dos/SKILL.md': skill('dos', '>\n  Una línea\n  y otra'),
-    'commands/revisar.md': '---\ndescription: Revisa un cambio\n---\nRevisá $ARGUMENTS',
+    'commands/revisar.md': '---\ndescription: Revisa un cambio\n---\nRevisá $ARGUMENTS y contá $ARGUMENTS.',
   } });
   const r = await enviar(env, 'https://github.com/ana/skills');
   assert.equal(r.status, 200);
@@ -112,6 +117,7 @@ test('un repo con dos SKILL.md los devuelve con nombre, descripción y licencia'
     ['revisar', 'Revisa un cambio', 'commands/revisar.md', 'comando'],
   ]);
   assert.equal(datos.plugins[0].instrucciones, '# uno\n\nHacé esto.');
+  assert.equal(datos.plugins[2].instrucciones, 'Revisá lo que la persona escriba en su mensaje y contá lo que la persona escriba en su mensaje.');
   assert.equal(new Set(datos.plugins.map((p) => p.id)).size, 3);
   for (const p of datos.plugins) assert.match(p.id, /^gh-[a-z0-9-]{1,100}$/);
   assert.deepEqual(datos.ignorados, []);
@@ -131,7 +137,7 @@ test('con /tree/rama/ruta lee solo esa carpeta de esa rama, con cada parte codif
   assert.deepEqual(datos.plugins.map((p) => p.nombre), ['adentro']);
   assert.equal(datos.rama, 'dev');
   const urls = llamadas.map((l) => l.url);
-  assert.ok(urls.includes('https://api.github.com/repos/ana/skills/git/trees/dev?recursive=1'));
+  assert.ok(urls.includes('https://api.github.com/repos/ana/skills/git/trees/dev%3Amis%20skills?recursive=1'), 'pide solo esa carpeta');
   assert.ok(urls.includes('https://raw.githubusercontent.com/ana/skills/dev/mis%20skills/x%3Fy%23z/SKILL.md'));
   assert.equal(llamadas.length, 3);
 });
@@ -201,8 +207,12 @@ test('una respuesta sin fin no se lee entera', async () => {
   // Lo mismo con el árbol.
   trozos = 0;
   const otro = github({ otras: { 'https://api.github.com/repos/ana/skills/git/trees/main?recursive=1': infinito } });
-  assert.equal((await enviar(otro.env, 'https://github.com/ana/skills')).status, 422);
-  assert.ok(trozos < 400, `leyó ${trozos} trozos`);
+  const r = await enviar(otro.env, 'https://github.com/ana/skills');
+  assert.equal(r.status, 422);
+  const error = await r.json();
+  assert.equal(error.error, 'grande');
+  assert.equal(error.mensaje, 'Ese repositorio es demasiado grande para revisarlo entero. Pegá el link de la carpeta del plugin.');
+  assert.ok(trozos < 80, `leyó ${trozos} trozos`);
 });
 
 test('un repo sin SKILL.md responde 422', async () => {
@@ -237,6 +247,49 @@ test('GitHub con 403 de límite responde 429, y caído responde 502', async () =
   }
   const { env } = github({ otras: { [base]: () => { throw new TypeError('sin red'); } } });
   assert.equal((await enviar(env, 'https://github.com/ana/skills')).status, 502);
+});
+
+test('el link de un SKILL.md o de un comando (/blob/) trae solo ese', async () => {
+  const archivos = {
+    'SKILL.md': skill('raiz'), 'a/SKILL.md': skill('a'), 'a/correr.sh': '1', 'a/b/SKILL.md': skill('b'), 'commands/uno.md': 'Uno', 'commands/dos.md': 'Dos',
+  };
+  for (const [ruta, nombre, ignorados] of [['a/SKILL.md', 'a', ['a/correr.sh']], ['commands/uno.md', 'uno', []], ['SKILL.md', 'raiz', []]]) {
+    const { env, llamadas } = github({ archivos });
+    const r = await enviar(env, `https://github.com/ana/skills/blob/main/${ruta}?plain=1#L3`);
+    assert.equal(r.status, 200, ruta);
+    const datos = await r.json();
+    assert.deepEqual(datos.plugins.map((p) => [p.nombre, p.ruta]), [[nombre, ruta]]);
+    assert.deepEqual(datos.ignorados.map((i) => i.ruta), ignorados);
+    assert.equal(llamadas.filter((l) => l.url.includes('raw.')).length, 1);
+  }
+  assert.equal(analizarUrl('https://github.com/ana/skills/blob/main/a%2FSKILL.md'), null);
+});
+
+test('una rama con barra o una carpeta que no está responde 404 con una pista', async () => {
+  for (const url of ['https://github.com/ana/skills/tree/release/2/skills', 'https://github.com/ana/skills/tree/main/no-esta', 'https://github.com/ana/skills/tree/otra']) {
+    const { env } = github({ archivos: { 'a/SKILL.md': skill('a') }, ramas: ['main'] });
+    const r = await enviar(env, url);
+    assert.equal(r.status, 404, url);
+    const datos = await r.json();
+    assert.equal(datos.error, 'rama');
+    assert.match(datos.mensaje, /rama.*barra/);
+  }
+});
+
+test('un árbol con miles de rutas largas se ordena rápido, y las rutas de más de 1.000 caracteres no se miran', async () => {
+  const hondo = 'd/'.repeat(490);
+  const archivos = { 'skills/s/SKILL.md': skill('s'), 'skills/s/nota.txt': 'x' };
+  for (let i = 0; i < 700; i++) archivos[`${hondo}f${i}.txt`] = 'x';
+  for (let i = 0; i < 100; i++) archivos[`skills/s/${'e/'.repeat(500)}f${i}.txt`] = 'x';
+  const { env } = github({ archivos });
+  await enviar(env, 'https://github.com/ana/skills'); // en caliente
+  const antes = process.cpuUsage();
+  const r = await enviar(env, 'https://github.com/ana/skills');
+  const { user, system } = process.cpuUsage(antes);
+  const datos = await r.json();
+  assert.deepEqual(datos.plugins.map((p) => p.nombre), ['s']);
+  assert.deepEqual(datos.ignorados, [{ ruta: 'skills/s/nota.txt', motivo: 'apoyo' }]);
+  assert.ok((user + system) / 1000 < 120, `${(user + system) / 1000} ms`); // con margen: la máquina se comparte
 });
 
 // ---- SSRF, token y claves ----

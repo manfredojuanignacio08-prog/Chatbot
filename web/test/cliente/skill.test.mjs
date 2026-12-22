@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as skillJs from '../../public/js/skill.js';
 import { aComando, escribirSkill, leerSkill, MAX_NOMBRE_PLUGIN } from '../../public/js/skill.js';
 
 test('lee nombre, descripción, categoría, ícono y cuerpo', () => {
@@ -53,4 +54,58 @@ test('el comando sale del nombre', () => {
   assert.equal(aComando('Fichas y examen de práctica'), 'fichas-y-examen-de-practica');
   assert.equal(aComando('  ¿Qué?  '), 'que');
   assert.equal(aComando('日本'), 'plugin');
+});
+
+test('también se sacan los selectores de variación y los rellenos que no se ven, en el texto y en el nombre', () => {
+  const oculto = '\u{e0100}\u{e01ef}\u3164\u115f\uffa0\u034f\ufe00';
+  const s = leerSkill(`---\nname: "Ho${oculto}la"\n---\nmun${oculto}do ❤️`);
+  assert.equal(s.instrucciones, 'mundo ❤️');
+  assert.doesNotMatch(s.nombre, /[\u3164\u115f\uffa0\u034f\ufe00\u{e0100}-\u{e01ef}]/u);
+});
+
+// ---- el borrador que escribe la IA ----
+
+const F = '```';
+const ARCHIVO = `---\nname: Recetas\ndescription: cuando cocino\n---\n\n# Recetas\n\n## Formato de salida\n${F}\nIngredientes\n${F}\n\n## Qué no hacer\n- no inventes`;
+const CUERPO = ARCHIVO.split('---\n\n')[1];
+
+test('el borrador se lee entero aunque tenga sus propios bloques de código', () => {
+  const casos = {
+    limpio: ARCHIVO,
+    'en un bloque': `${F}markdown\n${ARCHIVO}\n${F}`,
+    'con una frase antes': `Acá va:\n\n${F}md\n${ARCHIVO}\n${F}\n`,
+    'con cuatro comillas': `${F}\`markdown\n${ARCHIVO}\n${F}\``,
+    'con una frase después': `${F}markdown\n${ARCHIVO}\n${F}\n\n¿Querés que cambie algo?`,
+    'sin lenguaje': `${F}\n${ARCHIVO}\n${F}`,
+    'con virgulillas': `~~~markdown\n${ARCHIVO}\n~~~`,
+  };
+  for (const [caso, texto] of Object.entries(casos)) {
+    const b = skillJs.leerBorrador(texto);
+    assert.equal(b.instrucciones, CUERPO, caso);
+    assert.equal(b.nombre, 'Recetas', caso);
+    assert.equal(b.cortado, false, caso);
+  }
+  // Dos ejemplos adentro, uno con lenguaje, y un bloque interno más largo que el de afuera.
+  const dos = `${ARCHIVO}\n\n${F}js\nhola()\n${F}\n\n${F}\`\n${F}\nx\n${F}\n${F}\`\n\nfin`;
+  const b = skillJs.leerBorrador(`${F}markdown\n${dos}\n${F}\n\nListo.`);
+  assert.equal(b.instrucciones, dos.split('---\n\n')[1]);
+  assert.equal(b.cortado, false);
+});
+
+test('un borrador cortado se queda con todo lo que llegó y lo dice', () => {
+  const sinCierre = skillJs.leerBorrador(`${F}markdown\n${ARCHIVO}`);
+  assert.equal(sinCierre.instrucciones, CUERPO);
+  assert.equal(sinCierre.cortado, true);
+  const enElEjemplo = skillJs.leerBorrador(`${F}markdown\n${ARCHIVO.slice(0, ARCHIVO.indexOf('ientes'))}`);
+  assert.match(enElEjemplo.instrucciones, /Ingred$/);
+  assert.equal(enElEjemplo.cortado, true);
+  assert.equal(skillJs.leerBorrador(ARCHIVO.slice(0, ARCHIVO.indexOf('ientes'))).cortado, true, 'sin bloque de afuera');
+});
+
+test('un borrador sin encabezado no pierde lo que hay antes de una línea de guiones', () => {
+  assert.equal(skillJs.leerBorrador('# Hola\n\ntexto importante\n\n---\n\nfin').instrucciones, '# Hola\n\ntexto importante\n\n---\n\nfin');
+  const inicio = performance.now();
+  skillJs.leerBorrador('`'.repeat(60000));
+  skillJs.leerBorrador(`${F}\n---\n`.repeat(8000));
+  assert.ok(performance.now() - inicio < 500);
 });

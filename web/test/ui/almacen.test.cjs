@@ -624,11 +624,14 @@ test('los plugins se guardan, se exportan, se importan apagados y borrar todo lo
 
 test('importar rechaza plugins con un formato inesperado y saca los campos que no conoce', async () => {
   const malos = [
-    'x', [7], [plugin('')], [plugin('a', { nombre: 7 })], [plugin('a', { nombre: '  ' })], [plugin('a', { nombre: 'n'.repeat(61) })],
-    [plugin('a', { instrucciones: 'x'.repeat(12001) })], [plugin('a', { instrucciones: '' })], [plugin('a', { origen: 'malo' })],
-    [plugin('a', { descripcion: 'x'.repeat(501) })], [plugin('a', { instalado: 'si' })], [plugin('a', { origen: 'github' })],
-    [plugin('a', { origen: 'github', repo: 'ana/skills/../../x' })], [plugin('a', { origen: 'github', repo: 'javascript:alert(1)//x' })],
-    [plugin('a b')], [plugin('a', { ejemplos: 'x'.repeat(12001) })], Array.from({ length: 501 }, (_, i) => plugin(`p${i}`)),
+    'x', [7], [plugin('')], [plugin('mio-a', { nombre: 7 })], [plugin('mio-a', { nombre: '  ' })], [plugin('mio-a', { nombre: 'n'.repeat(61) })],
+    [plugin('mio-a', { instrucciones: 'x'.repeat(12001) })], [plugin('mio-a', { instrucciones: '' })], [plugin('mio-a', { origen: 'malo' })],
+    [plugin('mio-a', { descripcion: 'x'.repeat(501) })], [plugin('mio-a', { instalado: 'si' })], [plugin('mio-a', { origen: 'github' })],
+    [plugin('gh-a', { origen: 'github', repo: 'ana/skills/../../x' })], [plugin('gh-a', { origen: 'github', repo: 'javascript:alert(1)//x' })],
+    [plugin('a b')], [plugin('mio-a', { ejemplos: 'x'.repeat(12001) })],
+    // Un id que no es de Quantum no puede pasar por uno del paquete, ni uno propio por uno de GitHub.
+    [plugin('tutor')], [plugin('gh-a')], [plugin('mio-a', { origen: 'github', repo: 'ana/skills' })],
+    [plugin('mio-a', { nombre: '\u200b\u3164' })], [plugin('mio-a', { instrucciones: '\u200b\u{e0041}' })], Array.from({ length: 501 }, (_, i) => plugin(`mio-${i}`)),
   ];
   const r = await enPagina(async ({ lista, bueno }) => {
     const { abrirAlmacen, ErrorDeImportacion } = await import('/js/almacen.js');
@@ -643,8 +646,19 @@ test('importar rechaza plugins con un formato inesperado y saca los campos que n
     const nada = [await a.proyectos.listar(), await a.plugins.listar()];
     await a.importar(new Blob([JSON.stringify({ version: 1, plugins: [bueno] })]));
     return { salidas, nada, quedo: (await a.plugins.listar())[0] };
-  }, { arg: { lista: malos, bueno: plugin('b', { html: '<img>', tipo: 'raro', url: 'https://malo.com' }) } });
+  }, { arg: { lista: malos, bueno: plugin('mio-b', { html: '<img>', tipo: 'raro', url: 'https://malo.com' }) } });
   assert.deepEqual(r.salidas, malos.map(() => 'rechazado'));
   assert.deepEqual(r.nada, [[], []]);
-  assert.deepEqual(r.quedo, plugin('b'));
+  assert.deepEqual(r.quedo, plugin('mio-b'));
+});
+
+test('lo invisible de un plugin importado se saca igual que al instalarlo', async () => {
+  const oculto = '\u200b\u202e\u3164\u{e0041}\u{e0101}';
+  const r = await enPagina(async ({ p }) => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    await a.importar(new Blob([JSON.stringify({ version: 1, plugins: [p] })]));
+    return (await a.plugins.listar())[0];
+  }, { arg: { p: plugin('mio-x', { nombre: `Uno${oculto}\ndos`, descripcion: `d${oculto}e`, instrucciones: `vis${oculto}ible`, ejemplos: `ej${oculto}emplo` }) } });
+  assert.deepEqual([r.nombre, r.descripcion, r.instrucciones, r.ejemplos], ['Uno dos', 'd e', 'visible', 'ejemplo']);
 });

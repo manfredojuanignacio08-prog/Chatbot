@@ -7,6 +7,7 @@ import { consumir, diaUTC, quienEs } from './cupo.js';
 import { errorJson, json } from './respuestas.js';
 import {
   aComando, enUnaLinea, leerSkill, MAX_BYTES_SKILL, MAX_INSTRUCCIONES_PLUGIN, MAX_INSTRUCCIONES_TOTAL, MAX_NOMBRE_PLUGIN, MAX_PLUGINS,
+  sinArgumentos,
 } from '../public/js/skill.js';
 
 // ---------- En el mensaje de sistema ----------
@@ -31,9 +32,12 @@ export function revisarPlugins(plugins) {
   return null;
 }
 
-// Cualquier "<" que abra o cierre algo que se lea como <plugin> (con espacios, mayúsculas o
-// caracteres invisibles en el medio) deja de ser una etiqueta. Lo demás del texto queda igual.
-const ETIQUETA_PLUGIN = /<(?=[\s\p{Cf}/]*p\p{Cf}*l\p{Cf}*u\p{Cf}*g\p{Cf}*i\p{Cf}*n)/giu;
+// Cualquier "<" (también el ancho) que abra o cierre algo que se lea como <plugin> deja de ser una
+// etiqueta: con cualquier cosa que no sea una letra después del "<", con hasta tres entre las letras
+// (espacios, guiones, acentos, caracteres invisibles) y con letras anchas o parecidas. Lo demás queda igual.
+const RELLENO = '(?:[^\\p{L}<＜]|[\\u115f\\u1160\\u3164\\uffa0])'; // los cuatro cuentan como letras y no se ven
+const LETRAS = ['pｐр', 'lｌ', 'uｕ', 'gｇɡ', 'iｉіı', 'nｎ'].map((l) => `[${l}]`).join(`${RELLENO}{0,3}`);
+const ETIQUETA_PLUGIN = new RegExp(`[<＜](?=${RELLENO}{0,100}${LETRAS})`, 'giu');
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const enAtributo = (texto) => enUnaLinea(texto, MAX_NOMBRE_PLUGIN).replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
@@ -52,8 +56,9 @@ const MAX_CUERPO = 4096; // bytes del pedido
 const MAX_URL = 1000;
 const MAX_ARCHIVOS = 30; // con los dos pedidos a la API son 32: lejos de los 50 del plan gratis
 const MAX_BYTES_TOTAL = 512 * 1024;
-const MAX_BYTES_INFO = 256 * 1024;
-const MAX_BYTES_ARBOL = 3 * 1024 * 1024;
+const MAX_BYTES_INFO = 128 * 1024;
+const MAX_BYTES_ARBOL = 1024 * 1024; // unos 4.000 archivos: más no entra en los 10 ms de CPU del plan gratis
+const MAX_RUTA = 1000;
 const MAX_IGNORADOS = 100;
 const A_LA_VEZ = 6; // el Worker abre hasta 6 conexiones a la vez
 const MS_ESPERA = 8000;
@@ -64,7 +69,8 @@ const RAMA = /^(?!\.{1,2}$)[A-Za-z0-9._+@=-]{1,200}$/;
 // Una parte de una ruta: sin barras, sin caracteres de control y que no sea "." ni "..".
 const parteBien = (p) => p.length > 0 && p.length <= 200 && p !== '.' && p !== '..' && !/[/\\\u0000-\u001f\u007f]/.test(p);
 
-// https://github.com/<dueño>/<repo>[/tree/<rama>[/<ruta>]] -> { dueno, repo, rama, ruta } o null. No usa
+// https://github.com/<dueño>/<repo>[/tree/<rama>[/<carpeta>]] -> { dueno, repo, rama, ruta } o null. Con
+// /blob/<rama>/<…/SKILL.md o commands/x.md>, además archivo: la ruta de ese archivo. No usa
 // URL(): normaliza ".." y "\" en silencio. Lo que va después de "?" o "#" no se usa para nada.
 export function analizarUrl(url) {
   if (typeof url !== 'string' || url.length > MAX_URL) return null;
@@ -79,15 +85,19 @@ export function analizarUrl(url) {
   const [dueno, conGit = '', tree, rama = null, ...ruta] = partes;
   const repo = conGit.replace(/\.git$/i, '');
   if (!DUENO.test(dueno) || !REPO.test(repo)) return null;
-  if (tree !== undefined && (tree !== 'tree' || rama === null || !RAMA.test(rama))) return null;
+  if (tree !== undefined && (!['tree', 'blob'].includes(tree) || rama === null || !RAMA.test(rama))) return null;
   if (!ruta.every(parteBien)) return null;
+  if (tree === 'blob') {
+    const archivo = ruta.join('/');
+    return esSkill(archivo) || esComando(archivo) ? { dueno, repo, rama, ruta: carpetaDe(archivo), archivo } : null;
+  }
   return { dueno, repo, rama, ruta: ruta.join('/') };
 }
 
 class ErrorGitHub extends Error {
   constructor(tipo) {
     super(tipo);
-    this.tipo = tipo; // 'caido' | 'limite' | 'no-esta' | 'grande'
+    this.tipo = tipo; // 'caido' | 'limite' | 'no-esta' | 'rama' | 'grande'
   }
 }
 
@@ -157,51 +167,76 @@ async function pedirApi(ruta, env, maxBytes) {
   throw new ErrorGitHub('caido');
 }
 
-const SCRIPT = /\.(?:sh|bash|zsh|fish|ps1|bat|cmd|py|js|mjs|cjs|jsx|ts|tsx|rb|pl|php|go|rs|java|kt|swift|c|cc|cpp|h|lua|r|ipynb)$/i;
-const BINARIO = /\.(?:png|jpe?g|gif|webp|avif|ico|bmp|pdf|docx?|xlsx?|pptx?|zip|gz|tgz|tar|7z|rar|exe|dll|so|dylib|wasm|bin|jar|ttf|otf|woff2?|mp3|mp4|mov|wav|webm|sqlite|db)$/i;
-const HOOK = /(?:^|\/)hooks\//;
-const SKILL = /(?:^|\/)SKILL\.md$/;
-const LICENCIA = /(?:^|\/)(?:licen[cs]e|copying)(?:\.[a-z]+)?$/i;
-const LEEME = /(?:^|\/)readme(?:\.[a-z]+)?$/i;
-const COMANDO = /(?:^|\/)commands\/(?!readme\.md$)[^/]+\.md$/i;
+const ext = (lista) => new Set(lista.split(' '));
+const SCRIPTS = ext('sh bash zsh fish ps1 bat cmd py js mjs cjs jsx ts tsx rb pl php go rs java kt swift c cc cpp h lua r ipynb');
+const BINARIOS = ext('png jpg jpeg gif webp avif ico bmp pdf doc docx xls xlsx ppt pptx zip gz tgz tar 7z rar exe dll so dylib wasm bin jar '
+  + 'ttf otf woff woff2 mp3 mp4 mov wav webm sqlite db');
+const LICENCIA = /^(?:licen[cs]e|copying)(?:\.[a-z]+)?$/i;
+const LEEME = /^readme(?:\.[a-z]+)?$/i;
+const EN_COMMANDS = /(?:^|\/)commands$/;
+const EN_HOOKS = /(?:^|\/)hooks\//;
 
 const carpetaDe = (ruta) => ruta.slice(0, Math.max(0, ruta.lastIndexOf('/')));
+const nombreDe = (ruta) => ruta.slice(ruta.lastIndexOf('/') + 1);
+const esSkill = (ruta) => nombreDe(ruta) === 'SKILL.md';
+const esComando = (ruta) => ruta.endsWith('.md') && !LEEME.test(nombreDe(ruta)) && EN_COMMANDS.test(carpetaDe(ruta));
 
-// Del árbol del repositorio: qué se lee (hasta los topes, por lo que declara) y qué se ignora y por qué.
-function elegirArchivos(arbol, ruta) {
-  const prefijo = ruta ? `${ruta}/` : '';
-  const archivos = arbol.filter((a) => a?.type === 'blob' && typeof a.path === 'string' && a.path.startsWith(prefijo));
-  const esPlugin = (a) => SKILL.test(a.path) || COMANDO.test(a.path);
+// Del árbol: qué se lee (hasta los topes, por lo que declara) y qué se ignora y por qué. Las rutas vienen
+// desde la carpeta que se pidió (base). Una sola pasada por archivo: el Worker tiene 10 ms de CPU.
+// solo: la única ruta que interesa (el link de un archivo).
+function elegirArchivos(arbol, base, solo) {
+  const prefijo = base ? `${base}/` : '';
+  const skills = [];
+  const comandos = [];
+  const otros = [];
+  for (const a of arbol) {
+    // Las rutas larguísimas ni se miran: ningún plugin de verdad las tiene.
+    if (a?.type !== 'blob' || typeof a.path !== 'string' || a.path.length > MAX_RUTA) continue;
+    if (!a.path.endsWith('.md')) otros.push(a.path);
+    else if (esSkill(a.path)) skills.push(a);
+    else if (esComando(prefijo + a.path)) comandos.push(a);
+    else otros.push(a.path);
+  }
   const elegidos = [];
   const ignorados = [];
   let bytes = 0;
-  // Primero los SKILL.md y después los comandos.
-  const candidatos = [...archivos.filter((a) => SKILL.test(a.path)), ...archivos.filter((a) => !SKILL.test(a.path) && COMANDO.test(a.path))];
-  for (const a of candidatos) {
+  for (const a of [...skills, ...comandos]) {
+    const ruta = prefijo + a.path;
+    if (solo && ruta !== solo) continue;
     const tam = Number.isFinite(a.size) ? a.size : 0;
     let motivo = null;
-    if (a.path.length > 1000 || !a.path.split('/').every(parteBien) || a.mode === '120000') motivo = 'ruta';
+    if (!a.path.split('/').every(parteBien) || a.mode === '120000') motivo = 'ruta';
     else if (tam > MAX_BYTES_SKILL) motivo = 'grande';
     else if (elegidos.length >= MAX_ARCHIVOS || bytes + tam > MAX_BYTES_TOTAL) motivo = 'limite';
-    if (motivo) ignorados.push({ ruta: a.path, motivo });
+    if (motivo) ignorados.push({ ruta, motivo });
     else {
       bytes += tam;
-      elegidos.push(a.path);
+      elegidos.push(ruta);
     }
   }
-  // Lo que acompaña a los plugins y Quantum no puede usar.
-  const carpetas = new Set(elegidos.filter((r) => SKILL.test(r)).map(carpetaDe).filter(Boolean));
-  const acompana = (camino) => {
-    for (let c = carpetaDe(camino); c; c = carpetaDe(c)) if (carpetas.has(c)) return true;
-    return false;
-  };
-  for (const a of archivos) {
-    if (esPlugin(a) || LEEME.test(a.path)) continue;
-    const motivo = LICENCIA.test(a.path) ? (acompana(a.path) ? 'licencia' : null) : HOOK.test(a.path) ? 'hook' : SCRIPT.test(a.path) ? 'script' : BINARIO.test(a.path) ? 'binario'
-      : acompana(a.path) ? 'apoyo' : null;
-    if (motivo) ignorados.push({ ruta: a.path, motivo });
+  // Lo que acompaña a los plugins y Quantum no puede usar. Se compara el principio de la ruta con las
+  // carpetas elegidas, una vez por cada largo distinto (son pocos): nunca se recorre la ruta parte por parte.
+  const carpetas = new Set(elegidos.filter((r) => esSkill(r) && r !== `${prefijo}SKILL.md`).map((r) => r.slice(prefijo.length, -'SKILL.md'.length)));
+  const largos = [...new Set([...carpetas].map((c) => c.length))];
+  const enLaRaiz = Boolean(base) && elegidos.includes(`${prefijo}SKILL.md`); // se pidió la carpeta de un plugin
+  const acompana = (ruta) => enLaRaiz || largos.some((n) => carpetas.has(ruta.slice(0, n)));
+  let mas = 0;
+  for (const ruta of otros) {
+    const barra = ruta.lastIndexOf('/');
+    const punto = ruta.lastIndexOf('.');
+    const extension = punto > barra + 1 ? ruta.slice(punto + 1).toLowerCase() : '';
+    const inicial = ruta[barra + 1]?.toLowerCase();
+    let motivo = null;
+    if (inicial === 'r' && LEEME.test(ruta.slice(barra + 1))) continue;
+    if ((inicial === 'l' || inicial === 'c') && LICENCIA.test(ruta.slice(barra + 1))) motivo = acompana(ruta) ? 'licencia' : null;
+    else if ((ruta.includes('hooks/') || prefijo.includes('hooks/')) && EN_HOOKS.test(prefijo + ruta)) motivo = 'hook';
+    else if (SCRIPTS.has(extension)) motivo = 'script';
+    else if (BINARIOS.has(extension)) motivo = 'binario';
+    else if (acompana(ruta)) motivo = 'apoyo';
+    if (!motivo) continue;
+    if (ignorados.length < MAX_IGNORADOS) ignorados.push({ ruta: prefijo + ruta, motivo }); else mas += 1;
   }
-  return { elegidos, ignorados };
+  return { elegidos, ignorados, mas };
 }
 
 // Un resumen corto de la ruta, para que dos plugins con el mismo nombre no tengan el mismo id.
@@ -212,9 +247,10 @@ function resumen(texto) {
 }
 
 function armarPlugin(texto, ruta, repo) {
-  const tipo = SKILL.test(ruta) ? 'skill' : 'comando';
-  const { nombre, descripcion, instrucciones } = leerSkill(texto);
-  if (!instrucciones) return null;
+  const tipo = esSkill(ruta) ? 'skill' : 'comando';
+  const { nombre, descripcion, instrucciones: crudas } = leerSkill(texto);
+  if (!crudas) return null;
+  const instrucciones = sinArgumentos(crudas);
   const partes = ruta.split('/');
   const deLaRuta = tipo === 'comando' ? partes.at(-1).replace(/\.md$/i, '') : partes.at(-2) ?? repo.split('/')[1];
   const final = nombre || enUnaLinea(deLaRuta, MAX_NOMBRE_PLUGIN) || 'Plugin';
@@ -254,6 +290,22 @@ async function traerArchivos(elegidos, { repo, rama }, env) {
   return { plugins: plugins.filter(Boolean), ignorados };
 }
 
+// Con una carpeta se pide solo ese pedazo del árbol ("rama:carpeta"): así un repositorio enorme también sirve.
+async function buscarArchivos({ ruta, archivo, rama: elegida }, { repo, rama }, env) {
+  if (archivo && !ruta) return { elegidos: [archivo], ignorados: [], mas: 0 };
+  let arbol;
+  try {
+    arbol = await pedirApi(`/repos/${repo}/git/trees/${encodeURIComponent(ruta ? `${rama}:${ruta}` : rama)}?recursive=1`, env, MAX_BYTES_ARBOL);
+  } catch (e) {
+    // El repositorio existe: lo que no está es la rama (o su nombre tiene una barra) o la carpeta.
+    if (e instanceof ErrorGitHub && e.tipo === 'no-esta' && elegida) throw new ErrorGitHub('rama');
+    throw e;
+  }
+  const r = elegirArchivos(Array.isArray(arbol.tree) ? arbol.tree : [], ruta, archivo);
+  if (arbol.truncated === true) r.ignorados.unshift({ ruta: '', motivo: 'incompleto' });
+  return r;
+}
+
 async function leerRepositorio(pedido, env) {
   const info = await pedirApi(`/repos/${encodeURIComponent(pedido.dueno)}/${encodeURIComponent(pedido.repo)}`, env, MAX_BYTES_INFO);
   // Con GITHUB_TOKEN la API muestra también los privados de quien puso el token: esos no se leen.
@@ -264,15 +316,13 @@ async function leerRepositorio(pedido, env) {
   const ramaBien = typeof rama === 'string' && rama.length <= 200 && rama.split('/').every((p) => RAMA.test(p));
   if (sobra.length || !DUENO.test(dueno) || !REPO.test(nombre ?? '') || !ramaBien) throw new ErrorGitHub('caido');
   const repo = `${dueno}/${nombre}`;
-  const arbol = await pedirApi(`/repos/${repo}/git/trees/${encodeURIComponent(rama)}?recursive=1`, env, MAX_BYTES_ARBOL);
-  const { elegidos, ignorados } = elegirArchivos(Array.isArray(arbol.tree) ? arbol.tree : [], pedido.ruta);
-  if (arbol.truncated === true) ignorados.unshift({ ruta: '', motivo: 'incompleto' });
+  const { elegidos, ignorados, mas } = await buscarArchivos(pedido, { repo, rama }, env);
   const leidos = await traerArchivos(elegidos, { repo, rama }, env);
   const spdx = info.license?.spdx_id;
   const licencia = enUnaLinea(spdx && spdx !== 'NOASSERTION' ? spdx : info.license?.name, 80) || null;
   const todos = [...leidos.ignorados, ...ignorados];
   return {
-    repo, rama, licencia, plugins: leidos.plugins, ignorados: todos.slice(0, MAX_IGNORADOS), masIgnorados: Math.max(0, todos.length - MAX_IGNORADOS),
+    repo, rama, licencia, plugins: leidos.plugins, ignorados: todos.slice(0, MAX_IGNORADOS), masIgnorados: mas + Math.max(0, todos.length - MAX_IGNORADOS),
   };
 }
 
@@ -305,7 +355,12 @@ export async function manejarPluginsGitHub(request, env) {
   } catch (e) {
     if (!(e instanceof ErrorGitHub)) throw e;
     if (e.tipo === 'no-esta') return errorJson('no-encontrado', 'No encontré ese repositorio.', 404);
-    if (e.tipo === 'grande') return errorJson('sin-plugins', 'Ese repositorio es demasiado grande para revisarlo.', 422);
+    if (e.tipo === 'rama') {
+      return errorJson('rama', 'No encontré esa rama o esa carpeta. Si el nombre de la rama tiene una barra, pegá el link del repositorio solo.', 404);
+    }
+    if (e.tipo === 'grande') {
+      return errorJson('grande', 'Ese repositorio es demasiado grande para revisarlo entero. Pegá el link de la carpeta del plugin.', 422);
+    }
     return errorJson('proveedor', 'GitHub no respondió, probá en un rato.', e.tipo === 'limite' ? 429 : 502);
   }
 }

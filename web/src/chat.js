@@ -19,13 +19,16 @@ const ROLES = new Set(['usuario', 'asistente']);
 const ASCII_VISIBLE = /^[\x21-\x7e]+$/;
 
 // Saca los mensajes más viejos hasta entrar; el último (del usuario) nunca sale: si solo él no entra, se corta por el principio.
-export function recortar(mensajes, maxCaracteres = 48000) {
+// reservado: lo que ocupan los plugins, que cuenta dentro del tope. Por ellos salen mensajes viejos, pero
+// el último no se corta: solo lo hace el tope entero.
+export function recortar(mensajes, maxCaracteres = 48000, reservado = 0) {
   const largo = (m) => m.texto.length;
   let total = mensajes.reduce((suma, m) => suma + largo(m), 0);
-  if (total <= maxCaracteres) return { mensajes, recortado: false };
+  const lugar = Math.max(0, maxCaracteres - reservado);
+  if (total <= lugar) return { mensajes, recortado: false };
   const ultimo = mensajes.length - 1;
   let desde = 0;
-  while (desde < ultimo && total > maxCaracteres) total -= largo(mensajes[desde++]);
+  while (desde < ultimo && total > lugar) total -= largo(mensajes[desde++]);
   // Anthropic exige que la conversación empiece por el usuario.
   while (desde < ultimo && mensajes[desde].rol !== 'usuario') desde++;
   const resto = mensajes.slice(desde);
@@ -33,12 +36,12 @@ export function recortar(mensajes, maxCaracteres = 48000) {
     const solo = resto[0];
     resto[0] = { ...solo, texto: solo.texto.slice(solo.texto.length - maxCaracteres) };
   }
-  return { mensajes: resto, recortado: true };
+  return { mensajes: resto, recortado: desde > 0 || total > maxCaracteres };
 }
 
 // Las reglas de la casa siempre primero; después las instrucciones del proyecto y los plugins activos.
-function armarSistema(instrucciones, plugins) {
-  return [SISTEMA_BASE, (instrucciones ?? '').trim(), bloqueDePlugins(plugins)].filter(Boolean).join('\n\n');
+function armarSistema(instrucciones, bloquePlugins) {
+  return [SISTEMA_BASE, (instrucciones ?? '').trim(), bloquePlugins].filter(Boolean).join('\n\n');
 }
 
 async function leerPedido(request) {
@@ -143,8 +146,9 @@ export async function manejarChat(request, env) {
     motivo = 'elegido a mano';
   }
 
-  const { mensajes, recortado } = recortar(pedido.mensajes);
-  const sistema = armarSistema(pedido.instrucciones, pedido.plugins);
+  const bloquePlugins = bloqueDePlugins(pedido.plugins);
+  const { mensajes, recortado } = recortar(pedido.mensajes, undefined, bloquePlugins.length);
+  const sistema = armarSistema(pedido.instrucciones, bloquePlugins);
 
   // 2. Se prueba la cadena. El mensaje de la casa se consume una sola vez, antes del primer modelo de la casa.
   let mensajeConsumido = false;

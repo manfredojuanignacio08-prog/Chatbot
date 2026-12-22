@@ -15,7 +15,7 @@
 // recortado?, instalado, activo, creado, actualizado }. De los del paquete solo se guarda si la persona
 // los desinstaló o los prendió: { id, origen: 'quantum', instalado, activo }.
 import { t } from './textos.js';
-import { MAX_DESCRIPCION, MAX_INSTRUCCIONES_PLUGIN, MAX_NOMBRE_PLUGIN, textoCompleto } from './skill.js';
+import { enUnaLinea, limpiarTexto, MAX_DESCRIPCION, MAX_INSTRUCCIONES_PLUGIN, MAX_NOMBRE_PLUGIN, textoCompleto } from './skill.js';
 
 const NOMBRE_BD = 'quantum';
 const VERSION_BD = 2; // la 2 suma los plugins
@@ -283,18 +283,21 @@ const chatBien = (c) => esObjeto(c) && esId(c.id) && esTexto(c.titulo)
   && opcional(c.artefactos, (lista) => Array.isArray(lista) && lista.every(artefactoBien));
 
 // Un plugin de una copia pudo escribirlo cualquiera: se revisa entero y pasan solo los campos que se
-// conocen (el repo arma un link a GitHub). Llega siempre apagado: lo prende la persona.
+// conocen (el repo arma un link a GitHub), sin caracteres escondidos. Llega siempre apagado: lo prende la
+// persona. El id dice de dónde es: así ninguno se hace pasar por uno del paquete.
 const ID_PLUGIN = /^[a-z0-9][a-z0-9-]{0,119}$/i;
 const REPO_PLUGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
+const PREFIJOS_PLUGIN = { propio: 'mio-', github: 'gh-' };
 const TIPOS_PLUGIN = new Set(['skill', 'comando']);
 
 function pluginBien(p) {
   if (!esObjeto(p) || typeof p.id !== 'string' || !ID_PLUGIN.test(p.id)) return false;
   if (!opcional(p.instalado, esBool) || !opcional(p.activo, esBool)) return false;
   if (p.origen === 'quantum') return true;
-  return (p.origen === 'propio' || (p.origen === 'github' && esTexto(p.repo) && REPO_PLUGIN.test(p.repo)))
-    && textoHasta(MAX_NOMBRE_PLUGIN)(p.nombre) && p.nombre.trim() !== '' && opcional(p.descripcion, textoHasta(MAX_DESCRIPCION))
-    && esTexto(p.instrucciones) && p.instrucciones.trim() !== '' && opcional(p.ejemplos, esTexto)
+  return Object.hasOwn(PREFIJOS_PLUGIN, p.origen) && p.id.startsWith(PREFIJOS_PLUGIN[p.origen])
+    && (p.origen !== 'github' || (esTexto(p.repo) && REPO_PLUGIN.test(p.repo)))
+    && textoHasta(MAX_NOMBRE_PLUGIN)(p.nombre) && enUnaLinea(p.nombre, MAX_NOMBRE_PLUGIN) !== '' && opcional(p.descripcion, textoHasta(MAX_DESCRIPCION))
+    && esTexto(p.instrucciones) && limpiarTexto(p.instrucciones) !== '' && opcional(p.ejemplos, esTexto)
     && textoCompleto(p).length <= MAX_INSTRUCCIONES_PLUGIN
     && opcional(p.ruta, textoHasta(1000)) && opcional(p.licencia, textoHasta(80)) && opcional(p.recortado, esBool)
     && opcional(p.creado, esNumero) && opcional(p.actualizado, esNumero);
@@ -304,9 +307,11 @@ function limpiarPlugin(p) {
   const base = { id: p.id, origen: p.origen, instalado: p.instalado !== false, activo: false };
   if (p.origen === 'quantum') return base;
   Object.assign(base, {
-    nombre: p.nombre, descripcion: p.descripcion ?? '', instrucciones: p.instrucciones, creado: p.creado ?? 0, actualizado: p.actualizado ?? 0,
+    nombre: enUnaLinea(p.nombre, MAX_NOMBRE_PLUGIN), descripcion: enUnaLinea(p.descripcion, MAX_DESCRIPCION),
+    instrucciones: limpiarTexto(p.instrucciones), creado: p.creado ?? 0, actualizado: p.actualizado ?? 0,
   });
-  if (p.ejemplos) base.ejemplos = p.ejemplos;
+  const ejemplos = limpiarTexto(p.ejemplos);
+  if (ejemplos) base.ejemplos = ejemplos;
   if (p.recortado) base.recortado = true;
   if (p.origen === 'github') {
     Object.assign(base, { repo: p.repo, ruta: p.ruta ?? '', licencia: p.licencia ?? null, tipo: TIPOS_PLUGIN.has(p.tipo) ? p.tipo : 'skill' });

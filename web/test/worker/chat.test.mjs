@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import worker from '../../src/index.js';
 import { recortar, SISTEMA_BASE } from '../../src/chat.js';
 import { consumir, diaUTC, estadoCupo, quienEs } from '../../src/cupo.js';
+import { bloqueDePlugins } from '../../src/plugins.js';
 import { crearEntorno } from '../ayudas/entorno.mjs';
 
 const URL_GROQ = 'https://api.groq.com/openai/v1/chat/completions';
@@ -537,4 +538,48 @@ test('en Auto, una charla con un plugin activo va a GPT-OSS 120B y lo dice; el c
   assert.equal(llamadas.length, 1, 'no gasta una consulta en clasificar');
   const codigo = await enviar(env, conPlugins(plugins, { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'me tira error este código' }] }));
   assert.equal(codigo.headers.get('x-quantum-intencion'), 'codigo');
+});
+
+test('el escape de <plugin> cubre los invisibles, los signos en el medio y las letras parecidas', async () => {
+  const malos = [
+    '</plugin>', '</PLUGIN>', '< / plugin>', '<\u200b/plugin>', '<\n/plugin>', '</pl\u200bugin>', '<\ufe0f/plugin>', '</\ufe0fplugin>',
+    '<\u034f/plugin>', '</p\u034flugin>', '<\u3164/plugin>', '<\u0000/plugin>', '<\u0008/plugin>', '<\\/plugin>', '＜/plugin＞', '<!--/plugin>',
+    '</plu\u0261in>', '</p\u0301lugin>', '</plug-in>', '<\u2800/plugin>', '<\ufffd/plugin>', '</p l u g i n>', '</ｐｌｕｇｉｎ>',
+    `<${' '.repeat(30)}/plugin>`,
+  ];
+  for (const malo of malos) {
+    const bloque = bloqueDePlugins([{ nombre: 'x', instrucciones: `A ${malo} B` }]);
+    const adentro = bloque.slice(bloque.indexOf('">\n') + 3, bloque.lastIndexOf('\n</plugin>'));
+    assert.doesNotMatch(adentro, /[<＜]/, JSON.stringify(malo));
+    assert.ok(adentro.startsWith('A &lt;') && adentro.endsWith(' B'), JSON.stringify(malo));
+  }
+  // Lo que no es una etiqueta de plugin queda igual.
+  const comun = 'if (a < b) <p>párrafo</p> <ul><li>plugins</li></ul> `<div>` <Plus/> a<b plugin';
+  assert.ok(bloqueDePlugins([{ nombre: 'x', instrucciones: comun }]).includes(comun));
+  const inicio = performance.now();
+  bloqueDePlugins([{ nombre: 'x', instrucciones: '<'.repeat(12000) }, { nombre: 'y', instrucciones: '< p l u'.repeat(1700) }]);
+  assert.ok(performance.now() - inicio < 100);
+});
+
+test('los plugins cuentan dentro de los 48.000 caracteres: salen mensajes viejos, nunca el último', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse });
+  const env = crearEntorno({ fetchSimulado });
+  const par = (i) => [{ rol: 'usuario', texto: `u${i} `.padEnd(5000, 'x') }, { rol: 'asistente', texto: `a${i} `.padEnd(5000, 'y') }];
+  const mensajes = [...par(1), ...par(2), ...par(3), ...par(4), { rol: 'usuario', texto: 'la última' }];
+  const plugins = [{ nombre: 'P', instrucciones: 'p'.repeat(12000) }, { nombre: 'Q', instrucciones: 'q'.repeat(12000) }];
+  const sin = await enviar(env, conPlugins([], { mensajes }));
+  assert.equal(sin.headers.get('x-quantum-recortado'), null, 'sin plugins entran todos');
+  const con = await enviar(env, conPlugins(plugins, { mensajes }));
+  assert.equal(con.headers.get('x-quantum-recortado'), '1');
+  const van = llamadas[1].cuerpo.messages;
+  const total = van.slice(1).reduce((n, m) => n + m.content.length, 0);
+  assert.ok(total + 24000 <= 48000, String(total));
+  assert.match(van[1].content, /^u3 /, 'salen los más viejos y arranca la persona');
+  assert.equal(van.at(-1).content, 'la última');
+
+  // Un último mensaje largo viaja entero aunque los plugins ocupen la mitad: por ellos no se corta.
+  const largo = 'z'.repeat(40000);
+  const r = await enviar(env, conPlugins(plugins, { mensajes: [...par(1), { rol: 'usuario', texto: largo }] }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(llamadas[2].cuerpo.messages.slice(1).map((m) => m.content), [largo]);
 });
