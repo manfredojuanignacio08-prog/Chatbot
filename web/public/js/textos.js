@@ -332,7 +332,7 @@ export const TEXTOS = {
     anuncio: (nombre, texto) => `${nombre} respondió: ${texto}`,
     detenido: 'Detuviste la respuesta.',
     cortado: '(respuesta cortada)',
-    recortado: 'La conversación es larga: usé los mensajes más recientes.',
+    recortado: 'Este chat es largo: la IA recibió solo el final. Si falta algo del principio, repetilo o empezá un chat nuevo.',
     reintentar: 'Reintentar',
     probarOtro: 'Probar con otro',
     noEncontrado: 'No encontré ese chat.',
@@ -463,7 +463,7 @@ export const TEXTOS = {
   capacidad: {
     tuParte: 'Ya usaste tu parte de hoy de las IAs que funcionan en Cloudflare.',
     tuParteUna: (nombre) => `Ya usaste tu parte de hoy de ${nombre} y las otras IAs que funcionan en Cloudflare.`,
-    tuParteRenueva: (hora) => `A cada persona le toca una parte por día, para que alcance para todas: la tuya se renueva ${hora ? `a las ${hora}` : 'mañana'}. Este mensaje no se descontó de tu cupo. Podés probar con otra IA.`,
+    tuParteRenueva: (hora) => `A cada persona le toca una parte por día, para que alcance para todas: la tuya se renueva ${hora ? `a las ${hora}` : 'mañana'}. Este mensaje no se descontó de tu cupo. Podés probar con otra IA o empezar un chat nuevo: los chats largos gastan más.`,
     tuParteOtras: 'A cada persona le toca una parte por día, para que alcance para todas. Las demás IAs gratis están llenas en este momento, y este mensaje no se descontó de tu cupo.',
     autoHoy: 'Por hoy se llenaron las IAs gratis que usa Auto.',
     autoAhora: 'Las IAs gratis que usa Auto están llenas en este momento.',
