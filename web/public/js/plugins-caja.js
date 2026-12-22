@@ -37,16 +37,21 @@ async function abrirMas(boton) {
   items.push({ accion: 'tienda:', texto: t('plugins.caja.verTodos'), detalle: t('plugins.caja.verTodosDetalle', lista.length), icono: 'plug', alPie: true });
   const elegido = await abrirMenu(boton, items, {
     arriba: estado.ruta?.nombre === 'chat', ancho: 320, etiqueta: lista.length ? `${t('caja.mas')}. ${t('plugins.caja.quedan')}` : t('caja.mas'),
-    alAlternar: async (id, opcion) => {
-      const quedo = await alternar(id);
-      opcion.setAttribute('aria-checked', String(quedo));
-    },
+    alAlternar: (id) => alternar(id), // el interruptor cambia con las pastillas (marcarEnElMenu)
   });
   if (elegido === 'tienda:') irA('#/plugins');
   else if (!boton.getClientRects().length) {
     // La pastilla se va si quedó uno solo o ninguno: el foco, que estaba en ella o en el menú, pasa al +.
     const activo = document.activeElement;
     if (!activo || activo === document.body || $('flota').contains(activo)) $('b-mas').focus({ preventScroll: true });
+  }
+}
+
+// En el mismo momento que las pastillas: no espera a que se guarde.
+function marcarEnElMenu() {
+  for (const b of document.querySelectorAll('#flota [role="menuitemcheckbox"]')) {
+    const p = pluginPorId(b.dataset.accion);
+    if (p) b.setAttribute('aria-checked', String(p.activo));
   }
 }
 
@@ -336,6 +341,7 @@ export function iniciarPluginsEnLaCaja() {
   $('texto').addEventListener('input', alEscribir);
   window.addEventListener('quantum:plugins', () => {
     pintarPastillas();
+    marcarEnElMenu();
     if (listaAbierta()) alEscribir(); else programarSugerencia();
   });
 }

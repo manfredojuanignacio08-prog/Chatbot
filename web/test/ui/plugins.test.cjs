@@ -924,3 +924,16 @@ test('la vista previa avisa si pide correr comandos, y los errores de rama y de 
     await dialogo(pagina).getByRole('alert').filter({ hasText: /demasiado grande.*link de la carpeta/ }).waitFor();
   }, { hash: '#/plugins', permitidos: /Failed to load resource/ });
 });
+
+test('el interruptor del + cambia junto con la pastilla, sin esperar a que se guarde', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.evaluate(async () => {
+      const { almacenDeLaApp } = await import('/js/almacen.js');
+      (await almacenDeLaApp()).plugins.guardar = () => new Promise(() => {}); // un disco que no contesta
+    });
+    await abrirMas(pagina);
+    await interruptor(pagina, 'Tutor paso a paso').click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 1);
+    assert.equal(await interruptor(pagina, 'Tutor paso a paso').getAttribute('aria-checked'), 'true');
+  });
+});
