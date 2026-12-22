@@ -118,7 +118,7 @@ export function detectarIntencion(texto) {
 
 const MOTIVOS = {
   codigo: 'porque es código',
-  razonar: 'porque pide pensar más',
+  razonar: 'para pensarlo mejor',
   charla: 'para responder rápido',
 };
 

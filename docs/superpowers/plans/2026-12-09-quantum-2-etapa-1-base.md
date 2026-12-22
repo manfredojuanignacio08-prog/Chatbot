@@ -256,7 +256,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT NOT NULL, quien TEXT NOT NULL, 
   - (Sacado el 22/12/2026.) `clasificarConIA(texto, env, fetchImpl) -> Promise<'codigo' | 'razonar' | 'charla'>`: una llamada sin streaming a `groq:openai/gpt-oss-20b` que pide una sola palabra; corte a 1.500 ms; ante cualquier error o respuesta rara, `'charla'`.
   - `armarCadena({ intencion, clavesPropias: Set<string> }) -> { cadena: Array<{ id, proveedor, modelo, casa: boolean }>, motivo: string }`:
     - `codigo`: primero, si hay clave propia, el `recomendado` del primero que esté en `['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter']`; después `groq:qwen/qwen3.8-27b`, `groq:openai/gpt-oss-120b`, `cloudflare:@cf/zai-org/glm-4.7-flash`. Motivo: `"porque es código"`.
-    - `razonar`: `groq:openai/gpt-oss-120b`, `groq:qwen/qwen3.8-27b`, `cloudflare:@cf/zai-org/glm-4.7-flash`. Motivo: `"porque pide pensar más"`.
+    - `razonar`: `groq:openai/gpt-oss-120b`, `groq:qwen/qwen3.8-27b`, `cloudflare:@cf/zai-org/glm-4.7-flash`. Motivo: `"para pensarlo mejor"`.
     - `charla`: `groq:openai/gpt-oss-20b`, `cloudflare:@cf/google/gemma-4-26b-a4b-it`, `cloudflare:@cf/zai-org/glm-4.7-flash`. Motivo: `"para responder rápido"`.
 
 - [ ] **Step 1: Pruebas que fallan:** una por intención con su primer modelo esperado; `con clave propia de deepseek, código empieza por deepseek`; `un texto largo sin palabras clave da null`; `clasificarConIA devuelve charla si Groq tarda más de 1,5 s` (fetch simulado que nunca responde) y `devuelve codigo si Groq contesta "codigo"`.

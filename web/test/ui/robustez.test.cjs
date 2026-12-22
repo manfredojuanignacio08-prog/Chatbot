@@ -89,6 +89,7 @@ const CASOS = [
   ['tu parte', 503, { error: 'capacidad', hoy: true, renueva: RENUEVA, tuParte: true }, null, /^Ya usaste tu parte de hoy de las IAs que funcionan en Cloudflare\.A cada persona le toca una parte .*se renueva a las 21:00/, ['Probar con otro', 'Agregá tu clave']],
   ['tu parte, elegida a mano', 503, { error: 'capacidad', hoy: true, modelo: GEMMA, tuParte: true }, { openai: 'sk-1' }, /^Ya usaste tu parte de hoy de Gemma/, ['Probar con otro', 'Tus claves']],
   ['tu parte, con las demás llenas por el momento', 503, { error: 'capacidad', hoy: false, esperaMin: 5, tuParte: true }, null, /Las demás IAs gratis están llenas en este momento, .* Probá de nuevo en unos 5 minutos\./, ['Probar con otro', 'Reintentar', 'Agregá tu clave']],
+  ['tu parte, una de Groq elegida a mano y llena', 503, { error: 'capacidad', hoy: false, esperaMin: 5, modelo: GPT20, tuParte: true }, null, /En Groq, esta IA está llena en este momento\. .*Podés probar con otra IA\. Probá de nuevo en unos 5 minutos\./, ['Probar con otro', 'Reintentar', 'Agregá tu clave']],
   ['la capacidad de todas', 503, { error: 'capacidad', hoy: true, renueva: RENUEVA }, null, /una sola para todas las personas/, ['Probar con otro', 'Agregá tu clave']],
   ['apagadas sin clave', 503, { error: 'apagadas' }, null, /^Las IAs gratis están apagadas por ahora\.Con tu propia clave podés seguir ahora\.$/, ['Agregá tu clave', 'Reintentar']],
   ['apagadas con clave', 503, { error: 'apagadas' }, { openai: 'sk-1' }, /Para seguir ahora, elegí un modelo de tu clave\.$/, ['Elegir modelo', 'Reintentar']],
@@ -96,6 +97,7 @@ const CASOS = [
   ['propia al límite', 502, { error: 'propia', proveedor: 'openai', motivo: 'limite' }, { openai: 'sk-1' }, /^Tu clave de OpenAI llegó a su límite\.Esperá un rato/, ['Reintentar', 'Probar con otro']],
   ['propia sin ese modelo', 502, { error: 'propia', proveedor: 'openai', motivo: 'modeloNoDisponible' }, { openai: 'sk-1' }, /^Tu clave de OpenAI no puede usar ese modelo\.Elegí otro modelo de OpenAI\.$/, ['Elegir modelo', 'Probar con otro']],
   ['propia, otra cosa', 502, { error: 'propia', proveedor: 'openai', motivo: 'algo nuevo' }, { openai: 'sk-1' }, /^OpenAI no pudo responder con tu clave\./, ['Reintentar', 'Probar con otro']],
+  ['clave propia de Groq al límite', 502, { error: 'propia', proveedor: 'groq-propia', motivo: 'limite' }, { 'groq-propia': 'gsk-1' }, /^Tu clave de Groq llegó a su límite\.Esperá un rato/, ['Reintentar', 'Probar con otro']],
   ['origen', 403, { error: 'origen' }, null, /^Este pedido no salió de la página de Quantum\.Recargá la página/, ['Reintentar']],
   ['tamaño', 413, { error: 'tamano' }, null, /^Ese mensaje es demasiado largo\.Acortalo con Editar o partilo en varios\.$/, []],
 ];
@@ -204,12 +206,20 @@ test('sin lugar para guardar: un solo cartel con Exportar, la copia lleva lo no 
     await mandar(p, 'tercera');
     await libre(p, 3);
     assert.equal(await cartel.isVisible(), false);
+    // Pero otro chat que tampoco se guarda vuelve a avisar.
+    await p.evaluate(() => { location.hash = '#/'; });
+    await p.waitForFunction(() => document.querySelectorAll('#hilo .msg').length === 0);
+    await mandar(p, 'en otro chat');
+    await cartel.waitFor();
+    await libre(p);
     // Se liberó lugar: entra solo.
     await p.evaluate(() => {
       IDBObjectStore.prototype.put = window.poner;
       window.dispatchEvent(new CustomEvent('quantum:lugar'));
     });
-    await p.waitForFunction(async () => (await (await (await import('/js/almacen.js')).almacenDeLaApp()).chats.listar())[0]?.mensajes.length === 6);
+    await p.waitForFunction(async () => (await (await (await import('/js/almacen.js')).almacenDeLaApp()).chats.listar()).some((c) => c.mensajes.length === 6));
+    await p.waitForFunction(() => document.querySelector('#sin-guardar').hidden);
+    assert.equal((await guardados(p)).length, 2);
     assert.deepEqual(errores, []);
   });
 });

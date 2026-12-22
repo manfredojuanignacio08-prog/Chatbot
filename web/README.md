@@ -94,7 +94,7 @@ La primera vez, en este orden y desde `web/`:
 1. `npm install` y `npx wrangler login`.
 2. `npx wrangler d1 create quantum`. Si ofrece agregar la base a `wrangler.jsonc` por su cuenta, contestá que **no**: ya está, y quedaría repetida. Muestra un `database_id`: ponelo en `wrangler.jsonc` en lugar de `COMPLETAR`. No es secreto.
 3. Creá las tablas: `npx wrangler d1 execute quantum --remote --file schema.sql`
-4. `npm test`, y si todo pasa, `npx wrangler deploy`. Si es lo primero que publicás en esa cuenta, pide elegir un nombre para `workers.dev`: es de la cuenta entera, queda a la vista en la dirección (`https://quantum.ESE-NOMBRE.workers.dev`) y conviene que no diga nada personal. Al final muestra la dirección del sitio.
+4. `npm test`, y si todo pasa, `npx wrangler deploy`. Si es lo primero que publicás en esa cuenta, pide elegir un nombre para `workers.dev`: es de la cuenta entera, queda a la vista en la dirección (`https://quantum.ESE-NOMBRE.workers.dev`) y conviene que no diga nada personal. Al final muestra la dirección del sitio. Con esa dirección, completá la imagen para compartir en `public/index.html` (el comentario `AL PUBLICAR`): `content="https://quantum.ESE-NOMBRE.workers.dev/compartir.jpg"`, y volvé a publicar.
 5. Cargá los secretos (abajo). Hasta que estén, la página abre pero el chat responde "Algo falló en Quantum".
 6. Hacé la [prueba de humo](#prueba-de-humo).
 7. Guardá el `database_id` en un commit. Para que cada cambio en GitHub se publique solo, conectá el repositorio en el panel de Cloudflare: **Workers & Pages**, `quantum`, **Settings**, **Builds**. Carpeta: `web`. Comando: `npx wrangler deploy`.

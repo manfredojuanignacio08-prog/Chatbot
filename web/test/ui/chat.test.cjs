@@ -431,7 +431,7 @@ test('x-quantum-recortado muestra el aviso', async () => {
     await simularChat(pagina, [sse('Ok.', { recortado: true })]);
     await mandar(pagina, 'hola');
     await esperarRespuesta(pagina);
-    assert.equal(await textoDe(pagina, '#hilo .ia-msg .recorte'), 'Este chat es largo: la IA recibió solo el final. Si falta algo del principio, repetilo o empezá un chat nuevo.');
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .recorte'), 'No entró todo: la IA recibió solo el final. Pasa con chats o mensajes muy largos, o si los plugins activos ocupan mucho.');
   });
 });
 

@@ -210,7 +210,7 @@ test('en Auto el respaldo espera: antes se prueban las otras de Groq, que no gas
   assert.deepEqual(modelos, [GPT120_CF]);
   assert.equal(r.headers.get('x-quantum-modelo'), `groq:${GPT120}`);
   assert.equal(r.headers.get('x-quantum-proveedor'), 'cloudflare');
-  assert.equal(decodeURIComponent(r.headers.get('x-quantum-motivo')), 'porque pide pensar más · desde Cloudflare, porque Groq no respondió');
+  assert.equal(decodeURIComponent(r.headers.get('x-quantum-motivo')), 'para pensarlo mejor · desde Cloudflare, porque Groq no respondió');
   await r.text();
   // Si Qwen responde, el respaldo ni se toca.
   const conQwen = simularAI({ [GPT120_CF]: SSE });

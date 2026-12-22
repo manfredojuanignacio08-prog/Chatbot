@@ -198,8 +198,8 @@ function describirCapacidad(error) {
   const { hoy, renueva, esperaMin, modelo, propiaFallo, tuParte } = error;
   const hora = horaDe(renueva);
   if (tuParte) {
-    // Sin hoy, las otras IAs (las de Groq) están llenas solo por el momento.
-    const partes = [hoy ? t('capacidad.tuParteRenueva', hora) : t('capacidad.tuParteOtras')];
+    // Sin hoy, lo de Groq está lleno solo por el momento: todas con Auto, o la que se eligió a mano.
+    const partes = [hoy ? t('capacidad.tuParteRenueva', hora) : t(modelo ? 'capacidad.tuParteEsa' : 'capacidad.tuParteOtras')];
     if (!hoy) partes.push(esperaMin ? t('capacidad.espera', esperaMin) : t('capacidad.enUnRato'));
     if (!propiaFallo) partes.push(t('capacidad.propia'));
     return [t(modelo ? 'capacidad.tuParteUna' : 'capacidad.tuParte', fichaDeModelo(modelo).nombre), partes.join(' ')];
@@ -213,6 +213,9 @@ function describirCapacidad(error) {
   if (!propiaFallo) partes.push(t('capacidad.propia'));
   return [titulo, partes.join(' ')];
 }
+
+// "Groq (tu clave)" → "Groq": estas frases ya empiezan con "Tu clave de".
+const empresaDeClave = (id) => nombreDeProveedor(id).replace(/ \(tu clave\)$/, '');
 
 // Lo que falló con una clave propia: qué pasó y un paso para seguir.
 const MOTIVOS_PROPIA = ['sinCredito', 'limite', 'modeloNoDisponible'];
@@ -241,7 +244,7 @@ export function describirError(error) {
     case 'ritmo': return [t('errores.ritmo'), t('errores.ritmoDetalle'), [reintentar]];
     case 'apagadas': return [t('errores.apagadas'), conPropia, [seguir, reintentar]];
     case 'propia': {
-      const nombre = nombreDeProveedor(error.proveedor);
+      const nombre = empresaDeClave(error.proveedor);
       const motivo = MOTIVOS_PROPIA.includes(error.motivo) ? error.motivo : 'otro';
       const pasos = {
         sinCredito: [otro, reintentar], limite: [reintentar, otro], modeloNoDisponible: [elegir, otro], otro: [reintentar, otro],
@@ -251,7 +254,7 @@ export function describirError(error) {
     case 'origen': return [t('errores.origen'), t('errores.origenDetalle'), [reintentar]];
     case 'tamano': return [t('errores.tamano'), t('errores.tamanoDetalle'), []];
     case 'retirada': return [t('retirada.titulo', fichaDeModelo(error.modelo).nombre), t('retirada.detalle'), [otro]];
-    case 'clave': return [t('errores.clave', nombreDeProveedor(error.proveedor)), '', [['claves', t('errores.tusClaves'), error.proveedor]]];
+    case 'clave': return [t('errores.clave', empresaDeClave(error.proveedor)), '', [['claves', t('errores.tusClaves'), error.proveedor]]];
     case 'entrada': return [t('errores.entrada'), error.mensaje, [otro]];
     case 'red': return [t('errores.red'), '', [reintentar, otro]];
     case 'vacia': return [t('errores.proveedor'), t('errores.vacia'), [reintentar, otro]];

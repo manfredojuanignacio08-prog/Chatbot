@@ -127,7 +127,7 @@ test('cadena de charla', () => {
 test('cadena de razonar', () => {
   const r = armarCadena({ intencion: 'razonar', clavesPropias: sinClaves });
   assert.deepEqual(ids(r), ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'cloudflare:@cf/zai-org/glm-4.7-flash']);
-  assert.equal(r.motivo, 'porque pide pensar más');
+  assert.equal(r.motivo, 'para pensarlo mejor');
 });
 
 test('cadena de código sin claves propias', () => {

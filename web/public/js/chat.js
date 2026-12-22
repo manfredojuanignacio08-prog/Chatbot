@@ -63,7 +63,7 @@ let avisoSinGuardar = false;
 const bases = new WeakMap(); // chat en memoria -> la última copia guardada que se conoce (sin entrada: nunca se guardó)
 const colas = new Map(); // chatId -> lo último que se está leyendo o guardando de ese chat
 const sinGuardar = new Map(); // chatId -> chat que no se pudo guardar: sigue en memoria hasta que entre
-let avisoSinLugar = false; // ya se mostró el cartel de esta vez
+const avisados = new Set(); // ids de los chats sin guardar que ya mostraron el cartel
 const YO = nuevoId(); // esta pestaña
 const enOtra = new Map(); // 'pestaña chat' -> Set con los mensajes que esa pestaña está respondiendo ahora
 const ediciones = new Map(); // id de un mensaje propio -> { chatId, turno, area, original }: lo que se está editando
@@ -309,15 +309,15 @@ function noEntro(chat, error) {
   sinGuardar.set(chat.id, chat);
   vivos.set(chat.id, chat);
   if (error?.name !== 'QuotaExceededError') reportError(error);
-  if (avisoSinLugar) return; // una vez: no en cada intento
-  avisoSinLugar = true;
+  if (avisados.has(chat.id)) return; // una vez por chat: no en cada intento
+  avisados.add(chat.id);
   $('sin-guardar-texto').textContent = t(error?.name === 'QuotaExceededError' ? 'chat.sinLugar' : 'chat.noGuardado');
   $('sin-guardar').hidden = false;
 }
 
 function yaEntro(chat) {
+  avisados.delete(chat.id);
   if (!sinGuardar.delete(chat.id) || sinGuardar.size) return;
-  avisoSinLugar = false;
   $('sin-guardar').hidden = true;
 }
 
