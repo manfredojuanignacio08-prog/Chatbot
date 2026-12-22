@@ -648,7 +648,7 @@ export const TEXTOS = {
       ideaEjemplo: 'Por ejemplo: que me arme menús para la semana con poco presupuesto',
       ayudame: 'Ayudame a escribirlo',
       detener: 'Detener',
-      ideaNota: 'Usa un mensaje de tu cupo.',
+      ideaNota: 'Se lo pide a Auto: cuenta como un mensaje más.',
       sinIdea: 'Contame primero qué querés que haga.',
       escribiendo: 'Escribiendo el borrador…',
       borradorListo: 'Listo. Revisalo y cambiá lo que quieras antes de guardarlo.',
@@ -656,8 +656,9 @@ export const TEXTOS = {
       sinBorrador: 'No pude escribir el borrador. Probá de nuevo.',
       detenido: 'Detuviste el borrador.',
       volverAtras: 'Volver a lo que tenía',
-      // El pedido que viaja a la IA para escribir el borrador.
-      pedido: (idea) => `Escribí un plugin para un chat con IA: un texto que le enseña a la IA a hacer bien una tarea. Tiene que servir para esto:\n\n${idea}\n\nRespondé solo con el archivo, sin explicaciones, con este formato exacto:\n\n---\nname: nombre corto, hasta 40 caracteres\ndescription: cuándo usarlo, en una oración de hasta 200 caracteres\n---\n\n# Nombre\n\n## Pasos\n(de 3 a 6 pasos concretos, numerados)\n\n## Formato de salida\n(cómo mostrar el resultado, con un ejemplo corto)\n\n## Qué no hacer\n(de 2 a 4 puntos)\n\nEscribilo en español rioplatense, con voseo, en menos de 2.500 caracteres. La IA que lo use solo lee y escribe texto: no puede buscar en internet, abrir archivos ni ejecutar código.`,
+      // El pedido que viaja a la IA para escribir el borrador. Lo fijo no lleva palabras de código: Auto lo
+      // tomaría por un pedido de código y usaría la clave propia. "Paso a paso" lo lleva a razonar.
+      pedido: (idea) => `Escribí un plugin para un chat con IA: un texto que le enseña a la IA a hacer bien una tarea, paso a paso. Tiene que servir para esto:\n\n${idea}\n\nRespondé solo con el archivo, sin explicaciones, con este formato exacto:\n\n---\nname: nombre corto, hasta 40 caracteres\ndescription: cuándo usarlo, en una oración de hasta 200 caracteres\n---\n\n# Nombre\n\n## Pasos\n(de 3 a 6 pasos concretos, numerados)\n\n## Formato de salida\n(cómo mostrar el resultado, con un ejemplo corto)\n\n## Qué no hacer\n(de 2 a 4 puntos)\n\nEscribilo en español rioplatense, con voseo, en menos de 2.500 caracteres. La IA que lo use solo lee y escribe texto: no puede buscar en internet, abrir archivos ni usar otros programas.`,
     },
     // La sección de Configuración.
     ajustes: {

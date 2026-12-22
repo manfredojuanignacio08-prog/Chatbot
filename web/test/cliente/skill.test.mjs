@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { detectarIntencion } from '../../src/auto.js';
+import { TEXTOS } from '../../public/js/textos.js';
 import * as skillJs from '../../public/js/skill.js';
 import { aComando, escribirSkill, leerSkill, MAX_NOMBRE_PLUGIN } from '../../public/js/skill.js';
 
@@ -108,4 +110,9 @@ test('un borrador sin encabezado no pierde lo que hay antes de una línea de gui
   skillJs.leerBorrador('`'.repeat(60000));
   skillJs.leerBorrador(`${F}\n---\n`.repeat(8000));
   assert.ok(performance.now() - inicio < 500);
+});
+
+test('"Ayudame a escribirlo" es un pedido de razonar: Auto no lo toma por código (y no gasta la clave propia)', () => {
+  assert.equal(detectarIntencion(TEXTOS.plugins.editor.pedido('que me arme menús para la semana')), 'razonar');
+  assert.equal(detectarIntencion(TEXTOS.plugins.editor.pedido('que me revise el código de Python')), 'codigo', 'salvo que la idea sea de código');
 });

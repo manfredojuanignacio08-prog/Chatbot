@@ -731,6 +731,40 @@ test('en Auto, una charla con un plugin activo va a GPT-OSS 120B y lo dice; el c
   assert.equal(codigo.headers.get('x-quantum-intencion'), 'codigo');
 });
 
+test('los plugins andan con la cadena nueva: respaldo en Cloudflare, falta de lugar, IA retirada y clave propia', async () => {
+  const plugins = [{ nombre: 'Tutor', instrucciones: 'Preguntá primero.' }];
+  const conTutor = { ...hola, plugins };
+  // GPT-OSS 120B desde su respaldo: el mismo sistema con el plugin, y el motivo cuenta las dos cosas.
+  const vistos = [];
+  const ai = { run: async (modelo, { messages }) => { vistos.push([modelo, messages[0].content]); return SSE; } };
+  const env = crearEntorno({ fetchSimulado: groqPorModelo({ [GPT120]: falla(429, POR_MINUTO) }).fetchSimulado, ai });
+  const r = await enviar(env, conTutor);
+  assert.equal(r.headers.get('x-quantum-modelo'), `groq:${GPT120}`);
+  assert.equal(r.headers.get('x-quantum-proveedor'), 'cloudflare');
+  assert.equal(decodeURIComponent(r.headers.get('x-quantum-motivo')), 'porque usás un plugin · desde Cloudflare, porque Groq no respondió');
+  await r.text();
+  assert.deepEqual(vistos.map(([modelo]) => modelo), [GPT120_CF]);
+  assert.match(vistos[0][1], /<plugin nombre="Tutor">\nPreguntá primero\.\n<\/plugin>$/);
+  assert.equal(await neuronasUsadas(env), RESPALDOS[`groq:${GPT120}`].neuronas);
+  // Sin lugar en ninguna: capacidad, sin descontar el mensaje ni las neuronas.
+  const lleno = crearEntorno({ fetchSimulado: groqPorModelo({ [GPT120]: falla(429, POR_DIA), [QWEN]: falla(429, POR_DIA) }).fetchSimulado, ai: aiQueFalla(SIN_NEURONAS) });
+  const sinLugar = await enviar(lleno, conTutor);
+  assert.equal(sinLugar.status, 503);
+  assert.equal((await sinLugar.json()).error, 'capacidad');
+  assert.deepEqual([(await cupoDe(lleno)).mensaje.usados, await neuronasUsadas(lleno)], [0, 0]);
+  // Elegida a mano y retirada, también con plugins.
+  const retirada = await enviar(crearEntorno({ ai: aiQueFalla('5028: x was deprecated') }), { ...conTutor, modelo: `cloudflare:${GEMMA_CF}` });
+  assert.equal(retirada.status, 410);
+  // La clave propia de Auto sigue siendo solo para código: un plugin no la usa.
+  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse, [URL_DEEPSEEK]: sse });
+  const conClave = { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) };
+  const propia = crearEntorno({ fetchSimulado });
+  await enviar(propia, conTutor, conClave);
+  await enviar(propia, { ...codigo, plugins }, conClave);
+  assert.deepEqual(llamadas.map((l) => l.url), [URL_GROQ, URL_DEEPSEEK]);
+  for (const l of llamadas) assert.ok(!JSON.stringify(l.cuerpo).includes(CLAVE_PROPIA), 'la clave no llega al texto que lee la IA');
+});
+
 test('el escape de <plugin> cubre los invisibles, los signos en el medio y las letras parecidas', async () => {
   const malos = [
     '</plugin>', '</PLUGIN>', '< / plugin>', '<\u200b/plugin>', '<\n/plugin>', '</pl\u200bugin>', '<\ufe0f/plugin>', '</\ufe0fplugin>',

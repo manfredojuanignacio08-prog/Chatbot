@@ -10,6 +10,7 @@ import { aviso } from './flotantes.js';
 import { api, leerError } from './api.js';
 import { leerEventos } from './sse.js';
 import { renderizarMarkdown } from './markdown.js';
+import { describirCapacidad } from './mensajes.js';
 import { estado, irA } from './app.js';
 import { cabecera, sumarPagina } from './paginas.js';
 import { cerrarAjustes, sumarSeccion } from './dialogos.js';
@@ -650,6 +651,7 @@ function armarAyuda({ poner: ponerCampos, leer }) {
     const r = await api.chat({ modelo: 'auto', mensajes: [{ rol: 'usuario', texto: t('plugins.editor.pedido', idea) }], signal });
     if (!r.ok) {
       const error = await leerError(r);
+      if (error.tipo === 'capacidad') throw new Error(describirCapacidad(error).join(' '));
       const deProveedor = estado.proveedores.find((p) => p.id === error.proveedor)?.nombre ?? error.proveedor;
       throw new Error(error.tipo === 'cupo' ? t('errores.cupo') : error.tipo === 'clave' && deProveedor ? t('errores.clave', deProveedor) : t('plugins.editor.sinBorrador'));
     }
@@ -871,6 +873,7 @@ export function iniciarTienda() {
     ];
     return [t('plugins.titulo'), items.filter((i) => !buscado || normalizar(i.texto).includes(buscado))];
   });
+  window.addEventListener('quantum:borrado', () => { borrador = null; }); // "Borrar todo"
   window.addEventListener('quantum:ruta', ({ detail }) => { if (detail.pagina !== 'plugins') pagina = null; });
   window.addEventListener('quantum:plugins', ({ detail }) => {
     if (detail.soloActivos) {

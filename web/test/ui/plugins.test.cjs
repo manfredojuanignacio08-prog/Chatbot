@@ -7,12 +7,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
-const { iniciarServidor } = require('./servidor.cjs');
+const { iniciarServidor } = require('./servidor.cjs'); // con la CSP de public/_headers
+const { nuevoContexto } = require('./ayudas.cjs');
 
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-  + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const GPT120 = 'groq:openai/gpt-oss-120b';
-const CUPO = { mensaje: { usados: 3, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true };
+const CUPO = { mensaje: { usados: 3, limite: 40 } };
 const REPO = 'https://github.com/ana/skills';
 
 let servidor;
@@ -44,14 +43,16 @@ const sse = (texto) => ({
   body: `data: ${JSON.stringify({ choices: [{ delta: { content: texto } }] })}\n\ndata: [DONE]\n\n`,
 });
 
+const clavesDe = (h) => (h['x-quantum-claves'] ? Object.keys(JSON.parse(Buffer.from(h['x-quantum-claves'], 'base64').toString('utf8'))) : []);
+
 // Los errores de consola tienen que ser cero, salvo los de la red que la prueba simula (permitidos).
 async function abrirApp(fn, {
-  ancho = 1280, alto = 860, tema, hash = '', antes, claves, reducido = true, respuesta = 'Dale.', permitidos = null, contexto: opciones = {},
+  ancho = 1280, alto = 860, tema, hash = '', antes, claves, reducido = true, respuesta = 'Dale.', permitidos = null, contexto: opciones = {}, aceptado = true,
 } = {}) {
-  const contexto = await navegador.newContext({
+  const contexto = await nuevoContexto(navegador, {
     viewport: { width: ancho, height: alto }, deviceScaleFactor: 1, reducedMotion: reducido ? 'reduce' : 'no-preference',
     acceptDownloads: true, ...(tema ? { colorScheme: tema } : {}), ...opciones,
-  });
+  }, { aceptado });
   try {
     const pagina = await contexto.newPage();
     pagina.setDefaultTimeout(8000);
@@ -62,13 +63,11 @@ async function abrirApp(fn, {
     await pagina.route('**/api/cupo', (r) => r.fulfill({ json: CUPO }));
     await pagina.route('**/api/modelos-propios**', (r) => r.fulfill({ json: { modelos: [] } }));
     pagina.pedidos = [];
+    pagina.claves = []; // de quién eran las claves propias que llevó cada pedido
     await pagina.route('**/api/chat', async (r) => {
       pagina.pedidos.push(JSON.parse(r.request().postData()));
+      pagina.claves.push(clavesDe(r.request().headers()));
       await r.fulfill(typeof respuesta === 'function' ? respuesta(pagina.pedidos.length - 1) : sse(respuesta));
-    });
-    await pagina.route((u) => u.pathname === '/', async (r) => {
-      const resp = await r.fetch();
-      await r.fulfill({ response: resp, headers: { ...resp.headers(), 'content-security-policy': CSP } });
     });
     if (claves) await pagina.addInitScript((c) => localStorage.setItem('quantum.claves', JSON.stringify(c)), claves);
     if (antes) await antes(pagina);
@@ -411,6 +410,10 @@ test('agregar desde GitHub muestra la vista previa e instala', async () => {
     assert.equal(await pagina.locator('.plug').count(), 1);
     assert.deepEqual(await activos(pagina), [], 'instalar no lo prende');
     await tarjeta(pagina, 'Poeta').getByRole('switch').click();
+    await pagina.waitForFunction(async () => { // recién cuando quedó guardado
+      const { almacenDeLaApp } = await import('/js/almacen.js');
+      return (await (await almacenDeLaApp()).plugins.listar()).some((p) => p.activo);
+    });
     await pagina.reload();
     await listo(pagina);
     await pagina.locator('#b-nuevo').click();
@@ -583,6 +586,114 @@ test('"Ayudame a escribirlo" pide un borrador a Auto y completa los campos sin g
   }, { hash: '#/plugins', permitidos: /Failed to load resource/, respuesta: () => ({ status: 429, json: { error: 'cupo', mensaje: 'x' } }) });
 });
 
+test('"Ayudame a escribirlo" sigue la regla de las claves: viaja solo la que Auto puede usar, y ninguna a GitHub', async () => {
+  const pedir = async (pagina) => {
+    await pagina.getByRole('button', { name: 'Crear plugin' }).click();
+    await dialogo(pagina).getByLabel('Contame qué querés que haga').fill('recetas');
+    await dialogo(pagina).getByRole('button', { name: 'Ayudame a escribirlo' }).click();
+    await dialogo(pagina).getByText('Listo. Revisalo').waitFor();
+  };
+  const respuesta = '---\nname: Recetas\ndescription: cuando cocino\n---\n\n# Recetas';
+  // Google y xAI no están entre las que usa Auto; de las otras dos va la primera de su lista.
+  const casos = [[{ google: 'AIza-prueba', xai: 'xai-prueba', openrouter: 'sk-or-prueba', deepseek: 'sk-prueba' }, ['deepseek']], [{ google: 'AIza-prueba' }, []]];
+  for (const [claves, van] of casos) {
+    await abrirApp(async (pagina) => {
+      const github = await simularGitHub(pagina, VISTA);
+      await pedir(pagina);
+      assert.deepEqual(pagina.claves, [van]);
+      await pagina.keyboard.press('Escape');
+      await pagina.getByRole('button', { name: 'Agregar desde GitHub' }).click();
+      await dialogo(pagina).getByLabel('Link del repositorio').fill('github.com/ana/skills');
+      await pagina.keyboard.press('Enter');
+      await dialogo(pagina).getByText('Poeta', { exact: true }).waitFor();
+      assert.equal(github[0].encabezados['x-quantum-claves'], undefined);
+      // Un mensaje con plugins y Auto sigue la misma regla.
+      await pagina.keyboard.press('Escape');
+      await tarjeta(pagina, 'Tutor paso a paso').getByRole('switch').click();
+      await pagina.locator('#b-nuevo').click();
+      assert.equal((await mandar(pagina, 'hola')).plugins.length, 1);
+      assert.deepEqual(pagina.claves, [van, van]);
+    }, { hash: '#/plugins', claves, respuesta });
+  }
+});
+
+test('"Ayudame a escribirlo" explica cuando las IAs gratis no tienen lugar', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.getByRole('button', { name: 'Crear plugin' }).click();
+    const d = dialogo(pagina);
+    await d.getByLabel('Contame qué querés que haga').fill('recetas');
+    await d.getByRole('button', { name: 'Ayudame a escribirlo' }).click();
+    await d.getByText('Por hoy se llenaron las IAs gratis que usa Auto. Su capacidad es una sola para todas las personas que usan Quantum.').waitFor();
+    assert.match(await d.locator('.ayuda-ia .dlg-estado').textContent(), /Vuelve a haber lugar a las \d\d:\d\d, o antes\./);
+  }, {
+    hash: '#/plugins', permitidos: /Failed to load resource/,
+    respuesta: () => ({ status: 503, json: { error: 'capacidad', mensaje: 'x', hoy: true, renueva: '2026-12-23T00:00:00.000Z' } }),
+  });
+});
+
+// ---- con la Bienvenida, las IAs retiradas y Borrar todo ----
+
+test('la primera vez, con un link a la tienda: después de aceptar andan "Usar ahora", la / y "Probar en un chat nuevo"', async () => {
+  await abrirApp(async (pagina) => {
+    const abierta = () => pagina.evaluate(() => document.getElementById('bienvenida').open);
+    assert.equal(await abierta(), true);
+    await pagina.keyboard.press('/');
+    assert.equal(await pagina.locator('#comandos:popover-open').count(), 0, 'atrás del diálogo no pasa nada');
+    await pagina.locator('#acepto').check();
+    await pagina.locator('#b-empezar').click();
+    assert.equal(await abierta(), false);
+    await tarjeta(pagina, 'Tutor paso a paso').getByRole('button', { name: /Desinstalar$/ }).click();
+    await tarjeta(pagina, 'Tutor paso a paso').getByRole('button', { name: 'Instalar Tutor paso a paso' }).click();
+    await pagina.locator('#aviso').getByRole('button', { name: 'Usar ahora' }).click();
+    await pagina.locator('#inicio').waitFor();
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 1);
+    await pagina.locator('#texto').fill('/plan');
+    await pagina.locator('#comandos [role="option"]').first().waitFor();
+    await pagina.keyboard.press('Enter');
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 2);
+    await pagina.locator('#barra [data-pagina="plugins"]').click();
+    await pagina.getByRole('button', { name: 'Crear plugin' }).click();
+    await dialogo(pagina).getByLabel('Nombre').fill('Pirata');
+    await dialogo(pagina).getByLabel('Instrucciones').fill('Hablá como pirata.');
+    await dialogo(pagina).getByRole('button', { name: 'Probar en un chat nuevo' }).click();
+    await pagina.locator('#inicio').waitFor();
+    assert.equal((await mandar(pagina, 'hola')).plugins.length, 3);
+    assert.equal(await abierta(), false);
+  }, { hash: '#/plugins', aceptado: false });
+});
+
+test('en un chat con una IA que ya no está, los plugins viajan con Auto y "Probar en un chat nuevo" no la arrastra', async () => {
+  const retirada = CATALOGO.retirados[0].id;
+  await abrirApp(async (pagina) => {
+    await pagina.evaluate(async (modelo) => {
+      const { almacenDeLaApp } = await import('/js/almacen.js');
+      await (await almacenDeLaApp()).chats.guardar({
+        id: 'viejo', titulo: 'Viejo', creado: 1, actualizado: 1, proyectoId: null, anclado: false, archivado: false, modelo,
+        mensajes: [{ id: 'u', rol: 'usuario', texto: 'hola', fecha: 1 }, { id: 'a', rol: 'asistente', texto: 'Hola.', fecha: 2, modelo, origen: 'manual', pedido: modelo }],
+      });
+    }, retirada);
+    await conPlugins(pagina, delPaquete('tutor'));
+    await pagina.evaluate(() => { location.hash = '#/chat/viejo'; });
+    await aviso(pagina, 'La IA de este chat ya no está disponible: responde Auto');
+    // La / anda igual en ese chat y no cambia la IA.
+    await pagina.locator('#texto').fill('/plan');
+    await pagina.locator('#comandos [role="option"]').first().waitFor();
+    await pagina.keyboard.press('Enter');
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 2);
+    const pedido = await mandar(pagina, 'seguí');
+    assert.equal(pedido.modelo, 'auto');
+    assert.equal(pedido.plugins.length, 2);
+    await pagina.locator('#barra [data-pagina="plugins"]').click();
+    await pagina.getByRole('button', { name: 'Crear plugin' }).click();
+    await dialogo(pagina).getByLabel('Nombre').fill('Pirata');
+    await dialogo(pagina).getByLabel('Instrucciones').fill('Hablá como pirata.');
+    await dialogo(pagina).getByRole('button', { name: 'Probar en un chat nuevo' }).click();
+    await pagina.locator('#inicio').waitFor();
+    const nuevo = await mandar(pagina, 'hola');
+    assert.deepEqual([nuevo.modelo, nuevo.plugins.length, nuevo.mensajes.length], ['auto', 3, 1]);
+  });
+});
+
 test('exportar e importar un .md', async () => {
   await abrirApp(async (pagina) => {
     await tarjeta(pagina, 'Tutor paso a paso').getByRole('button', { name: 'Tutor paso a paso', exact: true }).click();
@@ -640,12 +751,24 @@ test('borrar todo saca los plugins creados y apaga los del paquete', async () =>
     await dialogo(pagina).getByLabel('Instrucciones').fill('x');
     await dialogo(pagina).getByRole('button', { name: 'Probar en un chat nuevo' }).click();
     await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 1);
+    // Uno a medio escribir, sin guardar, también se va.
+    await pagina.locator('#barra [data-pagina="plugins"]').click();
+    await pagina.getByRole('button', { name: 'Crear plugin' }).click();
+    await dialogo(pagina).getByLabel('Instrucciones').fill('algo mío');
+    await pagina.keyboard.press('Escape');
     await pagina.keyboard.press('Control+,');
     await pagina.locator('#ajustes').getByRole('tab', { name: 'Privacidad y datos' }).click();
     await pagina.locator('#ajustes').getByRole('button', { name: 'Borrar todo…' }).click();
     await pagina.locator('#ajustes').getByRole('button', { name: 'Sí, borrar todo' }).click();
     await pagina.waitForFunction(() => document.querySelector('#n-plugins').textContent === '17');
     assert.deepEqual(await activos(pagina), []);
+    await pagina.locator('#barra [data-pagina="plugins"]').click();
+    await pagina.getByRole('button', { name: 'Crear plugin' }).click();
+    assert.equal(await dialogo(pagina).getByLabel('Instrucciones').inputValue(), '');
+    await pagina.keyboard.press('Escape');
+    await pagina.locator('#b-nuevo').click();
+    await pagina.locator('#texto').fill('/mio');
+    assert.equal(await pagina.locator('#comandos:popover-open').count(), 0, 'el comando del borrado ya no está');
     await pagina.reload();
     await listo(pagina);
     assert.equal(await pagina.locator('#n-plugins').textContent(), '17');

@@ -1054,6 +1054,7 @@ async function borrarTodo(boton) {
   window.dispatchEvent(new CustomEvent('quantum:chats', { detail: {} }));
   window.dispatchEvent(new CustomEvent('quantum:proyectos'));
   recargarPlugins();
+  window.dispatchEvent(new CustomEvent('quantum:borrado')); // lo que quedó a medio escribir
   pintarPastillaClave(restoDelCupo()?.resto === 0);
   aviso(t('privacidad.borrado'));
 }
