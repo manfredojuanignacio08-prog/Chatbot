@@ -1,51 +1,78 @@
 // Catálogo único de proveedores y modelos. Verificado contra la documentación oficial (2026-12-09).
 
-const propio = (nombre, base, linkClave, desbloquea, recomendado, tipo = 'openai') => ({
-  nombre, tipo, base, casa: false, linkClave, desbloquea, recomendado,
+// tope: el parámetro donde cada proveedor recibe el largo máximo de la respuesta, según su documentación oficial
+// (revisada el 2026-12-22). Va uno solo: OpenAI rechaza max_tokens en los modelos que piensan, y otros no
+// aceptan los dos juntos. La documentación de Google no nombra ninguno: sigue max_tokens, el que ya andaba.
+//   openai      github.com/openai/openai-openapi (CreateChatCompletionRequest)
+//   xai         docs.grok.com/developers/rest-api-reference/inference/chat-completions
+//   moonshot    platform.kimi.ai/docs/api/chat             minimax    platform.minimax.io/docs/api-reference/text-openai-api
+//   alibaba     alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions
+//   perplexity  docs.perplexity.ai/api-reference/gateway-chat-completions-post
+//   groq        console.groq.com/docs/api-reference        cerebras   inference-docs.cerebras.ai/api-reference/chat-completions
+//   anthropic   platform.claude.com/docs/en/api/messages   deepseek   api-docs.deepseek.com/api/create-chat-completion
+//   zai         docs.z.ai/api-reference/llm/chat-completion           mistral   docs.mistral.ai/api/endpoint/chat
+//   cohere      docs.cohere.com/docs/compatibility-api     nvidia     docs.api.nvidia.com/nim/reference
+//   openrouter  openrouter.ai/docs/api-reference/parameters (acepta los dos)
+//   together    docs.together.ai/reference/chat-completions-1
+//   fireworks   docs.fireworks.ai/api-reference/post-chatcompletions (acepta los dos)
+//   huggingface huggingface.co/docs/inference-providers/tasks/chat-completion
+const NUEVO = 'max_completion_tokens';
+const VIEJO = 'max_tokens';
+
+const propio = (nombre, base, linkClave, desbloquea, recomendado, tope, tipo = 'openai') => ({
+  nombre, tipo, base, casa: false, linkClave, desbloquea, recomendado, tope,
 });
 
+// El largo máximo de una respuesta, en tokens. En los modelos que piensan, lo que piensan sale de ahí.
+export const MAX_RESPUESTA = { casa: 2048, propia: 8192 };
+
 export const PROVEEDORES = {
-  groq: { nombre: 'Groq', tipo: 'openai', base: 'https://api.groq.com/openai/v1', casa: true, secreto: 'GROQ_API_KEY' },
+  groq: { nombre: 'Groq', tipo: 'openai', base: 'https://api.groq.com/openai/v1', casa: true, secreto: 'GROQ_API_KEY', tope: NUEVO },
   cloudflare: { nombre: 'Cloudflare Workers AI', tipo: 'workers-ai', casa: true },
 
   openai: propio('OpenAI', 'https://api.openai.com/v1', 'https://platform.openai.com/api-keys',
-    'GPT y los modelos de OpenAI', 'gpt-6.2-astra'),
+    'GPT y los modelos de OpenAI', 'gpt-6.2-astra', NUEVO),
   anthropic: propio('Anthropic (Claude)', 'https://api.anthropic.com/v1', 'https://platform.claude.com/settings/keys',
-    'Claude, el de Anthropic', 'claude-sonnet-5-5', 'anthropic'),
+    'Claude, el de Anthropic', 'claude-sonnet-5-5', VIEJO, 'anthropic'),
   google: propio('Google (Gemini)', 'https://generativelanguage.googleapis.com/v1beta/openai',
-    'https://aistudio.google.com/apikey', 'Gemini con tu propia cuota de Google', 'gemini-3.8-flash'),
+    'https://aistudio.google.com/apikey', 'Gemini con tu propia cuota de Google', 'gemini-3.8-flash', VIEJO),
   xai: propio('xAI (Grok)', 'https://api.x.ai/v1', 'https://console.x.ai/team/default/api-keys',
-    'Grok, el de xAI', 'grok-4.7'),
+    'Grok, el de xAI', 'grok-4.7', NUEVO),
   deepseek: propio('DeepSeek', 'https://api.deepseek.com', 'https://platform.deepseek.com/api_keys',
-    'DeepSeek directo, razonar y programar', 'deepseek-flash'),
+    'DeepSeek directo, razonar y programar', 'deepseek-flash', VIEJO),
   moonshot: propio('Moonshot (Kimi)', 'https://api.moonshot.ai/v1', 'https://platform.kimi.ai/console/api-keys',
-    'Kimi, para tareas largas', 'kimi-k3.1-pro'),
+    'Kimi, para tareas largas', 'kimi-k3.1-pro', NUEVO),
   zai: propio('Z.ai (GLM)', 'https://api.z.ai/api/paas/v4', 'https://z.ai/manage-apikey/apikey-list',
-    'GLM, los modelos de Z.ai', 'glm-5.4'),
+    'GLM, los modelos de Z.ai', 'glm-5.4', VIEJO),
   alibaba: propio('Alibaba (Qwen)', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
-    'https://modelstudio.console.alibabacloud.com/model/settings/api-key', 'Qwen, los modelos de Alibaba', 'qwen4-max'),
+    'https://modelstudio.console.alibabacloud.com/model/settings/api-key', 'Qwen, los modelos de Alibaba', 'qwen4-max', NUEVO),
   minimax: propio('MiniMax', 'https://api.minimax.io/v1', 'https://platform.minimax.io/user-center/basic-information/interface-key',
-    'Los modelos de MiniMax', 'MiniMax-M4'),
+    'Los modelos de MiniMax', 'MiniMax-M4', NUEVO),
   mistral: propio('Mistral', 'https://api.mistral.ai/v1', 'https://console.mistral.ai',
-    'Mistral, el europeo', 'mistral-medium-latest'),
+    'Mistral, el europeo', 'mistral-medium-latest', VIEJO),
   cohere: propio('Cohere', 'https://api.cohere.ai/compatibility/v1', 'https://dashboard.cohere.com/api-keys',
-    'Command, los modelos de Cohere', 'command-a-plus-05-2026'),
+    'Command, los modelos de Cohere', 'command-a-plus-05-2026', VIEJO),
   perplexity: propio('Perplexity', 'https://api.perplexity.ai/orchestrator/v1', 'https://console.perplexity.ai/project/keys',
-    'Perplexity, con búsqueda en la web', 'perplexity/glm-5.3'),
+    'Perplexity, con búsqueda en la web', 'perplexity/glm-5.3', NUEVO),
   openrouter: propio('OpenRouter', 'https://openrouter.ai/api/v1', 'https://openrouter.ai/keys',
-    'Cientos de modelos con una sola clave', '~openai/gpt-sol-latest'),
+    'Cientos de modelos con una sola clave', '~openai/gpt-sol-latest', VIEJO),
   nvidia: propio('NVIDIA', 'https://integrate.api.nvidia.com/v1', 'https://build.nvidia.com/meta/llama-3_1-8b-instruct',
-    'Modelos abiertos en la nube de NVIDIA', 'nvidia/nemotron-3-super-120b-a12b'),
-  'groq-propia': propio('Groq (tu clave)', 'https://api.groq.com/openai/v1', 'https://console.groq.com/keys',
-    'Todos los modelos de Groq, sin los topes de la casa', 'openai/gpt-oss-120b'),
+    'Modelos abiertos en la nube de NVIDIA', 'nvidia/nemotron-3-super-120b-a12b', VIEJO),
+  // Con una clave gratis, Groq deja 8.000 tokens por minuto contando la entrada y el largo pedido: con 8.192 no
+  // entraría nada.
+  'groq-propia': {
+    ...propio('Groq (tu clave)', 'https://api.groq.com/openai/v1', 'https://console.groq.com/keys',
+      'Todos los modelos de Groq, sin los topes de la casa', 'openai/gpt-oss-120b', NUEVO),
+    maxRespuesta: 4096,
+  },
   cerebras: propio('Cerebras', 'https://api.cerebras.ai/v1', 'https://cloud.cerebras.ai',
-    'Respuestas rapidísimas con Cerebras', 'gpt-oss-120b'),
+    'Respuestas rapidísimas con Cerebras', 'gpt-oss-120b', NUEVO),
   together: propio('Together AI', 'https://api.together.ai/v1', 'https://api.together.ai/settings/projects/~current/api-keys',
-    'Modelos abiertos en Together', 'MiniMaxAI/MiniMax-M3.1-Flash'),
+    'Modelos abiertos en Together', 'MiniMaxAI/MiniMax-M3.1-Flash', VIEJO),
   fireworks: propio('Fireworks AI', 'https://api.fireworks.ai/inference/v1', 'https://app.fireworks.ai/settings/users/api-keys',
-    'Modelos abiertos en Fireworks', 'accounts/fireworks/models/glm-5p3-flash'),
+    'Modelos abiertos en Fireworks', 'accounts/fireworks/models/glm-5p3-flash', VIEJO),
   huggingface: propio('Hugging Face', 'https://router.huggingface.co/v1', 'https://huggingface.co/settings/tokens',
-    'Miles de modelos abiertos con tu token', 'deepseek-ai/DeepSeek-V4.1-Flash'),
+    'Miles de modelos abiertos con tu token', 'deepseek-ai/DeepSeek-V4.1-Flash', VIEJO),
 };
 
 const T = ['texto'];
@@ -120,9 +147,9 @@ export const CADENAS_AUTO = {
 // prometa más de lo que hace.
 export const PROPIOS_PARA_CODIGO = ['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter'];
 
-// Para GET /api/modelos: nunca expone el nombre del secreto.
+// Para GET /api/modelos: nunca expone el nombre del secreto, ni lo que solo usa el Worker.
 export function catalogoPublico() {
-  const proveedores = Object.entries(PROVEEDORES).map(([id, { secreto, ...resto }]) => ({ id, ...resto }));
+  const proveedores = Object.entries(PROVEEDORES).map(([id, { secreto, tope, maxRespuesta, ...resto }]) => ({ id, ...resto }));
   const cadenas = Object.fromEntries(Object.entries(CADENAS_AUTO).map(([intencion, ids]) => [intencion, [...ids]]));
   // Lo que Auto prueba de verdad, con los respaldos: lo muestra el "por qué".
   const recorridos = Object.fromEntries(Object.entries(CADENAS_AUTO).map(([intencion, ids]) => [

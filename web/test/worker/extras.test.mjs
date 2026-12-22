@@ -96,3 +96,15 @@ test('fallas del proveedor dan 502 proveedor y nunca devuelven la clave', async 
   assert.equal(r401.status, 401);
   assert.ok(!(await r401.text()).includes('sk-secreta-123'));
 });
+
+test('modelos-propios: Google avisa una clave mala con un 400, y también es "clave"; otro 400 es del proveedor', async () => {
+  const con = (texto) => pedirA(crearEntorno({ fetchSimulado: async () => new Response(texto, { status: 400 }) }), '/api/modelos-propios?proveedor=google', {
+    'x-quantum-claves': btoa(JSON.stringify({ google: 'x' })),
+  });
+  const mala = await con('{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}');
+  assert.equal(mala.status, 401);
+  assert.equal((await mala.json()).error, 'clave');
+  const otro = await con('{"error":{"message":"interno"}}');
+  assert.equal(otro.status, 502);
+  assert.doesNotMatch(await otro.text(), /interno/);
+});

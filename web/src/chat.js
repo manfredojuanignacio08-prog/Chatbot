@@ -5,14 +5,13 @@ import {
 } from './cupo.js';
 import { leerClaves } from './claves.js';
 import { ErrorLectura, leerJson } from './entrada.js';
-import { CATALOGO, conRespaldos, neuronasPara, PROVEEDORES } from './modelos.js';
+import { CATALOGO, conRespaldos, MAX_RESPUESTA, neuronasPara, PROVEEDORES } from './modelos.js';
 import { ErrorProveedor, pedir } from './proveedores.js';
 import { errorJson } from './respuestas.js';
 import { bloqueDePlugins, revisarPlugins } from './plugins.js';
 
 export const SISTEMA_BASE = 'Sos Quantum, un asistente para tareas de trabajo del día a día: código, ideas, textos y diseño simple. Respondé en español rioplatense, claro y directo, con ejemplos cuando ayuden. Si no sabés algo, decilo. Usá Markdown.';
 
-const MAX_TOKENS = 2048;
 const MAX_INSTRUCCIONES = 4000;
 const MAX_CUERPO = 1024 * 1024; // bytes: lo más grande que manda la app no llega a la mitad
 const MAX_MENSAJES = 200;
@@ -196,6 +195,19 @@ function errorRetirada({ fallas, elegido }) {
   return errorJson('retirada', 'Esa IA ya no está disponible gratis. Probá con otra.', 410, { modelo: elegido });
 }
 
+// El motivo es uno de la lista de proveedores.js; lo que contestó el proveedor no se cuenta.
+const MOTIVOS_PROPIA = {
+  sinCredito: (n) => `Tu cuenta de ${n} no tiene crédito.`,
+  limite: (n) => `Tu clave de ${n} llegó a su límite por ahora.`,
+  modeloNoDisponible: (n) => `Tu clave de ${n} no puede usar ese modelo.`,
+  otro: (n) => `${n} no pudo responder con tu clave.`,
+};
+function errorPropia(proveedor, motivo) {
+  return errorJson('propia', MOTIVOS_PROPIA[motivo](PROVEEDORES[proveedor].nombre), 502, { proveedor, motivo });
+}
+
+const topeDe = (paso) => (paso.casa ? MAX_RESPUESTA.casa : PROVEEDORES[paso.proveedor].maxRespuesta ?? MAX_RESPUESTA.propia);
+
 function claveDe(paso, claves, env) {
   if (!paso.casa) return claves.get(paso.proveedor);
   const { secreto } = PROVEEDORES[paso.proveedor];
@@ -316,7 +328,7 @@ async function responder(request, env) {
         modelo: paso.modelo,
         sistema,
         mensajes,
-        maxTokens: MAX_TOKENS,
+        maxTokens: topeDe(paso),
         signal,
         env,
         fetchImpl,
@@ -334,15 +346,17 @@ async function responder(request, env) {
       };
       if (paso.casa) encabezados['x-quantum-proveedor'] = paso.proveedor; // dónde anduvo: puede ser el respaldo
       if (intencion) encabezados['x-quantum-intencion'] = intencion;
+      if (propiaFallo) encabezados['x-quantum-propia-fallo'] = propiaFallo;
       if (recortado || pedido.faltan) encabezados['x-quantum-recortado'] = '1';
       return new Response(respuesta.body, { status: 200, headers: encabezados });
     } catch (e) {
       await devolverReserva();
-      if (!paso.casa && e instanceof ErrorProveedor && (e.estado === 401 || e.estado === 403)) {
-        await devolverMensaje();
+      const motivoPropia = !paso.casa && ((e instanceof ErrorProveedor && e.motivo) || 'otro');
+      if (motivoPropia === 'clave') {
         const { nombre } = PROVEEDORES[paso.proveedor];
         return errorJson('clave', `Tu clave de ${nombre} no funciona.`, 401, { proveedor: paso.proveedor });
       }
+      if (motivoPropia && pedido.modelo !== 'auto') return errorPropia(paso.proveedor, motivoPropia);
       primeroQueFallo ??= paso;
       if (paso.casa) fallas.push(e instanceof ErrorProveedor ? { limite: e.limite, espera: e.espera } : { limite: null });
       else propiaFallo = paso.proveedor;

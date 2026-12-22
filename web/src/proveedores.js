@@ -1,7 +1,8 @@
 // Adaptadores de proveedores: envían el pedido y devuelven el Response en streaming sin tocarlo.
-import { PROVEEDORES } from './modelos.js';
+import { MAX_RESPUESTA, PROVEEDORES } from './modelos.js';
 
 const MAX_DETALLE = 300;
+const MAX_LEIDO = 4000; // de lo que contesta un proveedor al fallar: el código suele venir después del mensaje
 // Los modelos de Groq que piensan, salvo GPT-OSS (que no acepta reasoning_format y ya lo manda aparte):
 // si no se pide 'parsed', lo que piensan llega entre etiquetas <think> dentro del texto. Según Groq, Qwen
 // con el esfuerzo por defecto no devuelve lo que piensa; se pide igual, por si lo hace.
@@ -33,6 +34,29 @@ function limiteDe(proveedor, estado, detalle) {
   return estado === 429 ? 'momento' : null;
 }
 
+// Por qué no anduvo una clave propia, en una palabra segura: lo que contestó el proveedor no sale del Worker.
+// Los códigos y los textos son los que documenta cada uno. "You exceeded your current quota" a secas no alcanza
+// para decir que falta crédito: Google usa esa misma frase para el límite por minuto de una clave gratis.
+const SIN_CREDITO = new RegExp([
+  'insufficient[_ ](?:quota|balance|credits?|funds)', 'credit[_ ]balance[_ ](?:exhausted|is too low)', 'exceeded_current_quota', 'billing_error',
+  "(?:doesn't|does not) have any credits", 'used all available credits', 'credits? (?:are|is) depleted', 'spending[_ ]limit', 'arrearage', 'freetieronly',
+].join('|'), 'i');
+const CLAVE_MALA = /(?:invalid|incorrect)[_ ]api[_ ]key|api key not valid/i;
+const SIN_MODELO = new RegExp([
+  'model_not_(?:found|supported)', 'unknown model', 'not a valid model', 'invalid model', 'model\\b.{0,200}\\b(?:does not exist|decommissioned|deprecated)',
+  '(?:does not|doesn.t|can.t|cannot) (?:have )?access (?:to )?(?:the )?(?:requested )?model',
+].join('|'), 'i');
+const OTRA_PROHIBICION = /unsupported_country|moderation|flagged/i;
+
+export function motivoDe(estado, texto) {
+  if (estado === 402 || (estado >= 400 && estado < 500 && SIN_CREDITO.test(texto))) return 'sinCredito';
+  if (estado === 401 || (estado === 400 && CLAVE_MALA.test(texto))) return 'clave';
+  if (estado === 404 || estado === 410 || ((estado === 400 || estado === 403) && SIN_MODELO.test(texto))) return 'modeloNoDisponible';
+  if (estado === 403) return OTRA_PROHIBICION.test(texto) ? 'otro' : 'clave';
+  if (estado === 429 || (estado === 413 && /tokens per minute|\bTPM\b/i.test(texto))) return 'limite';
+  return 'otro';
+}
+
 // Los segundos de retry-after, solo si son razonables (hasta un día). Si no, null.
 function esperaDe(res) {
   const crudo = res.headers.get('retry-after') ?? '';
@@ -41,13 +65,17 @@ function esperaDe(res) {
 }
 
 export class ErrorProveedor extends Error {
-  constructor(proveedor, estado, detalle, espera = null) {
+  constructor(proveedor, estado, texto, espera = null) {
+    const detalle = String(texto).slice(0, MAX_DETALLE);
     super(`${proveedor} ${estado}: ${detalle}`);
     this.name = 'ErrorProveedor';
     this.proveedor = proveedor;
     this.estado = estado;
     this.detalle = detalle;
-    this.limite = limiteDe(proveedor, estado, String(detalle));
+    this.limite = limiteDe(proveedor, estado, detalle);
+    this.motivo = motivoDe(estado, String(texto));
+    // El modelo acepta respuestas más cortas que la pedida.
+    this.topeAlto = estado === 400 && /max_(?:completion_|output_)?tokens/i.test(texto);
     this.espera = espera;
   }
 }
@@ -64,12 +92,12 @@ async function enviar(proveedor, fetchImpl, url, init) {
   try {
     res = await fetchImpl(url, init);
   } catch (e) {
-    throw new ErrorProveedor(proveedor, 0, String(e?.message ?? e).slice(0, MAX_DETALLE));
+    throw new ErrorProveedor(proveedor, 0, String(e?.message ?? e));
   }
   if (!res.ok) {
     let detalle = '';
     try {
-      detalle = (await res.text()).slice(0, MAX_DETALLE);
+      detalle = (await res.text()).slice(0, MAX_LEIDO);
     } catch {
       // cuerpo ilegible: se usa el texto de estado
     }
@@ -86,7 +114,7 @@ export function pedirOpenAICompat({
     method: 'POST',
     headers: { authorization: `Bearer ${clave}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: modelo, messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens, ...extras,
+      model: modelo, messages: aMensajesOpenAI(sistema, mensajes), stream: true, [PROVEEDORES[proveedor].tope]: maxTokens, ...extras,
     }),
     signal,
   });
@@ -119,7 +147,7 @@ export async function pedirWorkersAI({ ai, modelo, sistema, mensajes, maxTokens,
   } catch (e) {
     // Si igual contestó después de cortar, se suelta el streaming.
     if (signal?.aborted) corrida?.then((f) => f?.cancel?.()).catch(() => {});
-    throw new ErrorProveedor('cloudflare', 0, String(e?.message ?? e).slice(0, MAX_DETALLE));
+    throw new ErrorProveedor('cloudflare', 0, String(e?.message ?? e));
   }
   return new Response(flujo, { headers: { 'content-type': 'text/event-stream' } });
 }
@@ -128,10 +156,14 @@ export async function pedir({ proveedor, clave, modelo, sistema, mensajes, maxTo
   const def = PROVEEDORES[proveedor];
   if (!def) throw new Error(`Proveedor desconocido: ${proveedor}`);
   if (def.tipo === 'workers-ai') return pedirWorkersAI({ ai: env.AI, modelo, sistema, mensajes, maxTokens, signal });
-  if (def.tipo === 'anthropic') {
-    return pedirAnthropic({ clave, modelo, sistema, mensajes, maxTokens, signal, fetchImpl });
+  const conTope = (tope) => (def.tipo === 'anthropic'
+    ? pedirAnthropic({ clave, modelo, sistema, mensajes, maxTokens: tope, signal, fetchImpl })
+    : pedirOpenAICompat({ proveedor, base: def.base, clave, modelo, sistema, mensajes, maxTokens: tope, signal, fetchImpl }));
+  try {
+    return await conTope(maxTokens);
+  } catch (e) {
+    // Con clave propia se puede elegir cualquier modelo, y algunos aceptan menos: se prueba una vez más, más corto.
+    if (def.casa || !e.topeAlto || maxTokens <= MAX_RESPUESTA.casa) throw e;
+    return conTope(MAX_RESPUESTA.casa);
   }
-  return pedirOpenAICompat({
-    proveedor, base: def.base, clave, modelo, sistema, mensajes, maxTokens, signal, fetchImpl,
-  });
 }

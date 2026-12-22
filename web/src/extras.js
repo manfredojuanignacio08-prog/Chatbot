@@ -2,6 +2,7 @@
 import { leerClaves } from './claves.js';
 import { diaUTC, estadoCupo, quienEs } from './cupo.js';
 import { PROVEEDORES } from './modelos.js';
+import { motivoDe } from './proveedores.js';
 import { errorJson, json } from './respuestas.js';
 
 const MAX_MODELOS = 200;
@@ -36,7 +37,9 @@ export async function manejarModelosPropios(request, env) {
   } catch {
     return errorProveedor(proveedor.nombre);
   }
-  if (respuesta.status === 401 || respuesta.status === 403) {
+  // Google avisa una clave mala con un 400.
+  const claveMala = respuesta.status === 400 && motivoDe(400, (await respuesta.text().catch(() => '')).slice(0, 4000)) === 'clave';
+  if (claveMala || respuesta.status === 401 || respuesta.status === 403) {
     return errorJson('clave', `${proveedor.nombre} no aceptó tu clave.`, 401, { proveedor: id });
   }
   if (!respuesta.ok) return errorProveedor(proveedor.nombre);

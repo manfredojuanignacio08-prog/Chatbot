@@ -115,7 +115,7 @@ test('auto con "hola" responde con gpt-oss-20b y motivo "para responder rápido"
   assert.deepEqual(llamadas.map((l) => l.url), [URL_GROQ]);
   assert.equal(llamadas[0].encabezados.authorization, 'Bearer gsk_prueba');
   assert.equal(llamadas[0].cuerpo.model, 'openai/gpt-oss-20b');
-  assert.equal(llamadas[0].cuerpo.max_tokens, 2048);
+  assert.equal(llamadas[0].cuerpo.max_completion_tokens, 2048);
   assert.deepEqual(llamadas[0].cuerpo.messages, [
     { role: 'system', content: SISTEMA_BASE },
     { role: 'user', content: 'hola' },
@@ -634,7 +634,8 @@ test('si la clave propia que probó Auto también falló, el aviso lo cuenta; un
   assert.deepEqual([auto.error, auto.hoy, auto.propiaFallo], ['capacidad', false, true]);
   const aMano = await enviar(env, { ...hola, modelo: 'deepseek:deepseek-flash' }, conClave);
   assert.equal(aMano.status, 502);
-  assert.equal((await aMano.json()).error, 'proveedor');
+  const propia = await aMano.json();
+  assert.deepEqual([propia.error, propia.proveedor, propia.motivo], ['propia', 'deepseek', 'limite']);
 });
 
 test('una IA de la casa que retiraron o pasaron al plan pago: Auto la saltea; elegida a mano, lo dice y no se descuenta', async () => {
@@ -824,6 +825,64 @@ test('Auto: si la clave propia falla y ya no quedan mensajes gratis, el 429 cuen
   assert.match(datos.mensaje, /DeepSeek.*cupo gratis/);
   assert.ok(!JSON.stringify(datos).includes(CLAVE_PROPIA));
   assert.deepEqual(llamadas.map((l) => l.url), [URL_DEEPSEEK]);
+});
+
+test('un modelo propio elegido a mano que falla dice el proveedor y un motivo seguro, nunca lo que contestó', async () => {
+  const eco = `detalle interno org-123 ${CLAVE_PROPIA}`;
+  for (const [estado, texto, motivo] of [
+    [429, 'insufficient_quota', 'sinCredito'], [402, '', 'sinCredito'], [429, 'Rate limit', 'limite'], [404, 'no such model', 'modeloNoDisponible'],
+    [500, '', 'otro'], [400, 'roles must alternate', 'otro'],
+  ]) {
+    const { llamadas, fetchSimulado } = simular({ [URL_OPENAI]: falla(estado, `${texto} ${eco}`), [URL_GROQ]: sse });
+    const env = crearEntorno({ fetchSimulado });
+    const r = await enviar(env, { ...hola, modelo: 'openai:gpt-x' }, { 'x-quantum-claves': claves({ openai: CLAVE_PROPIA }) });
+    assert.equal(r.status, 502, motivo);
+    const cuerpo = await r.text();
+    const datos = JSON.parse(cuerpo);
+    assert.deepEqual([datos.error, datos.proveedor, datos.motivo, typeof datos.mensaje], ['propia', 'openai', motivo, 'string']);
+    assert.deepEqual(Object.keys(datos).sort(), ['error', 'mensaje', 'motivo', 'proveedor']);
+    assert.ok(!cuerpo.includes('org-123') && !cuerpo.includes(CLAVE_PROPIA));
+    assert.deepEqual(llamadas.map((l) => l.url), [URL_OPENAI]);
+    assert.deepEqual([await usadosDe(env, 'intento'), await usadosDe(env, 'mensaje')], [0, 0]);
+  }
+  // Una clave mala sigue siendo 401 "clave", también cuando el proveedor avisa con un 400 (Google).
+  const { fetchSimulado } = simular({ [URL_GOOGLE]: falla(400, '{"error":{"message":"API key not valid. Please pass a valid API key."}}') });
+  const mala = await enviar(crearEntorno({ fetchSimulado }), { ...hola, modelo: 'google:g' }, { 'x-quantum-claves': claves({ google: 'x' }) });
+  assert.equal(mala.status, 401);
+  assert.deepEqual([(await mala.clone().json()).error, (await mala.json()).proveedor], ['clave', 'google']);
+});
+
+test('si la clave propia de Auto falla y responde una de la casa, un encabezado dice cuál falló', async () => {
+  const { fetchSimulado } = simular({ [URL_DEEPSEEK]: falla(402), [URL_GROQ]: sse });
+  const env = crearEntorno({ fetchSimulado });
+  const conClave = { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) };
+  const r = await enviar(env, codigo, conClave);
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.headers.get('x-quantum-casa'), r.headers.get('x-quantum-propia-fallo')], ['1', 'deepseek']);
+  await r.text();
+  // Si no se probó ninguna propia, o anduvo, no va.
+  assert.equal((await enviar(env, codigo)).headers.get('x-quantum-propia-fallo'), null);
+  const bien = await enviar(crearEntorno({ fetchSimulado: simular({ [URL_DEEPSEEK]: sse }).fetchSimulado }), codigo, conClave);
+  assert.equal(bien.headers.get('x-quantum-propia-fallo'), null);
+});
+
+test('con clave propia la respuesta puede ser más larga: 8.192, o lo que deje el proveedor', async () => {
+  const conTope = async (id, modelo, tabla) => {
+    const { llamadas, fetchSimulado } = simular(tabla);
+    const r = await enviar(crearEntorno({ fetchSimulado }), { ...hola, modelo: `${id}:${modelo}` }, { 'x-quantum-claves': claves({ [id]: CLAVE_PROPIA }) });
+    return { r, topes: llamadas.map((l) => l.cuerpo.max_completion_tokens ?? l.cuerpo.max_tokens) };
+  };
+  assert.deepEqual((await conTope('openai', 'gpt', { [URL_OPENAI]: sse })).topes, [8192]);
+  assert.deepEqual((await conTope('anthropic', 'c', { [URL_ANTHROPIC]: sse })).topes, [8192]);
+  assert.deepEqual((await conTope('groq-propia', 'openai/gpt-oss-120b', { [URL_GROQ]: sse })).topes, [4096]);
+  // Un modelo que acepta menos lo rechaza con un 400: se prueba una vez más con el tope de la casa.
+  let veces = 0;
+  const chico = await conTope('openai', 'viejo', { [URL_OPENAI]: () => (veces++ ? sse() : falla(400, 'max_tokens is too large: 8192. This model supports at most 4096 completion tokens')()) });
+  assert.equal(chico.r.status, 200);
+  assert.deepEqual(chico.topes, [8192, 2048]);
+  // Otro 400 no se repite, y dos seguidos por el tope tampoco siguen.
+  assert.deepEqual((await conTope('openai', 'x', { [URL_OPENAI]: falla(400, 'roles must alternate') })).topes, [8192]);
+  assert.deepEqual((await conTope('openai', 'x', { [URL_OPENAI]: falla(400, 'max_tokens is too large') })).topes, [8192, 2048]);
 });
 
 test('un 400 cualquiera de una IA de la casa no corta: Auto pasa a la que sigue', async () => {
