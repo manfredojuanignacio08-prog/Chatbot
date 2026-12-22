@@ -46,7 +46,10 @@ export async function leerJson(request, max) {
 export function rechazarPost(request) {
   const sitio = request.headers.get('sec-fetch-site');
   const origen = request.headers.get('origin');
-  if ((sitio !== null && sitio !== 'same-origin') || (origen !== null && origen !== new URL(request.url).origin)) {
+  // public/_headers pide Referrer-Policy: no-referrer, y con eso un navegador puede mandar Origin: null desde la
+  // propia página. Vale solo si Sec-Fetch-Site, que una página no puede falsear, dice que es del mismo origen.
+  const otroOrigen = origen !== null && origen !== new URL(request.url).origin && !(origen === 'null' && sitio === 'same-origin');
+  if ((sitio !== null && sitio !== 'same-origin') || otroOrigen) {
     return errorJson('origen', 'Ese pedido no salió de Quantum.', 403);
   }
   const tipo = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();

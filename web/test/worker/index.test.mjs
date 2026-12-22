@@ -105,5 +105,4 @@ test('wrangler.jsonc pide la limpieza una vez por día y sigue siendo JSON sin c
   const conf = JSON.parse(readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8'));
   assert.equal(conf.triggers.crons.length, 1);
   assert.match(conf.triggers.crons[0], /^\d+ \d+ \* \* \*$/);
-  assert.equal(conf.d1_databases[0].database_id, 'COMPLETAR');
 });

@@ -108,7 +108,9 @@ test('un POST desde otro sitio responde 403 "origen" y no gasta ni guarda nada',
 
 test('un POST de la app (mismo origen) y uno sin esos encabezados pasan', async () => {
   for (const [ruta, cuerpo, estado] of RUTAS_POST) {
-    for (const encabezados of [{ origin: 'https://q.test', 'sec-fetch-site': 'same-origin' }, { origin: 'https://q.test' }, {}, { 'content-type': 'application/json; charset=utf-8' }, { 'content-type': 'Application/JSON' }]) {
+    for (const encabezados of [{ origin: 'https://q.test', 'sec-fetch-site': 'same-origin' }, { origin: 'https://q.test' }, {},
+      // Con Referrer-Policy: no-referrer, un navegador puede mandar Origin: null en un pedido de la propia página.
+      { origin: 'null', 'sec-fetch-site': 'same-origin' }, { 'content-type': 'application/json; charset=utf-8' }, { 'content-type': 'Application/JSON' }]) {
       const r = await worker.fetch(post(cuerpo, { ...JSON_, ...encabezados }, ruta), entorno().env, {});
       assert.equal(r.status, estado, `${ruta} ${JSON.stringify(encabezados)}`);
     }

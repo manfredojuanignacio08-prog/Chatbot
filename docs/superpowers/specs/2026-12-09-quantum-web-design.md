@@ -186,8 +186,8 @@ mandaste una imagen"), con un toque para reintentar con otro. Reglas, en orden:
    GLM 4.7 Flash. Razonar: GPT-OSS 120B, Qwen 3.8 y GLM 4.7 Flash.
 5. Resto: GPT-OSS 20B (rápido), Gemma 4 y GLM 4.7 Flash.
 Si Groq no puede con un GPT-OSS, responde el mismo modelo en Cloudflare, y la respuesta dice dónde anduvo.
-Cuando la regla no alcanza, un modelo rápido clasifica el pedido en una sola llamada
-corta. Si un proveedor falla o se queda sin cupo, Auto pasa al siguiente sin que la
+Auto decide solo con reglas, también con los mensajes de largo medio (cambio del 22/12/2026: la
+llamada a un modelo que clasificaba gastaba de la capacidad de todas las personas). Si un proveedor falla o se queda sin cupo, Auto pasa al siguiente sin que la
 persona tenga que hacer nada, y lo avisa en el chip.
 
 ### 7.3 Historial y proyectos
@@ -262,7 +262,12 @@ tamaño y nunca ve las claves.
   dictado por día. Además, un presupuesto diario global de neuronas: cada IA de Cloudflare reserva las
   suyas y, cuando se terminan, cuenta como llena por hoy. Si no hay lugar en ninguna, Quantum avisa que la
   capacidad gratis es de todas las personas juntas y no descuenta el mensaje. Con clave propia no hay cupo de la casa para ese proveedor.
-- Tope de largo de respuesta y de tamaño de adjuntos con claves de la casa.
+- Topes que cuidan esa capacidad compartida (22/12/2026): 80 pedidos por día a las IAs de la casa, que no
+  se devuelven aunque se devuelva el mensaje; 1.500 neuronas por persona y por día, de las 9.000 de todas;
+  unos 10 pedidos por minuto; y un freno, `IAS_GRATIS=apagadas`, que apaga las IAs de la casa y deja andar
+  las claves propias. Una persona es su IPv4 o su red /64 de IPv6. Los POST salen solo de la propia página.
+- Tope de largo de respuesta: 2.048 tokens con claves de la casa y 8.192 con clave propia (4.096 en Groq).
+  Tope de tamaño de adjuntos con claves de la casa.
 
 ### 7.9 Compartir
 - "Compartir" sube una copia de la conversación (sin claves ni adjuntos pesados) a
