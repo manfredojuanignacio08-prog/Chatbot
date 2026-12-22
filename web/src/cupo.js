@@ -123,3 +123,11 @@ export async function estadoCupo(db, { dia, quien }) {
     .first('usados')) ?? 0;
   return { mensaje: { usados, limite: LIMITES.mensaje } };
 }
+
+// Los contadores sirven solo en su día. Se guardan 7 más, por si hay que mirar algo raro, y se borran. Los
+// comentarios no se tocan.
+export const DIAS_DE_CONTADORES = 7;
+export async function borrarViejos(db, hoy) {
+  const desde = diaUTC(new Date(Date.parse(`${hoy}T00:00:00Z`) - DIAS_DE_CONTADORES * 24 * 60 * 60 * 1000));
+  await db.batch(['cupos', 'presupuesto'].map((tabla) => db.prepare(`DELETE FROM ${tabla} WHERE dia < ?`).bind(desde)));
+}

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import worker from '../../src/index.js';
 import { crearEntorno } from '../ayudas/entorno.mjs';
 import { crearD1Falsa } from '../ayudas/d1.mjs';
@@ -79,4 +80,30 @@ test('la D1 falsa imita la forma de D1', async () => {
   assert.equal(await db.prepare('SELECT n FROM t WHERE id = ?').bind(1).first('n'), 'a');
   assert.equal(await db.prepare('SELECT n FROM t WHERE id = ?').bind(99).first(), null);
   assert.equal((await db.prepare('SELECT COUNT(*) AS c FROM t').first()).c, 2);
+});
+
+test('la limpieza diaria borra los contadores de más de 7 días y nada más: los comentarios quedan', async () => {
+  const env = crearEntorno();
+  const hoy = Date.parse('2026-12-22T04:17:00Z');
+  const dias = ['2026-12-22', '2026-12-21', '2026-12-15', '2026-12-14', '2026-12-01', '2025-12-31'];
+  for (const dia of dias) {
+    await env.DB.prepare("INSERT INTO cupos (dia, quien, tipo, usados) VALUES (?, 'a', 'mensaje', 3)").bind(dia).run();
+    for (const quien of ['', 'a']) await env.DB.prepare('INSERT INTO presupuesto (dia, quien, neuronas) VALUES (?, ?, 5)').bind(dia, quien).run();
+    await env.DB.prepare("INSERT INTO comentarios (fecha, tipo, texto) VALUES (?, 'general', 'x')").bind(dia).run();
+  }
+  const pendientes = [];
+  await worker.scheduled({ scheduledTime: hoy, cron: '17 4 * * *' }, env, { waitUntil: (p) => pendientes.push(p) });
+  await Promise.all(pendientes);
+  const quedan = async (tabla, columna = 'dia') => (await env.DB.prepare(`SELECT DISTINCT ${columna} AS d FROM ${tabla} ORDER BY d DESC`).all()).results.map((f) => f.d);
+  assert.deepEqual(await quedan('cupos'), dias.slice(0, 3));
+  assert.deepEqual(await quedan('presupuesto'), dias.slice(0, 3));
+  assert.deepEqual(await quedan('comentarios', 'fecha'), dias);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS c FROM presupuesto').first('c')), 6);
+});
+
+test('wrangler.jsonc pide la limpieza una vez por día y sigue siendo JSON sin comentarios', () => {
+  const conf = JSON.parse(readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8'));
+  assert.equal(conf.triggers.crons.length, 1);
+  assert.match(conf.triggers.crons[0], /^\d+ \d+ \* \* \*$/);
+  assert.equal(conf.d1_databases[0].database_id, 'COMPLETAR');
 });

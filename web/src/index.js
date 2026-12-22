@@ -1,6 +1,7 @@
 import { rechazarPost } from './entrada.js';
 import { errorJson, json } from './respuestas.js';
 import { catalogoPublico } from './modelos.js';
+import { borrarViejos, diaUTC } from './cupo.js';
 import { manejarChat } from './chat.js';
 import { manejarCupo, manejarModelosPropios } from './extras.js';
 import { manejarComentario } from './comentarios.js';
@@ -38,5 +39,10 @@ export default {
       return respuesta;
     }
     return env.ASSETS.fetch(request);
+  },
+
+  // Una vez por día (triggers en wrangler.jsonc).
+  async scheduled(evento, env) {
+    await borrarViejos(env.DB, diaUTC(new Date(evento.scheduledTime)));
   },
 };

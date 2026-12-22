@@ -16,5 +16,6 @@
   "ratelimits": [
     { "name": "RITMO", "namespace_id": "20261222", "simple": { "limit": 10, "period": 60 } }
   ],
+  "triggers": { "crons": ["17 4 * * *"] },
   "observability": { "enabled": false }
 }
