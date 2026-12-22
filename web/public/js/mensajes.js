@@ -7,6 +7,7 @@ import { icono, q } from './marca.js';
 import { renderizarMarkdown, resaltarCodigo } from './markdown.js';
 import { analizarBloques, crearTarjeta } from './artefactos.js';
 import { movimientoReducido } from './luz.js';
+import { tieneClaves } from './claves.js';
 import { estado, colorDeEmpresa } from './app.js';
 
 export const INTENCIONES = ['charla', 'razonar', 'codigo'];
@@ -181,11 +182,32 @@ function crearMeta(m, ficha) {
   return d;
 }
 
+// Las IAs gratis sin lugar: es de todas las personas juntas, no de quien escribió. La hora de la
+// renovación va solo si el Worker la sabe, en la hora de la persona.
+function describirCapacidad(error) {
+  const { hoy, renueva, modelo, propiaFallo } = error;
+  const titulo = modelo
+    ? t(hoy ? 'capacidad.unaHoy' : 'capacidad.unaAhora', fichaDeModelo(modelo).nombre)
+    : t(hoy ? 'capacidad.autoHoy' : 'capacidad.autoAhora');
+  const partes = [t(modelo ? 'capacidad.compartidaUna' : 'capacidad.compartida')];
+  if (renueva) {
+    const hora = new Date(renueva).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    partes.push(t('capacidad.renueva', hora));
+  } else if (!hoy) partes.push(t('capacidad.enUnRato'));
+  if (!propiaFallo) partes.push(t('capacidad.propia'));
+  return [titulo, partes.join(' ')];
+}
+
 // [título, detalle, [[accion, texto, proveedor?], ...]] según el tipo de error.
 function describirError(error) {
   const reintentar = ['reintentar', t('chat.reintentar')];
   const otro = ['otro', t('chat.probarOtro')];
   switch (error.tipo) {
+    case 'capacidad': {
+      const claves = ['claves', t(tieneClaves() ? 'errores.tusClaves' : 'errores.agregarClave')];
+      // Por hoy no hay lugar: reintentar lo mismo no sirve.
+      return [...describirCapacidad(error), [otro, ...(error.hoy ? [] : [reintentar]), claves]];
+    }
     case 'cupo': return [error.mensaje || t('errores.cupo'), '', [['claves', t('errores.agregarClave')], otro]];
     case 'clave': return [t('errores.clave', nombreDeProveedor(error.proveedor)), '', [['claves', t('errores.tusClaves'), error.proveedor]]];
     case 'entrada': return [t('errores.entrada'), error.mensaje, [otro]];

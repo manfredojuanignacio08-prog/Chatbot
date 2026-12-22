@@ -76,7 +76,7 @@ export const TEXTOS = {
   inicio: {
     titulo: 'Contame qué tenés que resolver',
     leyenda: (n) => (n > 0
-      ? `Auto elige entre ${n} IAs gratis y te dice por qué.`
+      ? `Tenés ${n} IAs gratis. Auto elige por vos y te dice por qué.`
       : 'Auto elige la mejor IA gratis para cada cosa y te dice por qué.'),
     atomo: 'Las IAs disponibles hoy, en órbita alrededor de Quantum. Arrastralo para girarlo y tocá una para elegirla.',
     sugerencias: 'Sugerencias',
@@ -208,7 +208,7 @@ export const TEXTOS = {
     introSinMarca: (nombres) => `Auto usa una clave propia solo en los pedidos de código, y solo si es de ${unirConO(nombres)}.`,
     autoCodigo: 'Auto la usa en código',
     sinLista: 'No pude traer la lista de proveedores. Probá de nuevo en un rato.',
-    aviso: 'Tus claves se guardan solo en este navegador. A Quantum viajan cifradas, solo las que cada pedido puede usar, y no se guardan en ningún otro lado.',
+    aviso: 'Tus claves se guardan solo en este navegador. Cada una viaja cifrada a Quantum cuando elegís uno de sus modelos y para pedir la lista de esos modelos. La que usa Auto va con cada mensaje que mandás con Auto. No se guardan en ningún otro lado.',
     lista: 'Proveedores con clave propia',
     agregar: 'Agregar clave',
     cambiar: 'Cambiar',
@@ -277,7 +277,7 @@ export const TEXTOS = {
       cuando: 'En preparación · diciembre de 2026',
       puntos: [
         'Una app nueva, hecha desde cero para celular y compu, con modo claro y oscuro.',
-        'Auto elige la IA gratis que mejor va con cada pedido, entre las que funcionan en Groq y en Cloudflare, y te dice por qué.',
+        'IAs gratis que funcionan en Groq y en Cloudflare. Auto elige por vos y te dice por qué, o elegís una a mano.',
         'Respuestas en vivo, con Detener, Reintentar con otra IA y Comparar dos respuestas más lado a lado.',
         'Editá tus mensajes y recorré sus versiones; ramificá, anclá, archivá o eliminá con Deshacer.',
         'El código largo se abre como artefacto en un panel, para copiarlo o descargarlo.',
@@ -412,6 +412,18 @@ export const TEXTOS = {
     agregarClave: 'Agregá tu clave',
     tusClaves: 'Tus claves',
     sinConfiguracion: 'Todavía no se pueden cargar claves en esta versión.',
+  },
+  // Las IAs gratis sin lugar: hoy (se terminó lo del día) o ahora (muchas personas a la vez).
+  capacidad: {
+    autoHoy: 'Por hoy se llenaron las IAs gratis que usa Auto.',
+    autoAhora: 'Las IAs gratis que usa Auto están llenas en este momento.',
+    unaHoy: (nombre) => `Por hoy, ${nombre} ya no tiene lugar gratis.`,
+    unaAhora: (nombre) => `${nombre} está sin lugar gratis en este momento.`,
+    compartida: 'Su capacidad es una sola para todas las personas que usan Quantum. No es por algo que hiciste, y este mensaje no se descontó de tu cupo.',
+    compartidaUna: 'Su capacidad es una sola para todas las personas que usan Quantum. No es por algo que hiciste, y este mensaje no se descontó de tu cupo. Podés probar con otra IA.',
+    renueva: (hora) => `Vuelve a haber lugar a las ${hora}, o antes.`,
+    enUnRato: 'Probá de nuevo en un rato.',
+    propia: 'Con tu propia clave podés seguir ahora.',
   },
   codigo: {
     copiar: 'Copiar',

@@ -604,6 +604,43 @@ test('Términos cuenta lo mismo que Privacidad: los intermediarios y las condici
   assert.match(terminos, /algunas de las empresas cuyas IAs usa lo exigen, como Groq/);
 });
 
+test('las condiciones de Google: dirección actual, y la excepción de Europa en las tres páginas', () => {
+  for (const ruta of ['/terminos/', '/privacidad/']) {
+    assert.match(archivoDe(ruta), /href="https:\/\/aistudio\.google\.com\/docs\/terms"/, ruta);
+    assert.doesNotMatch(archivoDe(ruta), /ai\.google\.dev/, ruta);
+  }
+  assert.match(textoDe('/terminos/'), /En esos lugares, Google pide usar solo el servicio pago en las apps que se ofrecen a otras personas\./);
+  assert.match(textoDe('/como-funciona/'), /para mejorar sus productos, salvo que estés en el Espacio Económico Europeo, Suiza o el Reino Unido\./);
+});
+
+test('nada dice que Auto elige entre todas las IAs gratis: sus listas usan menos', () => {
+  const deAuto = new Set(Object.values(modelos.CADENAS_AUTO).flat());
+  assert.ok(deAuto.size < modelos.CATALOGO.length);
+  const textos = fs.readFileSync(path.join(PUBLICO, 'js', 'textos.js'), 'utf8');
+  for (const x of [textos, archivoDe('/'), ...PAGINAS.map((p) => textoDe(p.ruta))]) {
+    assert.doesNotMatch(x, /Auto elige entre|elige la IA gratis que mejor|entre las (que funcionan|\d+)/);
+  }
+  assert.match(textos, /Tenés \$\{n\} IAs gratis\. Auto elige por vos y te dice por qué\./);
+});
+
+test('las páginas cuentan que la capacidad gratis es de todas las personas juntas', () => {
+  assert.match(textoDe('/como-funciona/'), /límites, y son los mismos para todas las personas juntas\. Si se llenan, Quantum te avisa y ese mensaje no se descuenta\./);
+});
+
+test('las dos tarjetas de IAs gratis ocupan todo el ancho en la compu y van una abajo de la otra en el celular', async () => {
+  for (const [ancho, columnas] of [[1280, 2], [390, 1]]) {
+    await abrir('/como-funciona/', async (pagina) => {
+      const r = await pagina.evaluate(() => {
+        const g = document.querySelector('#ias-groq').closest('.p-grilla');
+        const ultima = g.lastElementChild.getBoundingClientRect();
+        return { columnas: getComputedStyle(g).gridTemplateColumns.split(' ').length, sobra: g.getBoundingClientRect().right - ultima.right };
+      });
+      assert.equal(r.columnas, columnas);
+      assert.ok(Math.abs(r.sobra) < 1);
+    }, { ancho });
+  }
+});
+
 test('las páginas dicen qué claves viajan, igual que el código', () => {
   const privacidad = textoDe('/privacidad/');
   assert.doesNotMatch(privacidad, /Viajan todas/);
@@ -612,7 +649,12 @@ test('las páginas dicen qué claves viajan, igual que el código', () => {
   assert.match(privacidad, /Si elegís un modelo de una clave tuya, solo esa/);
   assert.match(privacidad, /Con Auto, como mucho una/);
   assert.match(privacidad, /Comparar no manda ninguna/);
-  assert.match(textoDe('/como-funciona/'), /Viaja al servidor de Quantum solo cuando el pedido puede usarla y para pedir la lista de sus modelos/);
+  // La de Auto va con todos los mensajes de Auto: ninguna página ni texto dice "solo cuando puede usarla".
+  const como = textoDe('/como-funciona/');
+  assert.match(como, /Viaja al servidor de Quantum cuando elegís uno de sus modelos y para pedir la lista de esos modelos\. La que usa Auto va con cada mensaje que mandás con Auto\./);
+  const textos = fs.readFileSync(path.join(PUBLICO, 'js', 'textos.js'), 'utf8');
+  assert.match(textos, /La que usa Auto va con cada mensaje que mandás con Auto\./);
+  for (const x of [como, textos]) assert.doesNotMatch(x, /solo (cuando el|las que cada) pedido puede usar/);
 });
 
 test('Privacidad dice todo lo que guarda el servidor, y que no se borra solo', () => {

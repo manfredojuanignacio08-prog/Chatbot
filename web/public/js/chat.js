@@ -12,7 +12,7 @@
 //   quantum:abrir-claves { proveedor }                pidió "Tus claves" o "Agregá tu clave" (cancelable)
 import { t } from './textos.js';
 import { icono } from './marca.js';
-import { estado, actualizarCaja, mostrarRuta } from './app.js';
+import { estado, actualizarCaja, esRetirada, mostrarRuta } from './app.js';
 import { api, datosDeRespuesta, leerError } from './api.js';
 import { leerEventos } from './sse.js';
 import { acortar, almacenDeLaApp } from './almacen.js';
@@ -623,7 +623,7 @@ async function regenerar(chat, m, { modelo, origen }) {
 // Reintentar vuelve a pedir la misma IA. Si es una gratis que ya no está, prueba con Auto y lo avisa.
 function reintentar(chat, m) {
   const modelo = m.pedido || chat.modelo || 'auto';
-  if (estado.retirados.some((x) => x.id === modelo)) {
+  if (esRetirada(modelo)) {
     aviso(t('selector.yaNoEsta'));
     regenerar(chat, m, { modelo: 'auto', origen: 'auto' });
     return;
@@ -1127,8 +1127,8 @@ export function iniciarConversacion() {
   // Llegó la lista de modelos: los nombres y colores del chat que se ve ya se pueden poner.
   window.addEventListener('quantum:modelos', () => {
     if (!actual) return;
-    // Recién ahora se sabe si la IA del chat sigue estando.
-    ponerModeloDelChat(actual.modelo || 'auto');
+    // Recién ahora se sabe si la IA del chat sigue estando (de una retirada ya se avisó al abrirlo).
+    ponerModeloDelChat(actual.modelo || 'auto', { avisar: !esRetirada(actual.modelo) });
     pintarHilo(actual);
     ambiente(colorDelChat(actual));
   });

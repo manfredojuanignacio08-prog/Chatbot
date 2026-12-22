@@ -70,6 +70,7 @@ b{font-weight:600}
   .p-texto h2{margin-top:40px}
   .p-resumen h2{margin-top:0}
   .p-grilla{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .p-grilla.dos{grid-template-columns:repeat(2,minmax(0,1fr))}
   .p-texto .p-nota,.p-resumen,.p-datos>div{padding:var(--e-5)}
 }
 

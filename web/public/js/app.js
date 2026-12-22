@@ -35,6 +35,7 @@ export const colorDeEmpresa = (empresa) => COLOR_EMPRESA[empresa] || '--ia-propi
 // Estado compartido con las demás partes de la app.
 export const estado = {
   modelos: [], // tal como llegan de /api/modelos
+  listaLista: false, // /api/modelos ya respondió o falló (sale quantum:modelos)
   proveedores: [], // de /api/modelos: [{ id, nombre, casa, ... }]
   retirados: [], // de /api/modelos: IAs gratis que ya no están, para nombrar respuestas viejas
   cadenas: {}, // de /api/modelos: las listas de Auto por intención { codigo: [ids], razonar: [...], charla: [...] }
@@ -49,6 +50,11 @@ export const estado = {
   enviando: false, // la caja está esperando una respuesta (Mandar es Detener)
   proyectoNuevo: null, // id del proyecto de "Nuevo chat en <proyecto>": el chat que se cree es suyo
 };
+
+// Una IA gratis que ya no está. Todas las de "gemini:" se retiraron juntas: se sabe aunque /api/modelos no
+// haya llegado (ningún proveedor de clave propia se llama así: el de Google es "google").
+export const esRetirada = (id) => typeof id === 'string'
+  && (id.startsWith('gemini:') || estado.retirados.some((m) => m.id === id));
 
 const $ = (id) => document.getElementById(id);
 const angosta = matchMedia('(max-width: 720px)');
@@ -508,6 +514,7 @@ async function iniciarIAs() {
   // Si ya había una IA elegida (un chat abierto antes de que llegara la lista), ahora tiene nombre y color.
   const ya = estado.ias.findIndex((ia) => ia.id === estado.modelo);
   if (ya >= 0) elegirIA(ya, { avisar: false, animar: false });
+  estado.listaLista = true;
   window.dispatchEvent(new CustomEvent('quantum:modelos'));
 }
 

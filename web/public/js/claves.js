@@ -3,7 +3,7 @@
 // pedidos a /api de Quantum (api.js lo pide con encabezado()). Nunca se escriben en la página ni en
 // la consola. Si el navegador no deja guardar, quedan en memoria mientras la pestaña esté abierta.
 
-const CLAVE = 'quantum.claves';
+export const CLAVE = 'quantum.claves';
 // Lo mismo que acepta el Worker (src/claves.js): ASCII visible, sin espacios.
 const ASCII_VISIBLE = /^[\x21-\x7e]+$/;
 export const MAX_CLAVE = 400;

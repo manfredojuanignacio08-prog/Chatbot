@@ -62,7 +62,7 @@ const proyecto = (id, nombre) => ({ id, nombre, instrucciones: '', creado: 1, ac
 // propios: { [proveedor]: respuesta de /api/modelos-propios } (un número es un estado de error).
 async function abrirApp(fn, {
   ancho = 1280, alto = 860, reducido = true, contexto: opciones = {}, antes, datos, tema, cupo = CUPO, claves,
-  ajustes, propios = {},
+  ajustes, propios = {}, listo: esperar = listo,
 } = {}) {
   const contexto = await nuevoContexto(navegador, {
     viewport: { width: ancho, height: alto }, deviceScaleFactor: 1, reducedMotion: reducido ? 'reduce' : 'no-preference',
@@ -99,11 +99,11 @@ async function abrirApp(fn, {
     }
     if (antes) await antes(pagina);
     await pagina.goto(servidor.url + '/');
-    await listo(pagina);
+    await esperar(pagina);
     if (datos) {
       await sembrar(pagina, datos);
       await pagina.reload();
-      await listo(pagina);
+      await esperar(pagina);
       await pagina.waitForFunction((n) => document.querySelectorAll('#lista .chat').length === n,
         datos.chats.filter((c) => !c.archivado).length);
     }
@@ -337,7 +337,7 @@ test('guardar una clave la manda en x-quantum-claves y borrarla deja de mandarla
     const pedidos = await simularChat(pagina, [sse('Hola.')]);
     await abrirAjustes(pagina, 'Modelos y claves');
     const panel = ajustes(pagina).getByRole('tabpanel');
-    assert.match(await panel.textContent(), /Tus claves se guardan solo en este navegador\. A Quantum viajan cifradas, solo las que cada pedido puede usar, y no se guardan en ningún otro lado\./);
+    assert.match(await panel.textContent(), /Tus claves se guardan solo en este navegador\. Cada una viaja cifrada a Quantum cuando elegís uno de sus modelos y para pedir la lista de esos modelos\. La que usa Auto va con cada mensaje que mandás con Auto\. No se guardan en ningún otro lado\./);
     // Una fila por proveedor con clave propia, con su link oficial y lo que desbloquea.
     const propios = CATALOGO.proveedores.filter((p) => !p.casa);
     assert.equal(await ajustes(pagina).locator('.prov').count(), propios.length);
@@ -1290,4 +1290,201 @@ test('Reintentar una respuesta que falló con una IA retirada prueba con Auto y 
     assert.equal((await pagina.locator('#hilo .ia-msg .cuerpo').textContent()).trim(), 'Ahora sí.');
     await pagina.waitForFunction((x) => document.querySelector('#aviso').textContent.includes(x), TEXTOS.selector.yaNoEsta);
   }, { datos: { chats: [chat('v', 'Viejo', { mensajes })] } });
+});
+
+// ---- arreglos de la segunda revisión ----
+
+test('si la lista del proveedor no nombra el modelo que usa Auto, el selector lo suma con la marca', async () => {
+  await abrirApp(async (pagina) => {
+    await abrirSelector(pagina);
+    const marcado = menu(pagina).getByRole('menuitemradio', { name: /^gpt-6\.2-astra/ });
+    await marcado.waitFor();
+    assert.equal(await marcado.locator('small').textContent(), 'OpenAI · tu clave · el que usa Auto en código');
+    assert.equal(await menu(pagina).getByRole('menuitemradio', { name: /^gpt-otro/ }).count(), 1);
+    // Mistral tampoco nombra el suyo, pero Auto no lo usa: no se inventa.
+    assert.equal(await menu(pagina).getByRole('menuitemradio', { name: /^mistral-medium-latest/ }).count(), 0);
+    await marcado.click();
+    assert.equal(await pagina.textContent('#modelo-texto'), 'gpt-6.2-astra');
+  }, {
+    claves: { openai: CLAVE, mistral: 'prueba-789' },
+    propios: { openai: { modelos: [{ id: 'gpt-otro', nombre: 'gpt-otro' }] }, mistral: { modelos: [{ id: 'mistral-x', nombre: 'mistral-x' }] } },
+  });
+});
+
+test('una clave que se agrega o se borra en otra pestaña cambia las marcas, las filas y el selector de esta', async () => {
+  await abrirApp(async (pagina) => {
+    const otra = await pagina.context().newPage();
+    await otra.goto(`${servidor.url}/__prueba`);
+    const poner = (claves) => otra.evaluate((c) => (c ? localStorage.setItem('quantum.claves', JSON.stringify(c)) : localStorage.clear()), claves);
+    await abrirAjustes(pagina, 'Modelos y claves');
+    assert.deepEqual(await marcadas(pagina), ['deepseek']);
+    // Lo que se está pegando en otra fila no se pierde.
+    await fila(pagina, 'xai').getByRole('button', { name: 'Agregar clave' }).click();
+    await fila(pagina, 'xai').getByLabel('Clave de xAI').fill('a-medias');
+    await poner({ deepseek: CLAVE, openai: 'prueba-456' });
+    await fila(pagina, 'openai').getByText('Guardada · anda, con 1 modelo').waitFor();
+    assert.deepEqual(await marcadas(pagina), ['openai']);
+    assert.equal(await fila(pagina, 'xai').getByLabel('Clave de xAI').inputValue(), 'a-medias');
+    await pagina.keyboard.press('Escape');
+    // Con el selector abierto, también; y la IA de la caja vuelve a Auto si se va su clave.
+    await abrirSelector(pagina);
+    await menu(pagina).getByRole('menuitemradio', { name: /^gpt-6\.2-astra/ }).click();
+    await abrirSelector(pagina);
+    await poner(null);
+    await pagina.waitForFunction(() => !/tu clave ·|· tu clave/.test(document.querySelector('#flota').textContent));
+    await pagina.keyboard.press('Escape');
+    assert.equal(await pagina.textContent('#modelo-texto'), 'Auto');
+    await abrirAjustes(pagina, 'Modelos y claves');
+    assert.deepEqual(await marcadas(pagina), []);
+  }, {
+    claves: { deepseek: CLAVE },
+    propios: { openai: { modelos: [{ id: 'gpt-6.2-astra', nombre: 'gpt-6.2-astra' }] }, deepseek: { modelos: [{ id: 'deepseek-flash', nombre: 'deepseek-flash' }] } },
+  });
+});
+
+// La app con /api/modelos demorado o caído: no hay IAs que esperar.
+const sinLista = (pagina) => pagina.waitForFunction(() => /^\d+ de \d+ hoy$/.test(document.querySelector('#cupo-texto')?.textContent ?? ''));
+const listaDemorada = () => {
+  let soltar;
+  const espera = new Promise((r) => { soltar = r; });
+  return { soltar, antes: (pagina) => pagina.route('**/api/modelos', async (ruta) => { await espera; await ruta.fulfill({ json: CATALOGO }).catch(() => {}); }) };
+};
+const listaCaida = (pagina) => pagina.route('**/api/modelos', (ruta) => ruta.fulfill(error(500, {})));
+
+test('con claves y sin la lista todavía, Auto la espera un poco: si llega, viaja la clave que usa Auto', async () => {
+  const lista = listaDemorada();
+  await abrirApp(async (pagina) => {
+    const pedidos = await simularChat(pagina, [sse('Hola.')]);
+    await mandar(pagina, 'arreglá este código');
+    await pagina.waitForTimeout(300);
+    assert.equal(pedidos.length, 0);
+    lista.soltar();
+    await esperarRespuesta(pagina);
+    assert.deepEqual(pedidos.map((p) => p.__claves), [{ deepseek: CLAVE }]);
+  }, { claves: { deepseek: CLAVE, mistral: 'prueba-789' }, antes: lista.antes, listo: sinLista });
+});
+
+test('si la lista no llega, el mensaje sale igual en unos 1,5 s y sin claves; sin claves guardadas no espera', async () => {
+  for (const claves of [{ deepseek: CLAVE }, undefined]) {
+    const lista = listaDemorada();
+    await abrirApp(async (pagina) => {
+      const pedidos = await simularChat(pagina, [sse('Hola.')]);
+      const inicio = Date.now();
+      await mandar(pagina, 'hola');
+      while (!pedidos.length && Date.now() - inicio < 5000) await new Promise((r) => setTimeout(r, 20));
+      const tardo = Date.now() - inicio;
+      assert.equal(pedidos[0].__claves, null);
+      if (claves) assert.ok(tardo >= 1300 && tardo < 3500, `${tardo} ms`); else assert.ok(tardo < 1200, `${tardo} ms`);
+      lista.soltar();
+    }, { claves, antes: lista.antes, listo: sinLista });
+  }
+});
+
+test('Detener anda mientras se espera la lista: el mensaje no sale', async () => {
+  const lista = listaDemorada();
+  await abrirApp(async (pagina) => {
+    const pedidos = await simularChat(pagina, [sse('Hola.')]);
+    await mandar(pagina, 'hola');
+    await pagina.getByRole('button', { name: 'Detener' }).click();
+    await esperarRespuesta(pagina);
+    assert.match(await pagina.locator('#hilo .ia-msg').textContent(), /Detuviste la respuesta\./);
+    await pagina.waitForTimeout(1700);
+    assert.equal(pedidos.length, 0);
+    lista.soltar();
+  }, { claves: { deepseek: CLAVE }, antes: lista.antes, listo: sinLista });
+});
+
+test('si /api/modelos falló no viaja ninguna clave con Auto, y no se espera', async () => {
+  await abrirApp(async (pagina) => {
+    const pedidos = await simularChat(pagina, [sse('Hola.')]);
+    await mandar(pagina, 'arreglá este código');
+    await esperarRespuesta(pagina);
+    assert.equal(pedidos[0].modelo, 'auto');
+    assert.equal(pedidos[0].__claves, null);
+    assert.ok(pagina.__propios.length === 0);
+  }, { claves: { deepseek: CLAVE, openai: 'prueba-456', google: 'prueba-3' }, antes: listaCaida, listo: sinLista });
+});
+
+test('una IA retirada va a Auto aunque /api/modelos falle, al abrir el chat y al reintentar', async () => {
+  const VIEJA = 'gemini:gemini-3.8-flash';
+  const mensajes = [
+    { id: 'v-u', rol: 'usuario', texto: 'hola', fecha: 1 },
+    { id: 'v-a', rol: 'asistente', texto: '', pedido: VIEJA, origen: 'manual', error: { tipo: 'proveedor', mensaje: '' }, fecha: 2 },
+  ];
+  await abrirApp(async (pagina) => {
+    const pedidos = await simularChat(pagina, [sse('Ahora sí.')]);
+    await pagina.evaluate(() => { location.hash = '#/chat/v'; });
+    await pagina.locator('#hilo .error-msg').waitFor();
+    assert.equal(await pagina.textContent('#modelo-texto'), 'Auto');
+    await pagina.waitForFunction((x) => document.querySelector('#aviso').textContent.includes(x), TEXTOS.selector.yaNoEsta);
+    await pagina.locator('#hilo .error-msg').getByRole('button', { name: 'Reintentar' }).click();
+    await esperarRespuesta(pagina);
+    await mandar(pagina, 'seguimos');
+    await esperarRespuesta(pagina, 2);
+    assert.deepEqual(pedidos.map((p) => p.modelo), ['auto', 'auto']);
+  }, { datos: { chats: [chat('v', 'Viejo', { modelo: VIEJA, mensajes })] }, antes: listaCaida, listo: sinLista });
+});
+
+// ---- cuando se llena la capacidad gratis ----
+
+const capacidad = (extra) => error(503, { error: 'capacidad', mensaje: 'x', ...extra });
+const NO_ES_TUYO = /Su capacidad es una sola para todas las personas que usan Quantum\. No es por algo que hiciste, y este mensaje no se descontó de tu cupo\./;
+
+test('sin lugar por hoy en Auto: lo dice claro, con la hora de la persona y qué puede hacer', async () => {
+  await abrirApp(async (pagina, errores) => {
+    await simularChat(pagina, [capacidad({ hoy: true, renueva: '2026-12-23T00:00:00.000Z' })]);
+    await mandar(pagina, 'hola');
+    const caja = pagina.locator('#hilo .error-msg');
+    await caja.waitFor();
+    assert.equal(await caja.locator('.error-tit').textContent(), 'Por hoy se llenaron las IAs gratis que usa Auto.');
+    const detalle = await caja.locator('.error-det').textContent();
+    assert.match(detalle, NO_ES_TUYO);
+    assert.match(detalle, /Vuelve a haber lugar a las 21:00, o antes\. Con tu propia clave podés seguir ahora\.$/);
+    assert.doesNotMatch(await caja.textContent(), /No pude responder|en un rato/);
+    assert.deepEqual(await caja.getByRole('button').allTextContents(), ['Probar con otro', 'Agregá tu clave']);
+    assert.deepEqual(errores.filter((e) => !/503/.test(e)), []);
+    // Al recargar sigue igual: quedó guardado con el chat.
+    await pagina.reload();
+    await listo(pagina);
+    assert.match(await caja.locator('.error-det').textContent(), /a las 21:00/);
+    await caja.getByRole('button', { name: 'Agregá tu clave' }).click();
+    await pagina.waitForFunction(() => document.querySelector('#ajustes').open);
+  }, { contexto: { timezoneId: 'America/Argentina/Buenos_Aires' } });
+});
+
+test('sin lugar en este momento: no dice que se terminó por hoy, no promete una hora y deja reintentar', async () => {
+  await abrirApp(async (pagina) => {
+    await simularChat(pagina, [capacidad({ hoy: false }), capacidad({ hoy: true, propiaFallo: true }), sse('Ahora sí.')]);
+    await mandar(pagina, 'hola');
+    const caja = pagina.locator('#hilo .error-msg');
+    await caja.waitFor();
+    assert.equal(await caja.locator('.error-tit').textContent(), 'Las IAs gratis que usa Auto están llenas en este momento.');
+    assert.match(await caja.locator('.error-det').textContent(), NO_ES_TUYO);
+    assert.match(await caja.locator('.error-det').textContent(), /Probá de nuevo en un rato\. Con tu propia clave podés seguir ahora\.$/);
+    assert.doesNotMatch(await caja.textContent(), /[Pp]or hoy|a las \d/);
+    assert.deepEqual(await caja.getByRole('button').allTextContents(), ['Probar con otro', 'Reintentar', 'Tus claves']);
+    // Si la clave propia que probó Auto también falló, no la ofrece como salida segura.
+    await caja.getByRole('button', { name: 'Reintentar' }).click();
+    await caja.locator('.error-tit', { hasText: 'Por hoy se llenaron' }).waitFor();
+    assert.doesNotMatch(await caja.locator('.error-det').textContent(), /Con tu propia clave|a las \d/);
+  }, { claves: { deepseek: CLAVE } });
+});
+
+test('una IA gratis elegida a mano y sin lugar dice cuál es y ofrece Probar con otro, que anda', async () => {
+  await abrirApp(async (pagina) => {
+    const pedidos = await simularChat(pagina, [capacidad({ hoy: false, modelo: GPT120 }), sse('Con otra.', GPT20)]);
+    await pagina.locator('#ias .ia', { hasText: nombreDe(GPT120) }).click();
+    await mandar(pagina, 'hola');
+    const caja = pagina.locator('#hilo .error-msg');
+    await caja.waitFor();
+    assert.equal(await caja.locator('.error-tit').textContent(), 'GPT-OSS 120B está sin lugar gratis en este momento.');
+    assert.match(await caja.locator('.error-det').textContent(), /Podés probar con otra IA\./);
+    const primero = caja.getByRole('button').first();
+    assert.equal(await primero.textContent(), 'Probar con otro');
+    await primero.click();
+    await menu(pagina).getByRole('menuitem', { name: nombreDe(GPT20) }).click();
+    await esperarRespuesta(pagina);
+    assert.deepEqual(pedidos.map((p) => p.modelo), [GPT120, GPT20]);
+    assert.equal((await pagina.locator('#hilo .ia-msg .cuerpo').textContent()).trim(), 'Con otra.');
+  });
 });
