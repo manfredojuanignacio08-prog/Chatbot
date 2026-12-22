@@ -67,7 +67,7 @@ portafolio de Juan y desde un link, sin crear cuenta.
 3. **La misma web app propia, en Cloudflare (elegido).** Juan eligió la web app propia y
    después pidió que yo decidiera entre Netlify y Cloudflare. Cloudflare gana porque la
    cuenta ya hacía falta para las imágenes y, con ella, la app accede **directo y gratis** a
-   DeepSeek, Kimi, GLM, Qwen, Mistral, Llama, Gemma y FLUX (Workers AI), sin tope de
+   GLM, Mistral, Llama, Gemma, GPT-OSS y FLUX (Workers AI), sin tope de
    tiempo por respuesta, con base de datos y almacenamiento gratis para cupos y links
    compartidos. Costo: una plataforma nueva para Juan.
 
@@ -95,11 +95,16 @@ portafolio de Juan y desde un link, sin crear cuenta.
 |---|---|---|---|
 | Groq | Sí | GPT-OSS 20B y 120B (rápidos, con búsqueda web y ejecución de código), Qwen 3.8 27B (entiende imágenes), Whisper (voz a texto), plugins MCP remotos (beta, Responses API) | Cupo por modelo y por día. Llama ya no está en el plan gratis. |
 | Gemini (Google AI Studio) | **No** con clave de la casa (decisión de Juan del 22/12/2026) | Flash y Flash-Lite: imágenes, audio, video y PDF; leer páginas (URL context); voz (TTS) | Sus condiciones piden 18 años, no son para uso de consumo y no dejan ofrecer el plan gratis a personas del Espacio Económico Europeo, Suiza o el Reino Unido. Cada persona puede usar **su propia** clave de Google; sin facturación activada, Google puede usar lo que se escribe para mejorar sus productos. |
-| Cloudflare Workers AI | Sí (10.000 "neuronas" por día para toda la app) | **DeepSeek V4 Flash y V4 Pro, Kimi K2.6 y K2.7 Code, GLM 5.3 y 5.3 Flash, Qwen 3.8, Mistral Small 3.1, Llama 4 Scout, Gemma 4, GPT-OSS**; imágenes con FLUX.1 Schnell, FLUX.2 Klein y Leonardo (Lucid Origin, Phoenix); voz MeloTTS; Whisper | Uso comercial permitido. Costo aproximado por mensaje típico (1.500 de entrada, 700 de salida): GLM 5.3 Flash ~50 neuronas, DeepSeek V4.1 Flash ~120, Kimi K2.6 ~390, DeepSeek V4 Pro ~430. Imagen FLUX.1 Schnell de 1024 px ~60. La voz Aura-2 en español es cara (~2.700 por cada 1.000 caracteres): no se usa con la clave de la casa. |
+| Cloudflare Workers AI | Sí (10.000 "neuronas" por día para toda la app) | **Gemma 4, Mistral Small 3.1, Llama 4 Scout y GLM 4.7 Flash**, y GPT-OSS 20B y 120B como respaldo de Groq; imágenes con FLUX.1 Schnell, FLUX.2 Klein y Leonardo (Lucid Origin, Phoenix); Whisper | Uso comercial permitido. Costo aproximado por mensaje típico (1.500 tokens de entrada, 700 de salida): Gemma 4 33 neuronas, GLM 4.7 Flash 34, GPT-OSS 20B 47, Mistral 84, Llama 91, GPT-OSS 120B 96. Imagen FLUX.1 Schnell de 1024 px ~60. La voz Aura-2 en español es cara (~2.700 por cada 1.000 caracteres): no se usa con la clave de la casa. |
 | NVIDIA (build.nvidia.com) | **No** con clave de la casa | Más de 80 modelos, MiniMax, FLUX 3 | Sus condiciones de prueba permiten **solo pruebas y evaluación, no producción**. Por eso no se usa la clave de Juan para el público: cada persona puede pegar **su propia** clave gratuita de NVIDIA. |
 | Mistral (Europa), Cerebras | No con clave de la casa | Mistral Large y otros; Cerebras muy rápido | Planes gratis pensados para probar. Se ofrecen como clave propia. |
 | Midjourney | No existe | — | No tiene API oficial. No se muestra en la app. |
 | Claude, GPT, Gemini, video (Veo y otros) | No | — | Solo con clave propia (casi todas pagas). |
+
+**Decisión del 22/12/2026:** Quantum sigue en el plan gratis de Cloudflare, así que las IAs de la casa son solo
+las que andan ahí: 7 (GPT-OSS 20B y 120B y Qwen 3.8 en Groq; Gemma 4, Mistral Small 3.1, Llama 4 Scout y GLM 4.7
+Flash en Cloudflare). Kimi K2.6 y K2.7 Code fueron retirados el 20/11/2026, y DeepSeek V4.1 Flash y GLM 5.3 piden
+el plan pago. DeepSeek, Kimi y GLM grandes siguen con clave propia. MeloTTS también fue retirado ese día.
 
 Los nombres exactos de modelos cambian seguido: se verifican al construir contra el
 listado de modelos de cada proveedor y viven en **un solo archivo de configuración**.
@@ -177,9 +182,10 @@ mandaste una imagen"), con un toque para reintentar con otro. Reglas, en orden:
    en la etapa 2 (sin Gemini de la casa); con clave propia de Google, Gemini.
 2. Si pide crear una imagen: FLUX.
 3. Si hay un plugin o la búsqueda web activos: GPT-OSS 120B en Groq.
-4. Código: el mejor modelo de código disponible para esa persona (con clave propia de
-   NVIDIA, DeepSeek o Qwen grande; si no, GPT-OSS 120B).
-5. Resto: GPT-OSS 20B (rápido).
+4. Código: con clave propia de un proveedor que Auto use, su modelo; si no, Qwen 3.8, GPT-OSS 120B y
+   GLM 4.7 Flash. Razonar: GPT-OSS 120B, Qwen 3.8 y GLM 4.7 Flash.
+5. Resto: GPT-OSS 20B (rápido), Gemma 4 y GLM 4.7 Flash.
+Si Groq no puede con un GPT-OSS, responde el mismo modelo en Cloudflare, y la respuesta dice dónde anduvo.
 Cuando la regla no alcanza, un modelo rápido clasifica el pedido en una sola llamada
 corta. Si un proveedor falla o se queda sin cupo, Auto pasa al siguiente sin que la
 persona tenga que hacer nada, y lo avisa en el chip.
@@ -194,7 +200,7 @@ persona tenga que hacer nada, y lo avisa en el chip.
 ### 7.4 Archivos y voz
 - Adjuntar imágenes, PDF y audio (con tamaño máximo visible).
 - Dictar: graba en el navegador y pasa a texto con Whisper (Groq).
-- Escuchar la respuesta: las voces del navegador o MeloTTS en Cloudflare.
+- Escuchar la respuesta: las voces del navegador (MeloTTS, en Cloudflare, fue retirado el 20/11/2026).
 - Crear imágenes: FLUX.1 Schnell y FLUX.2 Klein en Cloudflare con clave de la casa (Leonardo
   con cupo chico, porque cuesta ~10 veces más); con clave propia, los pagos de 7.8. Se pueden
   descargar.
@@ -253,10 +259,9 @@ tamaño y nunca ve las claves.
   el atajo para sumar una clave.
 - Cupo con claves de la casa, por persona y por día (contado por IP, guardado en D1).
   Valores iniciales (*decisión mía*, ajustables): 40 mensajes, 10 imágenes y 10 minutos de
-  dictado por día; de esos mensajes, como mucho 5 con los modelos "pesados" de Cloudflare
-  (Kimi, DeepSeek Pro, GLM 5.3). Además, un presupuesto diario global de neuronas: cuando
-  se gasta, esos modelos se muestran como "sin cupo hoy, usá tu clave" y Auto usa los de
-  Groq. Con clave propia no hay cupo de la casa para ese proveedor.
+  dictado por día. Además, un presupuesto diario global de neuronas: cada IA de Cloudflare reserva las
+  suyas y, cuando se terminan, cuenta como llena por hoy. Si no hay lugar en ninguna, Quantum avisa que la
+  capacidad gratis es de todas las personas juntas y no descuenta el mensaje. Con clave propia no hay cupo de la casa para ese proveedor.
 - Tope de largo de respuesta y de tamaño de adjuntos con claves de la casa.
 
 ### 7.9 Compartir

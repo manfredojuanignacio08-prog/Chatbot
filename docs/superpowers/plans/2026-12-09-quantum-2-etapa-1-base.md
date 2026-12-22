@@ -12,7 +12,7 @@
 
 Esta es la primera de cinco etapas (sección 8 del diseño). Las etapas 2 a 5 (archivos y voz, herramientas, compartir y funciones nuevas, cierre) tienen su propio plan, que se escribe al terminar esta, con lo aprendido de las APIs reales.
 
-**Cambio del 22/12/2026 (decisión de Juan):** no hay más Gemini con clave de la casa, por las condiciones de Google; queda solo con la clave propia (`google`). Las IAs gratis pasan de 12 a 10 y Qwen 3.8, en Groq, toma su lugar en las listas de Auto. Este plan ya lo refleja.
+**Cambio del 22/12/2026 (decisión de Juan):** no hay más Gemini con clave de la casa, por las condiciones de Google; queda solo con la clave propia (`google`). Qwen 3.8, en Groq, toma su lugar en las listas de Auto. **Segundo cambio, el mismo día:** Quantum sigue en el plan gratis de Cloudflare, que ya no incluye Kimi (retirados el 20/11/2026), DeepSeek V4.1 Flash ni GLM 5.3 (piden el plan pago). Las IAs gratis quedan en 7, entra GLM 4.7 Flash, los GPT-OSS tienen respaldo en Cloudflare y no hay más modelos ni cupo "pesados". Este plan ya refleja los dos cambios.
 
 ## Global Constraints
 
@@ -23,7 +23,7 @@ Esta es la primera de cinco etapas (sección 8 del diseño). Las etapas 2 a 5 (a
 - Claves de la casa solo como secretos del Worker: `GROQ_API_KEY`, `SAL`. Workers AI por binding `AI`; D1 por binding `DB`.
 - Las claves propias viven solo en `localStorage` del navegador y viajan en el encabezado `x-quantum-claves`, solo las que el pedido puede usar (con Auto, como mucho una; con una IA de la casa, ninguna). El Worker nunca las escribe en registros, en D1 ni en respuestas. Nada de `console.log` de encabezados ni de cuerpos.
 - El Worker no parsea el streaming token por token (límite de 10 ms de CPU del plan gratis): devuelve `response.body` del proveedor tal cual.
-- Cupo de la casa por persona y por día (UTC): 40 mensajes, de los cuales como mucho 5 "pesados". Presupuesto global diario de Workers AI: 9.000 neuronas (de las 10.000 gratis). Con clave propia no se cuenta cupo de la casa.
+- Cupo de la casa por persona y por día (UTC): 40 mensajes. Presupuesto global diario de Workers AI: 9.000 neuronas (de las 10.000 gratis). Con clave propia no se cuenta cupo de la casa.
 - Respuestas con claves de la casa: `max_tokens` 2048; entrada recortada a 48.000 caracteres.
 - Primero celular, modo claro y oscuro, accesible con teclado y lector de pantalla, movimiento que respeta "reducir movimiento".
 - La interfaz sigue `web/DISENO.md` y usa solo los tokens de `public/css/tokens.css`. `docs/diseno/propuesta-aprobada.html` es la referencia visual aprobada: se mira, no se copia su código.
@@ -165,7 +165,7 @@ test('lo que no es /api lo sirven los archivos estáticos', async () => {
   - `PROVEEDORES`: objeto por id con `{ nombre, tipo: 'openai' | 'anthropic' | 'workers-ai', base?, casa: boolean, secreto?, linkClave?, desbloquea?, recomendado? }`.
     - De la casa: `groq` (`https://api.groq.com/openai/v1`, secreto `GROQ_API_KEY`), `cloudflare` (`tipo: 'workers-ai'`).
     - Con clave propia (`casa: false`), todos `tipo: 'openai'` salvo `anthropic`: `openai`, `anthropic`, `google`, `xai`, `deepseek`, `moonshot`, `zai`, `alibaba`, `minimax`, `mistral`, `cohere`, `perplexity`, `openrouter`, `nvidia`, `groq-propia`, `cerebras`, `together`, `fireworks`, `huggingface`. Cada uno con `base`, `linkClave` (página oficial donde se saca la clave), `desbloquea` (una línea) y `recomendado` (ID del modelo que Auto usa con esa clave).
-  - `CATALOGO`: lista de modelos de la casa `{ id: '<proveedor>:<modelo>', proveedor, modelo, nombre, empresa, para, acepta: ['texto' | 'imagen' | ...], pesado: boolean, neuronas: number }`. `neuronas` es el costo estimado de un mensaje típico (0 fuera de Workers AI); `pesado = neuronas >= 250`.
+  - `CATALOGO`: lista de modelos de la casa `{ id: '<proveedor>:<modelo>', proveedor, modelo, nombre, empresa, para, acepta: ['texto' | 'imagen' | ...], neuronas: number }`. `neuronas` es el costo estimado de un mensaje típico, de 1.500 tokens de entrada y 700 de salida (0 fuera de Workers AI). `RESPALDOS`: los GPT-OSS de Groq, también en Cloudflare (`@cf/openai/gpt-oss-20b`, 47 neuronas; `-120b`, 96). `RETIRADOS`: los que ya no están, para nombrar respuestas viejas.
   - Modelos iniciales (verificar cada ID en la documentación oficial y sacar el que no exista):
 
 | id | nombre | para | neuronas |
@@ -173,19 +173,14 @@ test('lo que no es /api lo sirven los archivos estáticos', async () => {
 | `groq:openai/gpt-oss-20b` | GPT-OSS 20B | Respuestas rápidas del día a día | 0 |
 | `groq:openai/gpt-oss-120b` | GPT-OSS 120B | Pensar más: análisis, planes, código | 0 |
 | `groq:qwen/qwen3.8-27b` | Qwen 3.8 | Texto e imágenes | 0 |
-| `cloudflare:@cf/zai-org/glm-5.3-flash` | GLM 5.3 Flash | Rápido y multilingüe | 50 |
-| `cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017` | DeepSeek V4.1 Flash | Razonar y programar | 120 |
-| `cloudflare:@cf/mistralai/mistral-small-3.1-24b-instruct` | Mistral Small 3.1 | Europeo, prolijo para escribir | 85 |
-| `cloudflare:@cf/meta/llama-4-scout-17b-16e-instruct` | Llama 4 Scout | Meta, texto e imágenes | 90 |
-| `cloudflare:@cf/google/gemma-4-26b-a4b-it` | Gemma 4 | Google abierto, liviano | 35 |
-| `cloudflare:@cf/moonshotai/kimi-k2.7-code` | Kimi K2.7 Code | Programar a fondo | 390 |
-| `cloudflare:@cf/moonshotai/kimi-k2.6` | Kimi K2.6 | Tareas largas y complejas | 390 |
-| `cloudflare:@cf/deepseek-ai/deepseek-v4-pro-0813` | DeepSeek V4 Pro | El más fuerte de DeepSeek | 430 |
-| `cloudflare:@cf/zai-org/glm-5.3` | GLM 5.3 | Código y agentes | 470 |
+| `cloudflare:@cf/mistralai/mistral-small-3.1-24b-instruct` | Mistral Small 3.1 | Europeo, prolijo para escribir | 84 |
+| `cloudflare:@cf/meta/llama-4-scout-17b-16e-instruct` | Llama 4 Scout | Meta, texto e imágenes | 91 |
+| `cloudflare:@cf/google/gemma-4-26b-a4b-it` | Gemma 4 | Google abierto, liviano | 33 |
+| `cloudflare:@cf/zai-org/glm-4.7-flash` | GLM 4.7 Flash | Rápido, en muchos idiomas | 34 |
 
   - `catalogoPublico() -> { proveedores: [...sin 'secreto'], modelos: CATALOGO }` para `GET /api/modelos`.
 
-- [ ] **Step 1: Pruebas que fallan:** `los ids son únicos y tienen la forma proveedor:modelo`; `todo modelo apunta a un proveedor de la casa`; `pesado es true solo con neuronas >= 250`; `todo proveedor con clave propia tiene base https, linkClave https, desbloquea y recomendado`; `GET /api/modelos no devuelve ningún campo "secreto"` (`assert.ok(!JSON.stringify(cuerpo).includes('secreto'))`).
+- [ ] **Step 1: Pruebas que fallan:** `los ids son únicos y tienen la forma proveedor:modelo`; `todo modelo apunta a un proveedor de la casa`; `las neuronas salen del precio de cada modelo`; `todo proveedor con clave propia tiene base https, linkClave https, desbloquea y recomendado`; `GET /api/modelos no devuelve ningún campo "secreto"` (`assert.ok(!JSON.stringify(cuerpo).includes('secreto'))`).
 - [ ] **Step 2:** `npm test` → FALLAN.
 - [ ] **Step 3:** Verificar IDs y direcciones en la documentación oficial (Groq models, Workers AI models, y la página de API de cada proveedor de clave propia) y escribir `src/modelos.js`; registrar la ruta.
 - [ ] **Step 4:** `npm test` → PASAN.
@@ -208,16 +203,16 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 ```
 
 - Produces (en `src/cupo.js`):
-  - `LIMITES = { mensaje: 40, pesado: 5 }`, `PRESUPUESTO_NEURONAS = 9000`.
+  - `LIMITES = { mensaje: 40, comentario: 10 }`, `PRESUPUESTO_NEURONAS = 9000`.
   - `diaUTC(fecha = new Date()) -> 'AAAA-MM-DD'`.
   - `quienEs(request, sal, dia) -> Promise<string>`: SHA-256 en hex de `sal + '|' + dia + '|' + ip`, con `ip` de `cf-connecting-ip` (o `'sin-ip'`).
   - `consumir(db, { dia, quien, tipo }) -> Promise<boolean>`: suma 1 solo si `usados < LIMITES[tipo]`, en una sola sentencia (`INSERT ... ON CONFLICT ... DO UPDATE SET usados = usados + 1 WHERE usados < ? RETURNING usados`); `false` si no había lugar.
   - `devolver(db, { dia, quien, tipo }) -> Promise<void>`: resta 1 sin bajar de 0.
   - `reservarNeuronas(db, { dia, neuronas }) -> Promise<boolean>`: igual que `consumir` contra `PRESUPUESTO_NEURONAS`.
   - `devolverNeuronas(db, { dia, neuronas }) -> Promise<void>`.
-  - `estadoCupo(db, { dia, quien }) -> Promise<{ mensaje: { usados, limite }, pesado: { usados, limite }, pesadosDisponibles: boolean }>`; `pesadosDisponibles` es `false` si quedan menos de 470 neuronas en el presupuesto.
+  - `estadoCupo(db, { dia, quien }) -> Promise<{ mensaje: { usados, limite } }>`.
 
-- [ ] **Step 1: Pruebas que fallan:** `el mensaje 40 entra y el 41 no` (40 `consumir` → `true`, el 41 → `false`); `pesado tiene su propio límite de 5`; `al cambiar el día se reinicia`; `devolver no baja de cero`; `reservarNeuronas rechaza cuando pasaría de 9000`; `quienEs no contiene la IP` (`assert.ok(!(await quienEs(req, 's', 'd')).includes('203.0.113.7'))`) y da distinto con otra `sal`.
+- [ ] **Step 1: Pruebas que fallan:** `el mensaje 40 entra y el 41 no` (40 `consumir` → `true`, el 41 → `false`); `al cambiar el día se reinicia`; `devolver no baja de cero`; `reservarNeuronas rechaza cuando pasaría de 9000`; `quienEs no contiene la IP` (`assert.ok(!(await quienEs(req, 's', 'd')).includes('203.0.113.7'))`) y da distinto con otra `sal`.
 - [ ] **Step 2:** `npm test` → FALLAN.
 - [ ] **Step 3:** Implementar `src/cupo.js` (hash con `crypto.subtle.digest`).
 - [ ] **Step 4:** `npm test` → PASAN.
@@ -258,12 +253,12 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 - Produces:
   - `detectarIntencion(texto) -> 'codigo' | 'razonar' | 'charla' | null`. `codigo` si hay ``` o palabras como código, error, bug, función, script, python, javascript, html, css, sql, o patrones `function `, `def `, `class `, `const `, `import `, `SELECT `, `<div`. `razonar` si pasa de 1.200 caracteres o tiene analizá, compará, paso a paso, plan, estrategia, por qué. `charla` si tiene menos de 200 caracteres. `null` en el resto.
   - `clasificarConIA(texto, env, fetchImpl) -> Promise<'codigo' | 'razonar' | 'charla'>`: una llamada sin streaming a `groq:openai/gpt-oss-20b` que pide una sola palabra; corte a 1.500 ms; ante cualquier error o respuesta rara, `'charla'`.
-  - `armarCadena({ intencion, clavesPropias: Set<string>, pesadosDisponibles: boolean }) -> { cadena: Array<{ id, proveedor, modelo, casa: boolean }>, motivo: string }`:
-    - `codigo`: primero, si hay clave propia, el `recomendado` del primero que esté en `['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter']`; después `cloudflare:@cf/moonshotai/kimi-k2.7-code` (solo si `pesadosDisponibles`), `groq:openai/gpt-oss-120b`, `cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017`. Motivo: `"porque es código"`.
-    - `razonar`: `groq:openai/gpt-oss-120b`, `groq:qwen/qwen3.8-27b`, `cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017`. Motivo: `"porque pide pensar más"`.
-    - `charla`: `groq:openai/gpt-oss-20b`, `groq:qwen/qwen3.8-27b`, `cloudflare:@cf/google/gemma-4-26b-a4b-it`. Motivo: `"para responder rápido"`.
+  - `armarCadena({ intencion, clavesPropias: Set<string> }) -> { cadena: Array<{ id, proveedor, modelo, casa: boolean }>, motivo: string }`:
+    - `codigo`: primero, si hay clave propia, el `recomendado` del primero que esté en `['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter']`; después `groq:qwen/qwen3.8-27b`, `groq:openai/gpt-oss-120b`, `cloudflare:@cf/zai-org/glm-4.7-flash`. Motivo: `"porque es código"`.
+    - `razonar`: `groq:openai/gpt-oss-120b`, `groq:qwen/qwen3.8-27b`, `cloudflare:@cf/zai-org/glm-4.7-flash`. Motivo: `"porque pide pensar más"`.
+    - `charla`: `groq:openai/gpt-oss-20b`, `cloudflare:@cf/google/gemma-4-26b-a4b-it`, `cloudflare:@cf/zai-org/glm-4.7-flash`. Motivo: `"para responder rápido"`.
 
-- [ ] **Step 1: Pruebas que fallan:** una por intención con su primer modelo esperado; `con clave propia de deepseek, código empieza por deepseek`; `sin pesados disponibles, Kimi no aparece en la cadena`; `un texto largo sin palabras clave da null`; `clasificarConIA devuelve charla si Groq tarda más de 1,5 s` (fetch simulado que nunca responde) y `devuelve codigo si Groq contesta "codigo"`.
+- [ ] **Step 1: Pruebas que fallan:** una por intención con su primer modelo esperado; `con clave propia de deepseek, código empieza por deepseek`; `un texto largo sin palabras clave da null`; `clasificarConIA devuelve charla si Groq tarda más de 1,5 s` (fetch simulado que nunca responde) y `devuelve codigo si Groq contesta "codigo"`.
 - [ ] **Step 2:** `npm test` → FALLAN.
 - [ ] **Step 3:** Implementar `src/auto.js`.
 - [ ] **Step 4:** `npm test` → PASAN.
@@ -282,15 +277,15 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 - Produces:
   - Pedido: `{ modelo: 'auto' | '<id>' | '<proveedor-propio>:<modelo>', mensajes: [{ rol, texto }], instrucciones?: string }` y encabezado opcional `x-quantum-claves` = base64 de JSON `{ [proveedor]: clave }`.
   - Respuesta correcta: el streaming del proveedor con encabezados `content-type: text/event-stream`, `x-quantum-modelo: <id>`, `x-quantum-motivo: <encodeURIComponent(motivo)>`, `x-quantum-casa: '1' | '0'`, `x-quantum-recortado: '1'` si se recortó la entrada.
-  - Errores: `entrada` 400 (JSON inválido, sin mensajes, rol desconocido, modelo inexistente), `cupo` 429 (`{ ..., limite, usados }`), `clave` 401 (`{ ..., proveedor }`), `proveedor` 502 (todos fallaron), `capacidad` 503 (las IAs de la casa que se probaron no tienen lugar, que es de todas las personas juntas: `{ ..., hoy, renueva?, modelo?, propiaFallo? }`; no se descuenta).
+  - Errores: `entrada` 400 (JSON inválido, sin mensajes, rol desconocido, modelo inexistente), `cupo` 429 (`{ ..., limite, usados }`), `clave` 401 (`{ ..., proveedor }`), `proveedor` 502 (todos fallaron), `capacidad` 503 (las IAs de la casa que se probaron no tienen lugar, que es de todas las personas juntas: `{ ..., hoy, renueva?, modelo?, propiaFallo? }`; no se descuenta), `retirada` 410 (la IA elegida a mano ya no está gratis: `{ ..., modelo }`; no se descuenta).
   - `SISTEMA_BASE = 'Sos Quantum, un asistente para tareas de trabajo del día a día: código, ideas, textos y diseño simple. Respondé en español rioplatense, claro y directo, con ejemplos cuando ayuden. Si no sabés algo, decilo. Usá Markdown.'`; con `instrucciones` del proyecto se agregan debajo, separadas por una línea en blanco.
   - `recortar(mensajes, maxCaracteres = 48000) -> { mensajes, recortado: boolean }`: saca los más viejos hasta entrar; nunca saca el último mensaje del usuario (si solo ese no entra, lo corta por el principio).
   - El id de un modelo se separa en proveedor y modelo por el **primer** `:` (hay modelos con `:` en el nombre, como los de OpenRouter).
   - Flujo:
     1. Validar el pedido.
-    2. Armar la cadena: con `modelo === 'auto'`, intención (`detectarIntencion` y, si da `null`, `clasificarConIA`) y `armarCadena` con `pesadosDisponibles = estado.pesadosDisponibles && estado.pesado.usados < 5` (de `estadoCupo`); con un modelo elegido, una cadena de un solo modelo (si es pesado y no hay cupo de pesados o presupuesto → 429 tipo `cupo`).
-    3. Probar la cadena en orden. Antes del **primer** modelo de la casa que se intente, `consumir(mensaje)` una sola vez (si da `false` → 429 tipo `cupo`, salvo que queden modelos con clave propia en la cadena). Antes de un modelo pesado, `consumir(pesado)` y `reservarNeuronas`; si no hay lugar, se saltea ese modelo.
-    4. Ante `ErrorProveedor` con estado 429, 5xx o 0 se pasa al siguiente y se devuelve lo reservado para ese modelo pesado. Con 401 o 403 y clave propia → 401 tipo `clave` sin probar más.
+    2. Armar la cadena: con `modelo === 'auto'`, intención (`detectarIntencion` y, si da `null`, `clasificarConIA`) y `armarCadena`; con un modelo elegido, una cadena de un solo modelo. Después de cada GPT-OSS de Groq va su respaldo en Cloudflare, con el mismo id (`x-quantum-proveedor` dice dónde anduvo).
+    3. Probar la cadena en orden. Antes del **primer** modelo de la casa que se intente, `consumir(mensaje)` una sola vez (si da `false` → 429 tipo `cupo`, salvo que queden modelos con clave propia en la cadena). Antes de un modelo de Cloudflare, `reservarNeuronas`; si no alcanza el presupuesto, cuenta como lleno por hoy y se saltea.
+    4. Ante `ErrorProveedor` con estado 429, 5xx o 0 se pasa al siguiente y se devuelven las neuronas reservadas. Con 401 o 403 y clave propia → 401 tipo `clave` sin probar más.
     5. Si hubo modelos salteados o caídos antes del que respondió, el motivo termina en ` · <nombre del primero que falló> no respondió`.
     6. Si todos fallan → `devolver` el mensaje consumido y 502 tipo `proveedor`.
 
@@ -474,7 +469,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 - Consumes: `GET /api/modelos`, `GET /api/cupo`, `GET /api/modelos-propios` (3, 8).
 - Produces:
   - `claves.js`: `leerClaves() -> { [proveedor]: clave }`, `guardarClave(proveedor, clave)`, `borrarClave(proveedor)`, `borrarTodas()`, `encabezado() -> string | null` (base64 de JSON; `null` sin claves). En `localStorage['quantum.claves']`, con `try/catch`.
-  - Selector de IA (menú desde la píldora de la caja, con la Q): Auto arriba con su línea; "Gratis, sin clave" con los modelos de la casa, su `para` y "Sin cupo hoy" en los pesados si `pesadosDisponibles` es `false`; "Con tu clave": los configurados con sus modelos (de `/api/modelos-propios`) y "Agregá tu clave", que abre Configuración en Modelos y claves. La elegida se guarda por chat; la Q toma su color.
+  - Selector de IA (menú desde la píldora de la caja, con la Q): Auto arriba con su línea; "Gratis, sin clave" con los modelos de la casa, su `para`; "Con tu clave": los configurados con sus modelos (de `/api/modelos-propios`) y "Agregá tu clave", que abre Configuración en Modelos y claves. La elegida se guarda por chat; la Q toma su color.
   - Configuración (`<dialog>` con secciones): General (idioma: Español, con "Más idiomas pronto"; tema Claro, Oscuro o Sistema; vista al abrir; voz para leer en voz alta; mandar con Enter), Modelos y claves (un campo por proveedor tipo contraseña con mostrar u ocultar, link `linkClave`, línea `desbloquea`, Guardar, Borrar, "Borrar todas" y el aviso "Tus claves se guardan solo en este navegador. Viajan cifradas a Quantum en cada pedido y no se guardan en ningún otro lado."), Atajos (tabla), Privacidad y datos (archivados, exportar, borrar todo con confirmación propia) y Novedades (registro de cambios real, en `textos.js`).
   - Menú del usuario abajo en la barra: anillo con el cupo que queda (`28 de 40 hoy`), Configuración, Idioma, Atajos (Ctrl+/), Novedades, Ayuda, Términos y Privacidad. Al llegar a 35 de 40 el anillo se resalta. "Agregá tu clave" aparece en la caja cuando el cupo se termina.
   - `POST /api/comentario { tipo: 'chat'|'mensaje'|'general', motivo?, texto }`: guarda `fecha`, `tipo`, `motivo` y `texto` (hasta 1.000 caracteres) en la tabla `comentarios` de D1, sin IP ni nada que identifique; como mucho 10 por persona por día (con el mismo código anónimo del cupo). Lo usan "Enviar comentarios" y "No me gusta".
@@ -521,7 +516,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 - Modify: `web/public/index.html`, `web/public/js/dialogos.js`, `web/public/js/app.js`
 
 **Interfaces:**
-- Contenido, en palabras simples (diseño 7.11, partiendo de los borradores de la página de muestra): qué es Quantum y para qué sirve; qué IAs usa (las de la casa y las que se suman con clave propia); límites diarios (40 mensajes, 5 con modelos pesados; comparar gasta uno por IA); qué se guarda y dónde (todo en el navegador; claves propias solo en el navegador; el servidor solo cuenta cupos con un código anónimo que cambia cada día; los comentarios se guardan sin datos de la persona); plugins (el texto de un plugin de GitHub lo escribe otra persona, se muestra antes de instalarlo y nunca ve las claves); que con una clave propia de Google sin facturación, Google puede usar lo que se escribe para mejorar sus productos; no pegar datos confidenciales; que la IA se puede equivocar; reglas de uso (nada ilegal, nada para dañar a otros, no automatizar pedidos para gastar el cupo); cómo borrar todo; Ley 25.326; edad mínima de 18 años para todo Quantum (decisión de Juan del 22/12/2026, porque lo exigen algunas de las empresas de IA; antes decía 13); aclaración: proyecto personal de Juan Ignacio Manfredo, no es asesoramiento legal. Fecha de actualización.
+- Contenido, en palabras simples (diseño 7.11, partiendo de los borradores de la página de muestra): qué es Quantum y para qué sirve; qué IAs usa (las de la casa y las que se suman con clave propia); límites diarios (40 mensajes; comparar gasta uno por IA; la capacidad gratis es de todas las personas juntas); qué se guarda y dónde (todo en el navegador; claves propias solo en el navegador; el servidor solo cuenta cupos con un código anónimo que cambia cada día; los comentarios se guardan sin datos de la persona); plugins (el texto de un plugin de GitHub lo escribe otra persona, se muestra antes de instalarlo y nunca ve las claves); que con una clave propia de Google sin facturación, Google puede usar lo que se escribe para mejorar sus productos; no pegar datos confidenciales; que la IA se puede equivocar; reglas de uso (nada ilegal, nada para dañar a otros, no automatizar pedidos para gastar el cupo); cómo borrar todo; Ley 25.326; edad mínima de 18 años para todo Quantum (decisión de Juan del 22/12/2026, porque lo exigen algunas de las empresas de IA; antes decía 13); aclaración: proyecto personal de Juan Ignacio Manfredo, no es asesoramiento legal. Fecha de actualización.
 - Bienvenida (`<dialog>` la primera vez, `localStorage['quantum.acepto']`): la Q con luz, qué hace Quantum en tres líneas, la casilla "Tengo 18 años o más, y leí y acepto los Términos y la Política de privacidad" (la edad, por la misma decisión) (links que abren las páginas) y "Empezar" habilitado solo con la casilla marcada.
 - `_headers` para `/*`: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), geolocation=()` (micrófono queda para la etapa 2).
 
