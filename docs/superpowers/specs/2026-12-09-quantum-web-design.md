@@ -94,12 +94,12 @@ portafolio de Juan y desde un link, sin crear cuenta.
 | Proveedor | Gratis con clave de la casa | Para qué | Condición importante |
 |---|---|---|---|
 | Groq | Sí | GPT-OSS 20B y 120B (rápidos, con búsqueda web y ejecución de código), Qwen 3.8 27B (entiende imágenes), Whisper (voz a texto), plugins MCP remotos (beta, Responses API) | Cupo por modelo y por día. Llama ya no está en el plan gratis. |
-| Gemini (Google AI Studio) | Sí | Flash y Flash-Lite: imágenes, audio, video y PDF; leer páginas (URL context); voz (TTS) | En el plan gratis Google puede usar lo que se escribe para mejorar sus productos. Verificar si las condiciones limitan servir a usuarios de la UE, el Reino Unido o Suiza. Crear imágenes (Nano Banana) **no** es gratis. |
+| Gemini (Google AI Studio) | **No** con clave de la casa (decisión de Juan del 22/12/2026) | Flash y Flash-Lite: imágenes, audio, video y PDF; leer páginas (URL context); voz (TTS) | Sus condiciones piden 18 años, no son para uso de consumo y no dejan ofrecer el plan gratis a personas del Espacio Económico Europeo, Suiza o el Reino Unido. Cada persona puede usar **su propia** clave de Google; sin facturación activada, Google puede usar lo que se escribe para mejorar sus productos. |
 | Cloudflare Workers AI | Sí (10.000 "neuronas" por día para toda la app) | **DeepSeek V4 Flash y V4 Pro, Kimi K2.6 y K2.7 Code, GLM 5.3 y 5.3 Flash, Qwen 3.8, Mistral Small 3.1, Llama 4 Scout, Gemma 4, GPT-OSS**; imágenes con FLUX.1 Schnell, FLUX.2 Klein y Leonardo (Lucid Origin, Phoenix); voz MeloTTS; Whisper | Uso comercial permitido. Costo aproximado por mensaje típico (1.500 de entrada, 700 de salida): GLM 5.3 Flash ~50 neuronas, DeepSeek V4.1 Flash ~120, Kimi K2.6 ~390, DeepSeek V4 Pro ~430. Imagen FLUX.1 Schnell de 1024 px ~60. La voz Aura-2 en español es cara (~2.700 por cada 1.000 caracteres): no se usa con la clave de la casa. |
 | NVIDIA (build.nvidia.com) | **No** con clave de la casa | Más de 80 modelos, MiniMax, FLUX 3 | Sus condiciones de prueba permiten **solo pruebas y evaluación, no producción**. Por eso no se usa la clave de Juan para el público: cada persona puede pegar **su propia** clave gratuita de NVIDIA. |
 | Mistral (Europa), Cerebras | No con clave de la casa | Mistral Large y otros; Cerebras muy rápido | Planes gratis pensados para probar. Se ofrecen como clave propia. |
 | Midjourney | No existe | — | No tiene API oficial. No se muestra en la app. |
-| Claude, GPT, Gemini Pro, video (Veo y otros) | No | — | Solo con clave propia (pagas). |
+| Claude, GPT, Gemini, video (Veo y otros) | No | — | Solo con clave propia (casi todas pagas). |
 
 Los nombres exactos de modelos cambian seguido: se verifican al construir contra el
 listado de modelos de cada proveedor y viven en **un solo archivo de configuración**.
@@ -107,7 +107,7 @@ listado de modelos de cada proveedor y viven en **un solo archivo de configuraci
 ### 5.3 Seguridad y privacidad
 - Las claves de la casa viven solo como secretos del Worker en Cloudflare.
 - Las claves propias viven solo en el navegador de la persona. Viajan por HTTPS a
-  nuestra función en cada pedido y la función las reenvía al proveedor. **Nunca** se
+  nuestra función, solo las que cada pedido puede usar, y la función las reenvía al proveedor. **Nunca** se
   guardan ni se escriben en registros. Hay un botón para borrarlas.
 - Política de seguridad de contenido estricta, sin scripts en línea; todo el Markdown
   que llega de una IA se sanitiza antes de mostrarse.
@@ -173,8 +173,8 @@ La forma de trabajo es la de Claude, con el diseño de Quantum (`web/DISENO.md`)
 ### 7.2 Modo Auto
 Elige el modelo según el pedido y lo muestra en un chip ("Respondió Qwen 3.8 · porque
 mandaste una imagen"), con un toque para reintentar con otro. Reglas, en orden:
-1. Si hay imagen, audio, video o PDF adjunto: Gemini (o Qwen 3.8 en Groq si Gemini no
-   tiene cupo).
+1. Si hay una imagen adjunta: Qwen 3.8 en Groq. Audio: Whisper en Groq. Video y PDF: a definir
+   en la etapa 2 (sin Gemini de la casa); con clave propia de Google, Gemini.
 2. Si pide crear una imagen: FLUX.
 3. Si hay un plugin o la búsqueda web activos: GPT-OSS 120B en Groq.
 4. Código: el mejor modelo de código disponible para esa persona (con clave propia de
@@ -194,15 +194,14 @@ persona tenga que hacer nada, y lo avisa en el chip.
 ### 7.4 Archivos y voz
 - Adjuntar imágenes, PDF y audio (con tamaño máximo visible).
 - Dictar: graba en el navegador y pasa a texto con Whisper (Groq).
-- Escuchar la respuesta: voz de Gemini (TTS, gratis); si Gemini no tiene cupo, MeloTTS en
-  Cloudflare.
+- Escuchar la respuesta: las voces del navegador o MeloTTS en Cloudflare.
 - Crear imágenes: FLUX.1 Schnell y FLUX.2 Klein en Cloudflare con clave de la casa (Leonardo
   con cupo chico, porque cuesta ~10 veces más); con clave propia, los pagos de 7.8. Se pueden
   descargar.
 
 ### 7.5 Herramientas incluidas
 - Búsqueda en internet y ejecución de código (herramientas que Groq corre en sus servidores).
-- Leer una página web que la persona pega (Gemini, URL context).
+- Leer una página web que la persona pega (a definir en su etapa: ya no hay Gemini de la casa).
 
 ### 7.6 Plugins (habilidades)
 Un plugin es un paquete de instrucciones que le enseña a la IA a hacer algo mejor: un
@@ -239,7 +238,7 @@ tamaño y nunca ve las claves.
 - Proveedores con clave propia, por grupo (cada uno con su link para sacar la clave y una
   línea de qué desbloquea; el constructor verifica que cada API exista y funcione, y saca
   de la lista la que no):
-  - **Texto:** OpenAI (GPT), Anthropic (Claude), Google (Gemini pago), xAI (Grok), DeepSeek,
+  - **Texto:** OpenAI (GPT), Anthropic (Claude), Google (Gemini, gratis o pago), xAI (Grok), DeepSeek,
     Moonshot (Kimi), Z.ai (GLM), Alibaba (Qwen), MiniMax, Mistral, Cohere, Perplexity
     (respuestas con búsqueda).
   - **Muchos modelos con una sola clave:** OpenRouter, NVIDIA, Groq propia, Cerebras,
@@ -257,7 +256,7 @@ tamaño y nunca ve las claves.
   dictado por día; de esos mensajes, como mucho 5 con los modelos "pesados" de Cloudflare
   (Kimi, DeepSeek Pro, GLM 5.3). Además, un presupuesto diario global de neuronas: cuando
   se gasta, esos modelos se muestran como "sin cupo hoy, usá tu clave" y Auto usa los de
-  Groq y Gemini. Con clave propia no hay cupo de la casa para ese proveedor.
+  Groq. Con clave propia no hay cupo de la casa para ese proveedor.
 - Tope de largo de respuesta y de tamaño de adjuntos con claves de la casa.
 
 ### 7.9 Compartir
@@ -280,7 +279,7 @@ tamaño y nunca ve las claves.
 
 ### 7.11 Términos, privacidad y "Cómo funciona"
 Qué es Quantum y para qué sirve; qué IAs usa; límites diarios; qué se guarda y dónde
-(navegador, links compartidos); que en el plan gratis de Gemini Google puede usar lo que
+(navegador, links compartidos); que con una clave propia de Google sin facturación, Google puede usar lo que
 se escribe; no pegar datos confidenciales; que la IA se puede equivocar; reglas de uso;
 cómo borrar todo. Aclaración: es un proyecto personal y no es asesoramiento legal.
 Edad mínima para usar Quantum: 18 años (decisión de Juan del 22/12/2026, porque lo exigen
@@ -318,10 +317,9 @@ Cada etapa termina publicada y probada en el link nuevo.
 Opcional después: videos con clave propia.
 
 ## 9. Lo que tiene que hacer Juan (yo lo guío paso a paso)
-- Crear la clave de Gemini en Google AI Studio.
 - Crear la cuenta gratis de Cloudflare.
 - En Cloudflare: crear la app conectando el repo `Chatbot` de GitHub, con carpeta `web`,
-  cargar las claves de Groq y Gemini como secretos y elegir el nombre (queda en
+  cargar la clave de Groq como secreto y elegir el nombre (queda en
   `<nombre>.<subdominio>.workers.dev`).
 - Al final: pasar la app de Streamlit a privada.
 Nadie le pide las claves por chat; se cargan directamente en Cloudflare.

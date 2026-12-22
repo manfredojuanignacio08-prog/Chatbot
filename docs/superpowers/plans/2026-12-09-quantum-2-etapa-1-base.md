@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Publicar en Cloudflare la base de Quantum 2 con la identidad visual aprobada por Juan y la forma de trabajo de Claude: chat con respuesta en vivo, modo Auto con "por qué", comparar y comandos con `/`, selector de modelos (Groq, Gemini y Workers AI), historial con ramas y proyectos en el navegador, claves propias, cupo diario, plugins (paquete de Quantum, desde GitHub y creados por la persona) y las páginas de Bienvenida, Términos, Privacidad y Cómo funciona.
+**Goal:** Publicar en Cloudflare la base de Quantum 2 con la identidad visual aprobada por Juan y la forma de trabajo de Claude: chat con respuesta en vivo, modo Auto con "por qué", comparar y comandos con `/`, selector de modelos (Groq y Workers AI), historial con ramas y proyectos en el navegador, claves propias, cupo diario, plugins (paquete de Quantum, desde GitHub y creados por la persona) y las páginas de Bienvenida, Términos, Privacidad y Cómo funciona.
 
 **Architecture:** Un solo Cloudflare Worker en `web/`: sirve los archivos estáticos de `web/public/` y atiende `/api/*`. El Worker elige el modelo, controla el cupo en D1 y **reenvía sin transformar** el streaming del proveedor; el navegador interpreta los tres formatos de streaming y guarda todo en IndexedDB.
 
@@ -12,14 +12,16 @@
 
 Esta es la primera de cinco etapas (sección 8 del diseño). Las etapas 2 a 5 (archivos y voz, herramientas, compartir y funciones nuevas, cierre) tienen su propio plan, que se escribe al terminar esta, con lo aprendido de las APIs reales.
 
+**Cambio del 22/12/2026 (decisión de Juan):** no hay más Gemini con clave de la casa, por las condiciones de Google; queda solo con la clave propia (`google`). Las IAs gratis pasan de 12 a 10 y Qwen 3.8, en Groq, toma su lugar en las listas de Auto. Este plan ya lo refleja.
+
 ## Global Constraints
 
 - Todo el código nuevo va en `web/` del repo `manfredojuanignacio08-prog/Chatbot`. `main.py`, `requirements.txt` y `.streamlit/` de la raíz no se tocan.
 - Sin dependencias de npm en producción. `web/package.json` solo tiene `wrangler` en `devDependencies`. Nada se carga desde un CDN en tiempo de ejecución: librerías y fuentes van copiadas en `web/public/`.
 - `web/package.json` tiene `"type": "module"`. Código del Worker en `web/src/`, del navegador en `web/public/js/`.
 - Textos de la interfaz en español rioplatense (voseo). Nombres de funciones y archivos en español, como en el resto de los proyectos de Juan.
-- Claves de la casa solo como secretos del Worker: `GROQ_API_KEY`, `GEMINI_API_KEY`, `SAL`. Workers AI por binding `AI`; D1 por binding `DB`.
-- Las claves propias viven solo en `localStorage` del navegador y viajan en el encabezado `x-quantum-claves`. El Worker nunca las escribe en registros, en D1 ni en respuestas. Nada de `console.log` de encabezados ni de cuerpos.
+- Claves de la casa solo como secretos del Worker: `GROQ_API_KEY`, `SAL`. Workers AI por binding `AI`; D1 por binding `DB`.
+- Las claves propias viven solo en `localStorage` del navegador y viajan en el encabezado `x-quantum-claves`, solo las que el pedido puede usar (con Auto, como mucho una; con una IA de la casa, ninguna). El Worker nunca las escribe en registros, en D1 ni en respuestas. Nada de `console.log` de encabezados ni de cuerpos.
 - El Worker no parsea el streaming token por token (límite de 10 ms de CPU del plan gratis): devuelve `response.body` del proveedor tal cual.
 - Cupo de la casa por persona y por día (UTC): 40 mensajes, de los cuales como mucho 5 "pesados". Presupuesto global diario de Workers AI: 9.000 neuronas (de las 10.000 gratis). Con clave propia no se cuenta cupo de la casa.
 - Respuestas con claves de la casa: `max_tokens` 2048; entrada recortada a 48.000 caracteres.
@@ -127,7 +129,7 @@ web/
   - `export default { fetch(request, env, ctx) }` en `src/index.js`; rutas registradas en un objeto `RUTAS = { 'GET /api/modelos': fn, ... }` que las tareas siguientes completan.
   - `json(datos, estado = 200, encabezados = {}) -> Response` y `errorJson(tipo, mensaje, estado, extra = {}) -> Response` con cuerpo `{ error: tipo, mensaje, ...extra }`. Tipos: `'cupo' | 'clave' | 'proveedor' | 'entrada' | 'no-encontrado'`.
   - `crearD1Falsa() -> { prepare(sql) -> { bind(...v) -> { first(), run(), all() } }, exec(sql) }` (misma forma que D1).
-  - `crearEntorno({ fetchSimulado, ai, ... }) -> env` con `DB` (D1 falsa con `schema.sql` aplicado), `AI`, `GROQ_API_KEY: 'gsk_prueba'`, `GEMINI_API_KEY: 'gem_prueba'`, `SAL: 'sal_prueba'`, `ASSETS: { fetch: () => new Response('estatico') }`.
+  - `crearEntorno({ fetchSimulado, ai, ... }) -> env` con `DB` (D1 falsa con `schema.sql` aplicado), `AI`, `GROQ_API_KEY: 'gsk_prueba'`, `SAL: 'sal_prueba'`, `ASSETS: { fetch: () => new Response('estatico') }`.
 - `package.json`: `scripts` = `test` → `node --test "test/worker/*.test.mjs" "test/cliente/*.test.mjs"`, `test:ui` → `node --test "test/ui/*.test.cjs"`, `dev` → `wrangler dev`, `deploy` → `wrangler deploy`; `devDependencies` = `{ "wrangler": "^4.172.0" }`.
 - `wrangler.jsonc`: `name: "quantum"`, `main: "src/index.js"`, `compatibility_date: "2026-11-01"`, `assets: { directory: "public", binding: "ASSETS", run_worker_first: ["/api/*"] }`, `ai: { binding: "AI" }`, `d1_databases: [{ binding: "DB", database_name: "quantum", database_id: "COMPLETAR" }]`, `observability: { enabled: false }`.
 
@@ -161,7 +163,7 @@ test('lo que no es /api lo sirven los archivos estáticos', async () => {
 **Interfaces:**
 - Produces:
   - `PROVEEDORES`: objeto por id con `{ nombre, tipo: 'openai' | 'anthropic' | 'workers-ai', base?, casa: boolean, secreto?, linkClave?, desbloquea?, recomendado? }`.
-    - De la casa: `groq` (`https://api.groq.com/openai/v1`, secreto `GROQ_API_KEY`), `gemini` (`https://generativelanguage.googleapis.com/v1beta/openai`, secreto `GEMINI_API_KEY`), `cloudflare` (`tipo: 'workers-ai'`).
+    - De la casa: `groq` (`https://api.groq.com/openai/v1`, secreto `GROQ_API_KEY`), `cloudflare` (`tipo: 'workers-ai'`).
     - Con clave propia (`casa: false`), todos `tipo: 'openai'` salvo `anthropic`: `openai`, `anthropic`, `google`, `xai`, `deepseek`, `moonshot`, `zai`, `alibaba`, `minimax`, `mistral`, `cohere`, `perplexity`, `openrouter`, `nvidia`, `groq-propia`, `cerebras`, `together`, `fireworks`, `huggingface`. Cada uno con `base`, `linkClave` (página oficial donde se saca la clave), `desbloquea` (una línea) y `recomendado` (ID del modelo que Auto usa con esa clave).
   - `CATALOGO`: lista de modelos de la casa `{ id: '<proveedor>:<modelo>', proveedor, modelo, nombre, empresa, para, acepta: ['texto' | 'imagen' | ...], pesado: boolean, neuronas: number }`. `neuronas` es el costo estimado de un mensaje típico (0 fuera de Workers AI); `pesado = neuronas >= 250`.
   - Modelos iniciales (verificar cada ID en la documentación oficial y sacar el que no exista):
@@ -171,8 +173,6 @@ test('lo que no es /api lo sirven los archivos estáticos', async () => {
 | `groq:openai/gpt-oss-20b` | GPT-OSS 20B | Respuestas rápidas del día a día | 0 |
 | `groq:openai/gpt-oss-120b` | GPT-OSS 120B | Pensar más: análisis, planes, código | 0 |
 | `groq:qwen/qwen3.8-27b` | Qwen 3.8 | Texto e imágenes | 0 |
-| `gemini:gemini-3.8-flash` | Gemini 3.8 Flash | Textos largos, PDF e imágenes | 0 |
-| `gemini:gemini-3.5-flash-lite` | Gemini 3.5 Flash-Lite | Lo más liviano de Google | 0 |
 | `cloudflare:@cf/zai-org/glm-5.3-flash` | GLM 5.3 Flash | Rápido y multilingüe | 50 |
 | `cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017` | DeepSeek V4.1 Flash | Razonar y programar | 120 |
 | `cloudflare:@cf/mistralai/mistral-small-3.1-24b-instruct` | Mistral Small 3.1 | Europeo, prolijo para escribir | 85 |
@@ -187,7 +187,7 @@ test('lo que no es /api lo sirven los archivos estáticos', async () => {
 
 - [ ] **Step 1: Pruebas que fallan:** `los ids son únicos y tienen la forma proveedor:modelo`; `todo modelo apunta a un proveedor de la casa`; `pesado es true solo con neuronas >= 250`; `todo proveedor con clave propia tiene base https, linkClave https, desbloquea y recomendado`; `GET /api/modelos no devuelve ningún campo "secreto"` (`assert.ok(!JSON.stringify(cuerpo).includes('secreto'))`).
 - [ ] **Step 2:** `npm test` → FALLAN.
-- [ ] **Step 3:** Verificar IDs y direcciones en la documentación oficial (Groq models, Gemini models, Workers AI models, y la página de API de cada proveedor de clave propia) y escribir `src/modelos.js`; registrar la ruta.
+- [ ] **Step 3:** Verificar IDs y direcciones en la documentación oficial (Groq models, Workers AI models, y la página de API de cada proveedor de clave propia) y escribir `src/modelos.js`; registrar la ruta.
 - [ ] **Step 4:** `npm test` → PASAN.
 - [ ] **Step 5:** Commit: `Quantum 2: catálogo de proveedores y modelos`.
 
@@ -260,8 +260,8 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
   - `clasificarConIA(texto, env, fetchImpl) -> Promise<'codigo' | 'razonar' | 'charla'>`: una llamada sin streaming a `groq:openai/gpt-oss-20b` que pide una sola palabra; corte a 1.500 ms; ante cualquier error o respuesta rara, `'charla'`.
   - `armarCadena({ intencion, clavesPropias: Set<string>, pesadosDisponibles: boolean }) -> { cadena: Array<{ id, proveedor, modelo, casa: boolean }>, motivo: string }`:
     - `codigo`: primero, si hay clave propia, el `recomendado` del primero que esté en `['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter']`; después `cloudflare:@cf/moonshotai/kimi-k2.7-code` (solo si `pesadosDisponibles`), `groq:openai/gpt-oss-120b`, `cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017`. Motivo: `"porque es código"`.
-    - `razonar`: `groq:openai/gpt-oss-120b`, `gemini:gemini-3.8-flash`, `cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017`. Motivo: `"porque pide pensar más"`.
-    - `charla`: `groq:openai/gpt-oss-20b`, `gemini:gemini-3.5-flash-lite`, `cloudflare:@cf/zai-org/glm-5.3-flash`. Motivo: `"para responder rápido"`.
+    - `razonar`: `groq:openai/gpt-oss-120b`, `groq:qwen/qwen3.8-27b`, `cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017`. Motivo: `"porque pide pensar más"`.
+    - `charla`: `groq:openai/gpt-oss-20b`, `groq:qwen/qwen3.8-27b`, `cloudflare:@cf/google/gemma-4-26b-a4b-it`. Motivo: `"para responder rápido"`.
 
 - [ ] **Step 1: Pruebas que fallan:** una por intención con su primer modelo esperado; `con clave propia de deepseek, código empieza por deepseek`; `sin pesados disponibles, Kimi no aparece en la cadena`; `un texto largo sin palabras clave da null`; `clasificarConIA devuelve charla si Groq tarda más de 1,5 s` (fetch simulado que nunca responde) y `devuelve codigo si Groq contesta "codigo"`.
 - [ ] **Step 2:** `npm test` → FALLAN.
@@ -296,7 +296,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 
 - [ ] **Step 1: Pruebas que fallan:**
   - `auto con "hola" responde con gpt-oss-20b y motivo "para responder rápido"`;
-  - `si Groq da 429, Auto pasa a Gemini: x-quantum-modelo es Gemini y el motivo termina en "GPT-OSS 20B no respondió"` (Review Focus 1);
+  - `si el primero da 429, Auto pasa a Qwen: x-quantum-modelo es Qwen y el motivo termina en "GPT-OSS 20B no respondió"` (Review Focus 1);
   - `un respaldo no consume dos mensajes del cupo`;
   - `con modelo elegido a mano y su proveedor caído responde 502 tipo proveedor, sin probar otros`;
   - `si todos fallan, se devuelve el cupo consumido` (`estadoCupo` vuelve a 0);
@@ -521,7 +521,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 - Modify: `web/public/index.html`, `web/public/js/dialogos.js`, `web/public/js/app.js`
 
 **Interfaces:**
-- Contenido, en palabras simples (diseño 7.11, partiendo de los borradores de la página de muestra): qué es Quantum y para qué sirve; qué IAs usa (las de la casa y las que se suman con clave propia); límites diarios (40 mensajes, 5 con modelos pesados; comparar gasta uno por IA); qué se guarda y dónde (todo en el navegador; claves propias solo en el navegador; el servidor solo cuenta cupos con un código anónimo que cambia cada día; los comentarios se guardan sin datos de la persona); plugins (el texto de un plugin de GitHub lo escribe otra persona, se muestra antes de instalarlo y nunca ve las claves); que en el plan gratis de Gemini Google puede usar lo que se escribe para mejorar sus productos; no pegar datos confidenciales; que la IA se puede equivocar; reglas de uso (nada ilegal, nada para dañar a otros, no automatizar pedidos para gastar el cupo); cómo borrar todo; Ley 25.326; edad mínima de 18 años para todo Quantum (decisión de Juan del 22/12/2026, porque lo exigen algunas de las empresas de IA; antes decía 13); aclaración: proyecto personal de Juan Ignacio Manfredo, no es asesoramiento legal. Fecha de actualización.
+- Contenido, en palabras simples (diseño 7.11, partiendo de los borradores de la página de muestra): qué es Quantum y para qué sirve; qué IAs usa (las de la casa y las que se suman con clave propia); límites diarios (40 mensajes, 5 con modelos pesados; comparar gasta uno por IA); qué se guarda y dónde (todo en el navegador; claves propias solo en el navegador; el servidor solo cuenta cupos con un código anónimo que cambia cada día; los comentarios se guardan sin datos de la persona); plugins (el texto de un plugin de GitHub lo escribe otra persona, se muestra antes de instalarlo y nunca ve las claves); que con una clave propia de Google sin facturación, Google puede usar lo que se escribe para mejorar sus productos; no pegar datos confidenciales; que la IA se puede equivocar; reglas de uso (nada ilegal, nada para dañar a otros, no automatizar pedidos para gastar el cupo); cómo borrar todo; Ley 25.326; edad mínima de 18 años para todo Quantum (decisión de Juan del 22/12/2026, porque lo exigen algunas de las empresas de IA; antes decía 13); aclaración: proyecto personal de Juan Ignacio Manfredo, no es asesoramiento legal. Fecha de actualización.
 - Bienvenida (`<dialog>` la primera vez, `localStorage['quantum.acepto']`): la Q con luz, qué hace Quantum en tres líneas, la casilla "Tengo 18 años o más, y leí y acepto los Términos y la Política de privacidad" (la edad, por la misma decisión) (links que abren las páginas) y "Empezar" habilitado solo con la casilla marcada.
 - `_headers` para `/*`: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), geolocation=()` (micrófono queda para la etapa 2).
 
@@ -540,10 +540,10 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 - Modify: `web/wrangler.jsonc` (`database_id` real), `README.md` de la raíz (Quantum 1 en Python y Quantum 2 en `web/`)
 
 **Interfaces:**
-- `web/README.md`: cómo probar (`npm test`, `npm run test:ui`, `npm run dev` con `.dev.vars`), cómo publicar, secretos necesarios (`GROQ_API_KEY`, `GEMINI_API_KEY`, `SAL`, `GITHUB_TOKEN` opcional) y qué hace cada parte.
+- `web/README.md`: cómo probar (`npm test`, `npm run test:ui`, `npm run dev` con `.dev.vars`), cómo publicar, secretos necesarios (`GROQ_API_KEY`, `SAL`, `GITHUB_TOKEN` opcional) y qué hace cada parte.
 
 - [ ] **Step 1:** Revisión final de toda la rama y arreglo de los pendientes anotados en el registro (incluidos los de la Tarea 7). `npm test` y `npm run test:ui` → todo PASA. `npx wrangler deploy --dry-run` → sin errores.
 - [ ] **Step 2: Juan, con guía paso a paso:** crear la cuenta gratis de Cloudflare; en su compu, `npx wrangler login` (aprueba en su navegador); yo corro desde su compu `npx wrangler d1 create quantum` y `npx wrangler d1 execute quantum --remote --file schema.sql` y pongo el `database_id` en `wrangler.jsonc`.
-- [ ] **Step 3: Juan, en el panel de Cloudflare:** crear el Worker conectando el repo `Chatbot` (carpeta `web`, comando `npx wrangler deploy`), cargar los secretos `GROQ_API_KEY` y `GEMINI_API_KEY` (él los pega; nunca pasan por el chat) y `SAL` (lo genero en su compu con un valor al azar que no se muestra).
+- [ ] **Step 3: Juan, en el panel de Cloudflare:** crear el Worker conectando el repo `Chatbot` (carpeta `web`, comando `npx wrangler deploy`), cargar el secreto `GROQ_API_KEY` (él lo pega; nunca pasa por el chat) y `SAL` (lo genero en su compu con un valor al azar que no se muestra).
 - [ ] **Step 4:** Commit y push: `Quantum 2: lista para publicar en Cloudflare`. Verificar que Cloudflare publicó.
 - [ ] **Step 5: Prueba en el sitio publicado** con Playwright: la página carga sin errores; `GET /api/modelos` responde; un "hola" en Auto responde con texto y chip; un pedido de código usa la cadena de código; un plugin del paquete cambia la respuesta; instalar un plugin real desde GitHub funciona; `GET /api/cupo` sube. Capturas de celular y compu para mostrarle a Juan.
