@@ -634,8 +634,8 @@ test('no queda nada de los modelos pesados ni de las IAs que se retiraron', () =
 
 test('las páginas cuentan que los GPT-OSS pueden responder desde Cloudflare', () => {
   const conRespaldo = Object.keys(modelos.RESPALDOS).map((id) => modelos.CATALOGO.find((m) => m.id === id).nombre).join(' y ');
-  assert.ok(textoDe('/como-funciona/').includes(`${conRespaldo} también funcionan en Cloudflare: si en Groq no hay lugar o falla, la misma IA te responde desde ahí`));
-  assert.ok(textoDe('/privacidad/').includes(`${conRespaldo} funcionan en las dos empresas: el mensaje va primero a Groq y, si ahí no hay lugar o falla, a Cloudflare`));
+  assert.ok(textoDe('/como-funciona/').includes(`${conRespaldo} también funcionan en Cloudflare: si en Groq no hay lugar o falla, la misma IA te puede responder desde ahí. Si la elegiste a mano, enseguida; en Auto, después de probar las otras de esa lista que funcionan en Groq.`));
+  assert.ok(textoDe('/privacidad/').includes(`${conRespaldo} funcionan en las dos empresas: el mensaje va primero a Groq y, si ahí no hay lugar o falla, puede ir también a Cloudflare`));
   for (const ruta of ['/como-funciona/', '/privacidad/']) assert.doesNotMatch(textoDe(ruta), /va solo a esa/, ruta);
 });
 

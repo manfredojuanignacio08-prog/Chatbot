@@ -38,6 +38,7 @@ export const estado = {
   listaLista: false, // /api/modelos ya respondió o falló (sale quantum:modelos)
   proveedores: [], // de /api/modelos: [{ id, nombre, casa, ... }]
   retirados: [], // de /api/modelos: IAs gratis que ya no están, para nombrar respuestas viejas
+  recorridos: {}, // de /api/modelos: lo que Auto prueba en cada lista, con los respaldos: [{ id, proveedor }]
   cadenas: {}, // de /api/modelos: las listas de Auto por intención { codigo: [ids], razonar: [...], charla: [...] }
   propiosParaCodigo: [], // de /api/modelos: los proveedores cuya clave propia Auto prueba primero en código, en orden: usa una sola
   ias: [], // [{ id, nombre, para, empresa, color }], en el mismo orden que los electrones
@@ -52,10 +53,13 @@ export const estado = {
 };
 
 // Una IA gratis que ya no está. Las que ya se sabe se reconocen aunque /api/modelos no haya llegado
-// (una prueba las compara con RETIRADOS de src/modelos.js); ningún id de clave propia empieza así.
-export const YA_RETIRADAS = /^(gemini:|cloudflare:@cf\/(moonshotai\/kimi-k2\.|deepseek-ai\/deepseek-v4\.1|zai-org\/glm-5))/;
+// (una prueba las compara con RETIRADOS de src/modelos.js).
+export const YA_RETIRADAS = new Set([
+  'gemini:gemini-3.8-flash', 'gemini:gemini-3.5-flash-lite', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017',
+  'cloudflare:@cf/moonshotai/kimi-k2.7-code', 'cloudflare:@cf/moonshotai/kimi-k2.6', 'cloudflare:@cf/zai-org/glm-5.3',
+]);
 export const esRetirada = (id) => typeof id === 'string'
-  && (YA_RETIRADAS.test(id) || estado.retirados.some((m) => m.id === id));
+  && (YA_RETIRADAS.has(id) || estado.retirados.some((m) => m.id === id));
 
 const $ = (id) => document.getElementById(id);
 const angosta = matchMedia('(max-width: 720px)');
@@ -496,6 +500,7 @@ async function iniciarIAs() {
   estado.proveedores = Array.isArray(datos?.proveedores) ? datos.proveedores : [];
   estado.retirados = Array.isArray(datos?.retirados) ? datos.retirados : [];
   estado.cadenas = datos?.cadenas && typeof datos.cadenas === 'object' ? datos.cadenas : {};
+  estado.recorridos = datos?.recorridos && typeof datos.recorridos === 'object' ? datos.recorridos : {};
   estado.propiosParaCodigo = Array.isArray(datos?.propiosParaCodigo)
     ? datos.propiosParaCodigo.filter((id) => typeof id === 'string') : [];
   estado.ias = estado.modelos.map((m) => ({

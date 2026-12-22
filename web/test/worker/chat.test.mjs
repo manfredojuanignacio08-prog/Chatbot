@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import worker from '../../src/index.js';
 import { CATALOGO, neuronasPara, RESPALDOS } from '../../src/modelos.js';
 import { recortar, SISTEMA_BASE } from '../../src/chat.js';
@@ -714,6 +715,12 @@ test('Detener antes de la respuesta corta la IA, no prueba las que siguen y devu
     assert.equal((await cupoDe(env)).mensaje.usados, 0);
     assert.equal(await neuronasUsadas(env), 0);
   }
+});
+
+test('wrangler.jsonc pide la señal de que el cliente se fue: sin eso Detener no llega al Worker', () => {
+  const conf = JSON.parse(readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8'));
+  assert.ok(conf.compatibility_flags?.includes('enable_request_signal') || conf.compatibility_date >= '2026-11-17');
+  assert.ok(!conf.compatibility_flags?.includes('disable_request_signal'));
 });
 
 test('todo el pedido queda en waitUntil: si el cliente se va, la devolución termina igual', async () => {

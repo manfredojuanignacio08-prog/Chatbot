@@ -1453,7 +1453,7 @@ test('sin lugar por hoy en Auto: lo dice claro, con la hora de la persona y qué
 
 test('sin lugar en este momento: no dice que se terminó por hoy, no promete una hora y deja reintentar', async () => {
   await abrirApp(async (pagina) => {
-    await simularChat(pagina, [capacidad({ hoy: false }), capacidad({ hoy: true, propiaFallo: true }), sse('Ahora sí.')]);
+    await simularChat(pagina, [capacidad({ hoy: false }), capacidad({ hoy: false, propiaFallo: true, esperaMin: 15 }), sse('Ahora sí.')]);
     await mandar(pagina, 'hola');
     const caja = pagina.locator('#hilo .error-msg');
     await caja.waitFor();
@@ -1464,8 +1464,11 @@ test('sin lugar en este momento: no dice que se terminó por hoy, no promete una
     assert.deepEqual(await caja.getByRole('button').allTextContents(), ['Probar con otro', 'Reintentar', 'Tus claves']);
     // Si la clave propia que probó Auto también falló, no la ofrece como salida segura.
     await caja.getByRole('button', { name: 'Reintentar' }).click();
-    await caja.locator('.error-tit', { hasText: 'Por hoy se llenaron' }).waitFor();
-    assert.doesNotMatch(await caja.locator('.error-det').textContent(), /Con tu propia clave|a las \d/);
+    await caja.locator('.error-det', { hasText: 'Probá de nuevo en unos 15 minutos.' }).waitFor();
+    assert.doesNotMatch(await caja.textContent(), /Con tu propia clave|a las \d|en un rato|[Pp]or hoy/);
+    await caja.getByRole('button', { name: 'Reintentar' }).click();
+    await esperarRespuesta(pagina);
+    assert.equal((await pagina.locator('#hilo .ia-msg .cuerpo').textContent()).trim(), 'Ahora sí.');
   }, { claves: { deepseek: CLAVE } });
 });
 
@@ -1514,10 +1517,11 @@ test('las respuestas viejas de Kimi, DeepSeek y GLM 5.3 conservan nombre, color 
     // Las reconoce sin la lista, y no confunde con ellas a ninguna que esté.
     const malas = await pagina.evaluate(async ({ si, no }) => {
       const { YA_RETIRADAS } = await import('/js/app.js');
-      return [...si.filter((id) => !YA_RETIRADAS.test(id)), ...no.filter((id) => YA_RETIRADAS.test(id))];
+      return [...si.filter((id) => !YA_RETIRADAS.has(id)), ...no.filter((id) => YA_RETIRADAS.has(id)), ...[...YA_RETIRADAS].filter((id) => !si.includes(id))];
     }, {
       si: viejas.map((m) => m.id),
-      no: [...CATALOGO.modelos.map((m) => m.id), ...CATALOGO.proveedores.filter((p) => !p.casa).map((p) => `${p.id}:${p.recomendado}`)],
+      // Ids exactos: otro modelo parecido, en el futuro, no se toma por retirado.
+      no: ['cloudflare:@cf/zai-org/glm-5.4', 'cloudflare:@cf/moonshotai/kimi-k2.9', 'gemini:otro', ...CATALOGO.modelos.map((m) => m.id), ...CATALOGO.proveedores.filter((p) => !p.casa).map((p) => `${p.id}:${p.recomendado}`)],
     });
     assert.deepEqual(malas, []);
   }, { datos: { chats: [chat('v', 'Viejo', { modelo: viejas.at(-1).id, mensajes })] }, ajustes: { 'quantum.vista': 'detallada' } });
@@ -1534,5 +1538,20 @@ test('una IA gratis que dejó de estar disponible lo dice y ofrece Probar con ot
     assert.equal(await caja.locator('.error-tit').textContent(), 'GLM 4.7 Flash ya no está disponible gratis.');
     assert.equal(await caja.locator('.error-det').textContent(), 'La retiraron o la pasaron a un plan pago. No es por algo que hiciste, y este mensaje no se descontó de tu cupo. Podés probar con otra IA.');
     assert.deepEqual(await caja.getByRole('button').allTextContents(), ['Probar con otro']);
+  });
+});
+
+test('la espera se dice en palabras, y un dato raro no se muestra', async () => {
+  await abrirApp(async (pagina) => {
+    const casos = [[1, 'en un minuto'], [2, 'en unos 2 minutos'], [45, 'en unos 45 minutos'], [60, 'en una hora'], [180, 'en unas 3 horas'],
+      [1440, 'en unas 24 horas'], [-3, 'en un rato'], ['<b>9</b>', 'en un rato'], [99999, 'en un rato'], [2.5, 'en un rato']];
+    await simularChat(pagina, (_, n) => capacidad({ hoy: false, modelo: GPT120, esperaMin: casos[n][0] }));
+    for (const [i, [valor, texto]] of casos.entries()) {
+      await mandar(pagina, 'hola');
+      const detalle = pagina.locator('#hilo .error-msg .error-det').nth(i);
+      await detalle.waitFor();
+      assert.ok((await detalle.textContent()).includes(`Probá de nuevo ${texto}.`), String(valor));
+      await pagina.waitForFunction(() => document.querySelector('#mandar').getAttribute('aria-label') === 'Mandar');
+    }
   });
 });

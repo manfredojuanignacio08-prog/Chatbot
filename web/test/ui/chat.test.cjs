@@ -285,8 +285,8 @@ test('el motivo abre la cadena con la IA marcada', async () => {
     assert.equal(await flota.locator('.intenciones [aria-current="true"]').textContent(), 'Código');
     assert.deepEqual(await flota.locator('.intenciones li').allTextContents(), ['Charla', 'Razonar', 'Código']);
     const eslabones = flota.locator('.cadena li');
-    assert.equal(await eslabones.count(), 3);
-    assert.deepEqual(await flota.locator('.cadena li b').allTextContents(), ['Qwen 3.8', 'GPT-OSS 120B', 'GLM 4.7 Flash']);
+    assert.equal(await eslabones.count(), 4);
+    assert.deepEqual(await flota.locator('.cadena li b').allTextContents(), ['Qwen 3.8', 'GPT-OSS 120B', 'GPT-OSS 120B', 'GLM 4.7 Flash']);
     assert.equal(await flota.locator('.cadena li.elegida b').textContent(), 'GPT-OSS 120B');
     assert.match(await flota.locator('.cadena li.elegida').textContent(), /respondió esta/);
     assert.match(await eslabones.nth(0).textContent(), /no respondió/);
@@ -570,6 +570,39 @@ test('comparar completa con las otras de la lista y lo que piensan queda aparte,
     await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col [data-accion="quedarme"]:not([hidden])').length === 2);
     assert.deepEqual((await textosDe(pagina, '#hilo .comparar .n-ia')).sort(), ['GLM 4.7 Flash', 'Gemma 4']);
     for (const texto of await textosDe(pagina, '#hilo .comparar .cuerpo')) assert.equal(texto, 'Buenas.');
+  });
+});
+
+test('el "por qué" muestra el recorrido de verdad: con el respaldo, qué se probó antes y dónde anduvo', async () => {
+  await abrirApp(async (pagina) => {
+    await simularChat(pagina, (cuerpo, n) => {
+      const r = sse('Hola.', { modelo: GPT120, motivo: 'porque pide pensar más', intencion: 'razonar' });
+      r.headers['x-quantum-proveedor'] = n === 0 ? 'cloudflare' : 'groq';
+      return r;
+    });
+    const pasos = async (n) => {
+      await pagina.locator('#hilo .ia-msg').nth(n).locator('.chip .motivo').click();
+      await pagina.locator('#flota .cadena').waitFor();
+      const r = await pagina.locator('#flota .cadena li').evaluateAll((lis) => lis.map((li) => [
+        li.querySelector('b').textContent, li.querySelector('small').textContent, li.classList.contains('elegida'),
+      ]));
+      await pagina.keyboard.press('Escape');
+      return r;
+    };
+    await mandar(pagina, 'armame un plan');
+    await esperarRespuesta(pagina);
+    const respaldo = 'de respaldo si la anterior falla o se queda sin cupo';
+    const fallo = 'no respondió o no tenía cupo';
+    assert.deepEqual(await pasos(0), [
+      ['GPT-OSS 120B', `${fallo} · en Groq`, false], ['Qwen 3.8', fallo, false],
+      ['GPT-OSS 120B', 'respondió esta · en Cloudflare', true], ['GLM 4.7 Flash', respaldo, false],
+    ]);
+    await mandar(pagina, 'otro plan');
+    await esperarRespuesta(pagina, 2);
+    assert.deepEqual(await pasos(1), [
+      ['GPT-OSS 120B', 'respondió esta · en Groq', true], ['Qwen 3.8', respaldo, false],
+      ['GPT-OSS 120B', `${respaldo} · en Cloudflare`, false], ['GLM 4.7 Flash', respaldo, false],
+    ]);
   });
 });
 

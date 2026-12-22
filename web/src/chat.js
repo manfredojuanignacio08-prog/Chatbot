@@ -130,6 +130,8 @@ function claveDe(paso, claves, env) {
   return secreto ? env[secreto] : undefined;
 }
 
+// El Worker se entera de que la persona se fue por request.signal, que necesita enable_request_signal en
+// wrangler.jsonc (con compatibility_date desde 2026-11-17 viene solo).
 // Todo el pedido queda en waitUntil: si la persona se va (Detener), Cloudflare cortaría el Worker ahí mismo,
 // con el mensaje y las neuronas ya descontados. Así se corta la IA y la devolución termina.
 export function manejarChat(request, env, ctx) {

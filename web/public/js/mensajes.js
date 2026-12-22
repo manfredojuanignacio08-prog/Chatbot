@@ -187,7 +187,7 @@ function crearMeta(m, ficha) {
 // Las IAs gratis sin lugar: es de todas las personas juntas, no de quien escribió. La hora de la
 // renovación va solo si el Worker la sabe, en la hora de la persona.
 function describirCapacidad(error) {
-  const { hoy, renueva, modelo, propiaFallo } = error;
+  const { hoy, renueva, esperaMin, modelo, propiaFallo } = error;
   const titulo = modelo
     ? t(hoy ? 'capacidad.unaHoy' : 'capacidad.unaAhora', fichaDeModelo(modelo).nombre)
     : t(hoy ? 'capacidad.autoHoy' : 'capacidad.autoAhora');
@@ -195,7 +195,7 @@ function describirCapacidad(error) {
   if (renueva) {
     const hora = new Date(renueva).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     partes.push(t('capacidad.renueva', hora));
-  } else if (!hoy) partes.push(t('capacidad.enUnRato'));
+  } else if (!hoy) partes.push(esperaMin ? t('capacidad.espera', esperaMin) : t('capacidad.enUnRato'));
   if (!propiaFallo) partes.push(t('capacidad.propia'));
   return [titulo, partes.join(' ')];
 }
@@ -445,18 +445,20 @@ export function contenidoPorque(m) {
   }
   // La lista de Auto de hoy no es la que usó una IA que ya no está: se muestra solo el tipo de pedido.
   if (ficha.retirada) return [cabeza, tipos];
-  const ids = [...(estado.cadenas?.[m.intencion] ?? [])];
-  if (!ids.includes(m.modelo)) ids.unshift(m.modelo); // respondió una clave propia, que va primero
-  const elegida = ids.indexOf(m.modelo);
+  // Lo que Auto prueba, en orden. Un GPT-OSS está dos veces: en Groq y, de respaldo, en Cloudflare.
+  const pasos = [...(estado.recorridos?.[m.intencion] ?? [])];
+  if (!pasos.some((p) => p.id === m.modelo)) pasos.unshift({ id: m.modelo }); // respondió una clave propia, que va primero
+  const elegida = Math.max(pasos.findIndex((p) => p.id === m.modelo && p.proveedor === m.donde), pasos.findIndex((p) => p.id === m.modelo));
   const cadena = el('ol', 'cadena');
   cadena.setAttribute('aria-label', t('porque.cadena', t(`porque.intenciones.${m.intencion}`)));
-  ids.forEach((id, k) => {
+  pasos.forEach(({ id, proveedor }, k) => {
     const f = fichaDeModelo(id);
     const li = el('li', 'eslabon');
     ponerColor(li, f.color);
     if (k === elegida) li.classList.add('elegida');
     let detalle = k === elegida ? t('porque.respondio') : k < elegida ? t('porque.fallo') : t('porque.respaldo');
     if (!f.casa) detalle = `${detalle} · ${t('porque.conClave')}`;
+    if (pasos.filter((p) => p.id === id).length > 1) detalle = `${detalle} · ${t('porque.en', nombreDeProveedor(proveedor).replace(' Workers AI', ''))}`;
     const textos = el('span', 't');
     textos.append(el('b', null, f.nombre), el('small', null, detalle));
     const num = el('span', 'num', String(k + 1));

@@ -95,7 +95,7 @@ export function datosDeRespuesta(r) {
 
 // El error de una respuesta que no salió bien: { tipo, mensaje, proveedor?, limite?, usados?, estado }.
 // tipo: 'cupo' | 'capacidad' | 'retirada' | 'clave' | 'proveedor' | 'entrada' | 'red' (lo demás cuenta como 'proveedor').
-// Con 'capacidad' (las IAs gratis sin lugar): hoy, renueva? (fecha ISO), modelo? (el elegido a mano) y propiaFallo?.
+// Con 'capacidad' (las IAs gratis sin lugar): hoy, renueva? (fecha ISO), esperaMin?, modelo? (el elegido a mano) y propiaFallo?.
 // Con 'retirada' (esa IA ya no está gratis): modelo.
 export async function leerError(r) {
   let datos = {};
@@ -113,6 +113,7 @@ export async function leerError(r) {
   if (error.tipo === 'capacidad') {
     error.hoy = datos.hoy === true;
     if (typeof datos.renueva === 'string' && !Number.isNaN(Date.parse(datos.renueva))) error.renueva = datos.renueva;
+    if (Number.isInteger(datos.esperaMin) && datos.esperaMin > 0 && datos.esperaMin <= 24 * 60) error.esperaMin = datos.esperaMin;
     if (datos.propiaFallo === true) error.propiaFallo = true;
   }
   return error;

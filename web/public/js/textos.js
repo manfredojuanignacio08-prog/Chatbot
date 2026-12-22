@@ -386,6 +386,7 @@ export const TEXTOS = {
     fallo: 'no respondió o no tenía cupo',
     respaldo: 'de respaldo si la anterior falla o se queda sin cupo',
     conClave: 'con tu clave',
+    en: (proveedor) => `en ${proveedor}`,
     // Solo en las respuestas de código: con las demás intenciones Auto no usa claves propias.
     clave: (proveedores) => `En los pedidos de código, Auto prueba primero tu clave de ${unirConO(proveedores)}, si tenés una.`,
     manualTitulo: 'La elegiste vos',
@@ -422,6 +423,10 @@ export const TEXTOS = {
     compartidaUna: 'Su capacidad es una sola para todas las personas que usan Quantum. No es por algo que hiciste, y este mensaje no se descontó de tu cupo. Podés probar con otra IA.',
     renueva: (hora) => `Vuelve a haber lugar a las ${hora}, o antes.`,
     enUnRato: 'Probá de nuevo en un rato.',
+    espera: (minutos) => {
+      if (minutos >= 60) return minutos < 120 ? 'Probá de nuevo en una hora.' : `Probá de nuevo en unas ${Math.ceil(minutos / 60)} horas.`;
+      return minutos === 1 ? 'Probá de nuevo en un minuto.' : `Probá de nuevo en unos ${minutos} minutos.`;
+    },
     propia: 'Con tu propia clave podés seguir ahora.',
   },
   // Una IA gratis elegida a mano que su empresa sacó o pasó a un plan pago.
