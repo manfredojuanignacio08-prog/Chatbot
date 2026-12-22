@@ -21,8 +21,9 @@ const URL_GROQ = `${PROVEEDORES.groq.base}/chat/completions`;
 const LIMITE_MS = 1500;
 const INTENCIONES = ['codigo', 'razonar', 'charla'];
 
-export async function clasificarConIA(texto, env, fetchImpl = fetch) {
+export async function clasificarConIA(texto, env, fetchImpl = fetch, signal = undefined) {
   const control = new AbortController();
+  signal?.addEventListener('abort', () => control.abort(), { once: true });
   let temporizador;
   const corte = new Promise((resolve) => {
     temporizador = setTimeout(() => { control.abort(); resolve('charla'); }, LIMITE_MS);

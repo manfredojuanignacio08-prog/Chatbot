@@ -13,34 +13,42 @@ const EXTRAS_GROQ = {
 const ES_GROQ = new Set(['groq', 'groq-propia']);
 const ROLES = { usuario: 'user', asistente: 'assistant' };
 
-// GLM 4.7 Flash piensa por defecto y no tiene niveles: lo que piensa saldría del tope de la respuesta y del
-// presupuesto de neuronas. Va apagado, así tampoco puede mezclarse con el texto.
-const EXTRAS_CLOUDFLARE = { '@cf/zai-org/glm-4.7-flash': { chat_template_kwargs: { enable_thinking: false } } };
+// GLM 4.7 Flash y Gemma 4 piensan por defecto y no tienen niveles: lo que piensan saldría del tope de la
+// respuesta y del presupuesto de neuronas. Va apagado, así tampoco puede mezclarse con el texto.
+const SIN_PENSAR = { chat_template_kwargs: { enable_thinking: false } };
+const EXTRAS_CLOUDFLARE = { '@cf/zai-org/glm-4.7-flash': SIN_PENSAR, '@cf/google/gemma-4-26b-a4b-it': SIN_PENSAR };
 
-// Qué dice un error del proveedor. 'dia' o 'momento': no hay lugar (se terminó lo de hoy, o muchas personas a
-// la vez). 'retirada': esa IA ya no está gratis (la sacaron o pide el plan pago). 'no-cuenta': no puede con
+// Qué dice un error del proveedor. 'dia': se terminó lo gratis de hoy (solo Cloudflare). 'momento': no hay
+// lugar ahora (el cupo de Groq, también el diario, se repone de a poco). 'retirada': esa IA ya no está gratis (la sacaron o pide el plan pago). 'no-cuenta': no puede con
 // este pedido (muy largo). null: falló.
 // Groq avisa con un 429. Workers AI no trae estado: el código viene en el texto, "3036: ...".
 // https://developers.cloudflare.com/workers-ai/platform/errors/
 function limiteDe(proveedor, estado, detalle) {
   if (proveedor === 'cloudflare') {
     const codigo = /(?:^|\s)(\d{4}):/.exec(detalle)?.[1];
-    return { 3036: 'dia', 3040: 'momento', 3006: 'no-cuenta', 5028: 'retirada', 5035: 'retirada' }[codigo] ?? null;
+    return { 3036: 'dia', 3040: 'momento', 3006: 'no-cuenta', 5028: 'retirada', 5035: 'retirada', 5007: 'retirada', 3042: 'retirada' }[codigo] ?? null;
   }
   if (estado === 413) return 'no-cuenta';
   if (estado === 404 || (estado === 400 && /decommissioned/i.test(detalle))) return 'retirada';
-  if (estado !== 429) return null;
-  return /\bper day\b/i.test(detalle) ? 'dia' : 'momento';
+  return estado === 429 ? 'momento' : null;
+}
+
+// Los segundos de retry-after, solo si son razonables (hasta un día). Si no, null.
+function esperaDe(res) {
+  const crudo = res.headers.get('retry-after') ?? '';
+  const segundos = /^\d+(\.\d+)?$/.test(crudo) ? Number(crudo) : 0;
+  return segundos > 0 && segundos <= 24 * 60 * 60 ? segundos : null;
 }
 
 export class ErrorProveedor extends Error {
-  constructor(proveedor, estado, detalle) {
+  constructor(proveedor, estado, detalle, espera = null) {
     super(`${proveedor} ${estado}: ${detalle}`);
     this.name = 'ErrorProveedor';
     this.proveedor = proveedor;
     this.estado = estado;
     this.detalle = detalle;
     this.limite = limiteDe(proveedor, estado, String(detalle));
+    this.espera = espera;
   }
 }
 
@@ -65,7 +73,7 @@ async function enviar(proveedor, fetchImpl, url, init) {
     } catch {
       // cuerpo ilegible: se usa el texto de estado
     }
-    throw new ErrorProveedor(proveedor, res.status, detalle || res.statusText || `HTTP ${res.status}`);
+    throw new ErrorProveedor(proveedor, res.status, detalle || res.statusText || `HTTP ${res.status}`, esperaDe(res));
   }
   return res;
 }
@@ -95,13 +103,22 @@ export function pedirAnthropic({ clave, modelo, sistema, mensajes, maxTokens, si
   });
 }
 
-export async function pedirWorkersAI({ ai, modelo, sistema, mensajes, maxTokens }) {
+// Se cumple solo si se corta: así no se espera a una IA que tarda en enterarse.
+const alCortar = (signal) => new Promise((_, rechazar) => {
+  signal?.addEventListener('abort', () => rechazar(new Error('cortado')), { once: true });
+});
+
+export async function pedirWorkersAI({ ai, modelo, sistema, mensajes, maxTokens, signal }) {
   let flujo;
+  let corrida;
   try {
-    flujo = await ai.run(modelo, {
+    corrida = Promise.resolve(ai.run(modelo, {
       messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens, ...EXTRAS_CLOUDFLARE[modelo],
-    });
+    }, { signal }));
+    flujo = await Promise.race([alCortar(signal), corrida]);
   } catch (e) {
+    // Si igual contestó después de cortar, se suelta el streaming.
+    if (signal?.aborted) corrida?.then((f) => f?.cancel?.()).catch(() => {});
     throw new ErrorProveedor('cloudflare', 0, String(e?.message ?? e).slice(0, MAX_DETALLE));
   }
   return new Response(flujo, { headers: { 'content-type': 'text/event-stream' } });
@@ -110,7 +127,7 @@ export async function pedirWorkersAI({ ai, modelo, sistema, mensajes, maxTokens 
 export async function pedir({ proveedor, clave, modelo, sistema, mensajes, maxTokens, signal, env, fetchImpl }) {
   const def = PROVEEDORES[proveedor];
   if (!def) throw new Error(`Proveedor desconocido: ${proveedor}`);
-  if (def.tipo === 'workers-ai') return pedirWorkersAI({ ai: env.AI, modelo, sistema, mensajes, maxTokens });
+  if (def.tipo === 'workers-ai') return pedirWorkersAI({ ai: env.AI, modelo, sistema, mensajes, maxTokens, signal });
   if (def.tipo === 'anthropic') {
     return pedirAnthropic({ clave, modelo, sistema, mensajes, maxTokens, signal, fetchImpl });
   }

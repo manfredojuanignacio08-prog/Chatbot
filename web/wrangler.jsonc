@@ -2,6 +2,8 @@
   "name": "quantum",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
+  // Sin esto el Worker no se entera de que la persona tocó Detener (desde 2026-11-17 viene por defecto).
+  "compatibility_flags": ["enable_request_signal"],
   "assets": {
     "directory": "public",
     "binding": "ASSETS",

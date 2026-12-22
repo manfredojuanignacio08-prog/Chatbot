@@ -180,9 +180,10 @@ test('cada error dice si es por falta de lugar (por hoy o por el momento), si la
     assert.ok(e instanceof ErrorProveedor);
     return e.limite;
   };
-  // Groq: 429, por minuto o por día.
+  // Groq: 429.
   assert.equal(await limiteDe('groq', 429, 'Rate limit reached for model `x` on requests per minute (RPM): Limit 10'), 'momento');
-  assert.equal(await limiteDe('groq', 429, 'Rate limit reached for model `x` on tokens per day (TPD): Limit 200000'), 'dia');
+  // El cupo diario de Groq se va reponiendo de a poco, no a una hora: también es "por el momento".
+  assert.equal(await limiteDe('groq', 429, 'Rate limit reached for model `x` on tokens per day (TPD): Limit 200000'), 'momento');
   assert.equal(await limiteDe('groq', 429, ''), 'momento');
   // Workers AI no trae estado: el código está en el texto. https://developers.cloudflare.com/workers-ai/platform/errors/
   assert.equal(await limiteDe('cloudflare', 0, '3036: You have used up your daily free allocation of 10,000 neurons.'), 'dia');
@@ -193,6 +194,8 @@ test('cada error dice si es por falta de lugar (por hoy o por el momento), si la
   // Ya no está gratis: la retiraron o la pasaron al plan pago.
   assert.equal(await limiteDe('cloudflare', 0, '5035: This model requires a Workers Paid plan.'), 'retirada');
   assert.equal(await limiteDe('cloudflare', 0, 'AiError: 5028: x was deprecated on 2026-11-20.'), 'retirada');
+  assert.equal(await limiteDe('cloudflare', 0, '5007: No such model @cf/x or task'), 'retirada');
+  assert.equal(await limiteDe('cloudflare', 0, '3042: The model name is invalid'), 'retirada');
   assert.equal(await limiteDe('groq', 404, 'The model `x` does not exist or you do not have access to it.'), 'retirada');
   assert.equal(await limiteDe('groq', 400, 'The model `x` has been decommissioned'), 'retirada');
   assert.equal(await limiteDe('groq', 400, 'otra cosa'), null);
@@ -201,17 +204,41 @@ test('cada error dice si es por falta de lugar (por hoy o por el momento), si la
   }
 });
 
-test('GLM 4.7 Flash va sin pensar: no puede mezclarlo con el texto ni gastar en eso el tope de la respuesta; los demás de Cloudflare no llevan nada extra', async () => {
+test('GLM 4.7 Flash y Gemma 4 van sin pensar: no pueden mezclarlo con el texto ni gastar en eso el tope de la respuesta; los demás de Cloudflare no llevan nada extra', async () => {
   const opcionesDe = async (modelo) => {
     let opciones;
     const env = crearEntorno({ ai: { run: async (_, o) => { opciones = o; return sse().body; } } });
     await pedir({ proveedor: 'cloudflare', modelo, sistema: 's', mensajes, maxTokens: 2048, env });
     return opciones;
   };
-  const glm = await opcionesDe('@cf/zai-org/glm-4.7-flash');
-  assert.deepEqual(glm.chat_template_kwargs, { enable_thinking: false });
-  assert.equal(glm.max_tokens, 2048);
-  for (const modelo of ['@cf/google/gemma-4-26b-a4b-it', '@cf/openai/gpt-oss-20b', '@cf/openai/gpt-oss-120b', '@cf/mistralai/mistral-small-3.1-24b-instruct']) {
+  for (const modelo of ['@cf/zai-org/glm-4.7-flash', '@cf/google/gemma-4-26b-a4b-it']) {
+    const opciones = await opcionesDe(modelo);
+    assert.deepEqual(opciones.chat_template_kwargs, { enable_thinking: false }, modelo);
+    assert.equal(opciones.max_tokens, 2048);
+  }
+  for (const modelo of ['@cf/openai/gpt-oss-20b', '@cf/openai/gpt-oss-120b', '@cf/mistralai/mistral-small-3.1-24b-instruct']) {
     assert.deepEqual(Object.keys(await opcionesDe(modelo)).sort(), ['max_tokens', 'messages', 'stream'], modelo);
   }
+});
+
+test('de retry-after sale una espera en segundos solo si es razonable', async () => {
+  const esperaDe = async (valor) => {
+    const fetchImpl = async () => new Response('x', { status: 429, headers: valor == null ? {} : { 'retry-after': valor } });
+    const e = await pedir({ proveedor: 'groq', clave: 'k', modelo: 'm', sistema: '', mensajes, maxTokens: 1, env: crearEntorno(), fetchImpl }).catch((x) => x);
+    return e.espera;
+  };
+  assert.equal(await esperaDe('864'), 864);
+  assert.equal(await esperaDe('7.66'), 7.66);
+  assert.equal(await esperaDe('86400'), 86400);
+  for (const raro of [null, '', '0', '-5', '86401', 'Infinity', 'NaN', 'Wed, 21 Oct 2026 07:28:00 GMT', '<b>1</b>', '1e99']) assert.equal(await esperaDe(raro), null, String(raro));
+});
+
+test('Workers AI recibe la señal, y si se corta no se espera a que termine', async () => {
+  const control = new AbortController();
+  let senal;
+  const env = crearEntorno({ ai: { run: (_, __, opciones) => { senal = opciones.signal; return new Promise(() => {}); } } });
+  const p = pedir({ proveedor: 'cloudflare', modelo: '@cf/x', sistema: '', mensajes, maxTokens: 1, env, signal: control.signal });
+  setTimeout(() => control.abort(), 20);
+  await assert.rejects(p, (e) => e instanceof ErrorProveedor && e.limite === null);
+  assert.equal(senal.aborted, true);
 });

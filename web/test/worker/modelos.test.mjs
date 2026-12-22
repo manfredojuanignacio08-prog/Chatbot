@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import worker from '../../src/index.js';
 import { crearEntorno } from '../ayudas/entorno.mjs';
-import { CADENAS_AUTO, CATALOGO, PROVEEDORES, RESPALDOS, RETIRADOS } from '../../src/modelos.js';
+import { CADENAS_AUTO, CATALOGO, neuronasPara, PROVEEDORES, RESPALDOS, RETIRADOS } from '../../src/modelos.js';
 import { armarCadena } from '../../src/auto.js';
 
 test('los ids son únicos y tienen la forma proveedor:modelo', () => {
@@ -22,7 +22,7 @@ test('todo modelo apunta a un proveedor de la casa', () => {
   }
 });
 
-test('las neuronas de cada modelo de Cloudflare salen de su precio para 1.500 tokens de entrada y 700 de salida', () => {
+test('las neuronas salen del precio de cada modelo de Cloudflare y del largo del pedido, con 700 tokens de salida', () => {
   // Neuronas por millón de tokens [entrada, salida], leídas el 2026-12-22 en
   // https://developers.cloudflare.com/workers-ai/platform/pricing/
   const PRECIOS = {
@@ -34,15 +34,20 @@ test('las neuronas de cada modelo de Cloudflare salen de su precio para 1.500 to
     '@cf/openai/gpt-oss-120b': [31818, 68182],
   };
   const deCloudflare = [
-    ...CATALOGO.filter((m) => m.proveedor === 'cloudflare').map((m) => [m.modelo, m.neuronas]),
-    ...Object.values(RESPALDOS).map((r) => [r.modelo, r.neuronas]),
+    ...CATALOGO.filter((m) => m.proveedor === 'cloudflare').map((m) => [m.modelo, m.precio]),
+    ...Object.values(RESPALDOS).map((r) => [r.modelo, r.precio]),
   ];
   assert.deepEqual(deCloudflare.map(([id]) => id).sort(), Object.keys(PRECIOS).sort());
-  for (const [id, neuronas] of deCloudflare) {
-    const [entrada, salida] = PRECIOS[id];
-    assert.equal(neuronas, Math.ceil((1500 * entrada + 700 * salida) / 1e6), id);
+  for (const [id, precio] of deCloudflare) {
+    assert.deepEqual(precio, PRECIOS[id], id);
+    const [entrada, salida] = precio;
+    // 6.000 caracteres son unos 1.500 tokens.
+    assert.equal(neuronasPara(precio, 6000), Math.ceil((1500 * entrada + 700 * salida) / 1e6), id);
+    assert.equal(neuronasPara(precio, 48000), Math.ceil((12000 * entrada + 700 * salida) / 1e6), id);
+    assert.ok(neuronasPara(precio, 1) > 0);
   }
-  for (const m of CATALOGO) if (m.proveedor === 'groq') assert.equal(m.neuronas, 0, m.id);
+  assert.deepEqual(deCloudflare.map(([, precio]) => neuronasPara(precio, 6000)), [33, 84, 91, 34, 47, 96]);
+  for (const m of CATALOGO) if (m.proveedor === 'groq') assert.equal(neuronasPara(m.precio, 48000), 0, m.id);
 });
 
 test('los dos GPT-OSS tienen respaldo en Cloudflare, sin ser modelos aparte', async () => {
@@ -152,4 +157,16 @@ test('GET /api/modelos cuenta qué IAs se retiraron, para que las respuestas vie
     ['cloudflare:@cf/zai-org/glm-5.3', 'GLM 5.3', 'Z.ai'],
   ]);
   for (const m of retirados) assert.ok(!modelos.some((x) => x.id === m.id), m.id);
+});
+
+test('GET /api/modelos publica el recorrido entero de Auto: cada respaldo va después de la última IA de Groq de su lista', async () => {
+  const r = await worker.fetch(new Request('https://q.test/api/modelos'), crearEntorno());
+  const { recorridos } = await r.json();
+  const corto = (lista) => lista.map((p) => `${p.proveedor}/${p.id.split('/').pop()}`);
+  assert.deepEqual(Object.fromEntries(Object.entries(recorridos).map(([k, v]) => [k, corto(v)])), {
+    codigo: ['groq/qwen3.8-27b', 'groq/gpt-oss-120b', 'cloudflare/gpt-oss-120b', 'cloudflare/glm-4.7-flash'],
+    razonar: ['groq/gpt-oss-120b', 'groq/qwen3.8-27b', 'cloudflare/gpt-oss-120b', 'cloudflare/glm-4.7-flash'],
+    charla: ['groq/gpt-oss-20b', 'cloudflare/gpt-oss-20b', 'cloudflare/gemma-4-26b-a4b-it', 'cloudflare/glm-4.7-flash'],
+  });
+  for (const lista of Object.values(recorridos)) for (const p of lista) assert.deepEqual(Object.keys(p).sort(), ['id', 'proveedor']);
 });

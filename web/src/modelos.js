@@ -50,32 +50,48 @@ export const PROVEEDORES = {
 
 const T = ['texto'];
 const TI = ['texto', 'imagen'];
-const modelo = (proveedor, id, nombre, empresa, para, acepta, neuronas = 0) => ({
-  id: `${proveedor}:${id}`, proveedor, modelo: id, nombre, empresa, para, acepta, neuronas,
+const modelo = (proveedor, id, nombre, empresa, para, acepta, precio = null) => ({
+  id: `${proveedor}:${id}`, proveedor, modelo: id, nombre, empresa, para, acepta, precio,
 });
 
 // Las IAs gratis. Solo van modelos que andan en los planes gratis de Groq y de Cloudflare (revisado el
 // 2026-12-22: Cloudflare retiró Kimi K2.6 y K2.7 Code, y DeepSeek V4.1 Flash y GLM 5.3 piden el plan pago).
-// neuronas: lo que se reserva por mensaje del presupuesto de Workers AI, que es uno solo para todas las
-// personas. Es una estimación para 1.500 tokens de entrada y 700 de salida, con los precios de ese día:
-// https://developers.cloudflare.com/workers-ai/platform/pricing/ (lo que piensa un modelo cuenta como salida).
-
+// precio: neuronas de Workers AI por millón de tokens [de entrada, de salida], leídas ese día en
+// https://developers.cloudflare.com/workers-ai/platform/pricing/
 export const CATALOGO = [
   modelo('groq', 'openai/gpt-oss-20b', 'GPT-OSS 20B', 'OpenAI', 'Respuestas rápidas del día a día', T),
   modelo('groq', 'openai/gpt-oss-120b', 'GPT-OSS 120B', 'OpenAI', 'Pensar más: análisis, planes, código', T),
   modelo('groq', 'qwen/qwen3.8-27b', 'Qwen 3.8', 'Alibaba', 'Texto e imágenes', TI),
-  modelo('cloudflare', '@cf/google/gemma-4-26b-a4b-it', 'Gemma 4', 'Google', 'Google abierto, liviano', TI, 33),
-  modelo('cloudflare', '@cf/mistralai/mistral-small-3.1-24b-instruct', 'Mistral Small 3.1', 'Mistral', 'Europeo, prolijo para escribir', TI, 84),
-  modelo('cloudflare', '@cf/meta/llama-4-scout-17b-16e-instruct', 'Llama 4 Scout', 'Meta', 'Meta, texto e imágenes', TI, 91),
-  modelo('cloudflare', '@cf/zai-org/glm-4.7-flash', 'GLM 4.7 Flash', 'Z.ai', 'Rápido, en muchos idiomas', T, 34),
+  modelo('cloudflare', '@cf/google/gemma-4-26b-a4b-it', 'Gemma 4', 'Google', 'Google abierto, liviano', TI, [9091, 27273]),
+  modelo('cloudflare', '@cf/mistralai/mistral-small-3.1-24b-instruct', 'Mistral Small 3.1', 'Mistral', 'Europeo, prolijo para escribir', TI, [31876, 50488]),
+  modelo('cloudflare', '@cf/meta/llama-4-scout-17b-16e-instruct', 'Llama 4 Scout', 'Meta', 'Meta, texto e imágenes', TI, [24545, 77273]),
+  modelo('cloudflare', '@cf/zai-org/glm-4.7-flash', 'GLM 4.7 Flash', 'Z.ai', 'Rápido, en muchos idiomas', T, [5500, 36400]),
 ];
 
 // Los GPT-OSS andan en Groq y, si ahí no hay lugar o falla, los mismos modelos en Cloudflare. No son IAs
 // aparte: la respuesta lleva el mismo id y dice dónde anduvo (x-quantum-proveedor, chat.js).
 export const RESPALDOS = {
-  'groq:openai/gpt-oss-20b': { proveedor: 'cloudflare', modelo: '@cf/openai/gpt-oss-20b', neuronas: 47 },
-  'groq:openai/gpt-oss-120b': { proveedor: 'cloudflare', modelo: '@cf/openai/gpt-oss-120b', neuronas: 96 },
+  'groq:openai/gpt-oss-20b': { proveedor: 'cloudflare', modelo: '@cf/openai/gpt-oss-20b', precio: [18182, 27273] },
+  'groq:openai/gpt-oss-120b': { proveedor: 'cloudflare', modelo: '@cf/openai/gpt-oss-120b', precio: [31818, 68182] },
 };
+
+// Lo que se reserva por mensaje del presupuesto de Workers AI, que es uno solo para todas las personas. Es una
+// estimación: la entrada, a 4 caracteres por token, y 700 tokens de salida (lo que piensa un modelo cuenta
+// como salida). Un mensaje de 6.000 caracteres: Gemma 33 neuronas, GLM 34, GPT-OSS 20B 47 y 120B 96.
+const TOKENS_SALIDA = 700;
+export function neuronasPara(precio, caracteres) {
+  if (!precio) return 0;
+  const [entrada, salida] = precio;
+  return Math.ceil(((caracteres / 4) * entrada + TOKENS_SALIDA * salida) / 1e6);
+}
+
+// Los pasos [{ id, proveedor, ... }] de una lista con los respaldos: van juntos después de la última IA de
+// Groq, así Auto prueba antes las otras de Groq, que no gastan neuronas. Elegida a mano, va enseguida.
+export function conRespaldos(pasos) {
+  const ultima = pasos.findLastIndex((p) => p.proveedor === 'groq');
+  const respaldos = pasos.filter((p) => Object.hasOwn(RESPALDOS, p.id)).map((p) => ({ ...p, ...RESPALDOS[p.id] }));
+  return pasos.toSpliced(ultima + 1, 0, ...respaldos);
+}
 
 // IAs gratis que ya no están. No se pueden pedir: quedan solo para que las respuestas viejas, guardadas
 // en el navegador de cada persona, sigan mostrando su nombre y su color. proveedor: quién las respondía.
@@ -108,5 +124,11 @@ export const PROPIOS_PARA_CODIGO = ['anthropic', 'openai', 'deepseek', 'moonshot
 export function catalogoPublico() {
   const proveedores = Object.entries(PROVEEDORES).map(([id, { secreto, ...resto }]) => ({ id, ...resto }));
   const cadenas = Object.fromEntries(Object.entries(CADENAS_AUTO).map(([intencion, ids]) => [intencion, [...ids]]));
-  return { proveedores, modelos: CATALOGO, retirados: RETIRADOS, cadenas, propiosParaCodigo: [...PROPIOS_PARA_CODIGO] };
+  // Lo que Auto prueba de verdad, con los respaldos: lo muestra el "por qué".
+  const recorridos = Object.fromEntries(Object.entries(CADENAS_AUTO).map(([intencion, ids]) => [
+    intencion, conRespaldos(ids.map((id) => ({ id, proveedor: id.slice(0, id.indexOf(':')) }))).map(({ id, proveedor }) => ({ id, proveedor })),
+  ]));
+  return {
+    proveedores, modelos: CATALOGO, retirados: RETIRADOS, cadenas, recorridos, propiosParaCodigo: [...PROPIOS_PARA_CODIGO],
+  };
 }
