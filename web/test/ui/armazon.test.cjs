@@ -6,11 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const { iniciarServidor } = require('./servidor.cjs');
-
-// La misma CSP que va a tener el sitio publicado (Tarea 17): un estilo o script en línea
-// aparece como error de consola.
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-  + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const { nuevoContexto } = require('./ayudas.cjs');
 
 const m = (proveedor, modelo, nombre, empresa, para) => ({
   id: `${proveedor}:${modelo}`, proveedor, modelo, nombre, empresa, para,
@@ -47,7 +43,7 @@ after(async () => {
 
 // Abre la app real en "/" con /api/modelos y /api/cupo simulados y la CSP del sitio.
 async function abrirApp(fn, { ancho = 1280, alto = 860, contexto: opciones = {}, antes } = {}) {
-  const contexto = await navegador.newContext({ viewport: { width: ancho, height: alto }, ...opciones });
+  const contexto = await nuevoContexto(navegador, { viewport: { width: ancho, height: alto }, ...opciones });
   try {
     const pagina = await contexto.newPage();
     pagina.setDefaultTimeout(8000);
@@ -58,10 +54,6 @@ async function abrirApp(fn, { ancho = 1280, alto = 860, contexto: opciones = {},
     await pagina.route('**/api/cupo', (ruta) => ruta.fulfill({
       json: { mensaje: { usados: 0, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true },
     }));
-    await pagina.route((url) => url.pathname === '/', async (ruta) => {
-      const respuesta = await ruta.fetch();
-      await ruta.fulfill({ response: respuesta, headers: { ...respuesta.headers(), 'content-security-policy': CSP } });
-    });
     if (antes) await antes(pagina);
     await pagina.goto(servidor.url + '/');
     await listo(pagina);

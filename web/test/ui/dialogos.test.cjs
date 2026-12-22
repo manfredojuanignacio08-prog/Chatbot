@@ -8,9 +8,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 const { iniciarServidor } = require('./servidor.cjs');
-
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-  + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const { nuevoContexto } = require('./ayudas.cjs');
 
 const GPT20 = 'groq:openai/gpt-oss-20b';
 const GPT120 = 'groq:openai/gpt-oss-120b';
@@ -66,7 +64,7 @@ async function abrirApp(fn, {
   ancho = 1280, alto = 860, reducido = true, contexto: opciones = {}, antes, datos, tema, cupo = CUPO, claves,
   ajustes, propios = {},
 } = {}) {
-  const contexto = await navegador.newContext({
+  const contexto = await nuevoContexto(navegador, {
     viewport: { width: ancho, height: alto }, deviceScaleFactor: 1, reducedMotion: reducido ? 'reduce' : 'no-preference',
     ...(tema ? { colorScheme: tema } : {}), ...opciones,
   });
@@ -90,10 +88,6 @@ async function abrirApp(fn, {
       const r = propios[proveedor];
       if (typeof r === 'number') return ruta.fulfill(error(r, { error: r === 401 ? 'clave' : 'proveedor', mensaje: 'no', proveedor }));
       return ruta.fulfill({ json: r ?? { modelos: [] } });
-    });
-    await pagina.route((url) => url.pathname === '/', async (ruta) => {
-      const respuesta = await ruta.fetch();
-      await ruta.fulfill({ response: respuesta, headers: { ...respuesta.headers(), 'content-security-policy': CSP } });
     });
     if (claves || ajustes) {
       await pagina.addInitScript(({ c, a }) => {

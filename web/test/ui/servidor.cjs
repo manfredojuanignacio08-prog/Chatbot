@@ -1,5 +1,6 @@
 'use strict';
-// Servidor estático mínimo para las pruebas de navegador: sirve web/public/.
+// Servidor estático mínimo para las pruebas de navegador: sirve web/public/ como lo hace Cloudflare,
+// con los encabezados de public/_headers (la misma CSP que el sitio publicado) y la página 404.html.
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -30,9 +31,40 @@ function resolverRuta(urlCruda) {
   return destino;
 }
 
-function responder404(res) {
-  res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
-  res.end('No encontrado');
+// Los encabezados de las reglas de public/_headers que valen para una ruta. Entiende lo que usa el
+// archivo: una ruta por bloque (con * al final o exacta), "Nombre: valor" con sangría y comentarios.
+function leerReglas() {
+  let texto;
+  try {
+    texto = fs.readFileSync(path.join(RAIZ, '_headers'), 'utf8');
+  } catch {
+    return [];
+  }
+  const reglas = [];
+  for (const linea of texto.split(/\r?\n/)) {
+    if (!linea.trim() || linea.trim().startsWith('#')) continue;
+    if (/^\s/.test(linea)) {
+      const corte = linea.indexOf(':');
+      reglas.at(-1).encabezados[linea.slice(0, corte).trim().toLowerCase()] = linea.slice(corte + 1).trim();
+    } else {
+      reglas.push({ ruta: linea.trim(), encabezados: {} });
+    }
+  }
+  return reglas;
+}
+
+const REGLAS = leerReglas();
+const encabezadosDe = (ruta) => Object.assign({}, ...REGLAS
+  .filter((r) => (r.ruta.endsWith('*') ? ruta.startsWith(r.ruta.slice(0, -1)) : r.ruta === ruta))
+  .map((r) => r.encabezados));
+
+function responder404(res, ruta, conCuerpo = true) {
+  let pagina = null;
+  try {
+    pagina = fs.readFileSync(path.join(RAIZ, '404.html'));
+  } catch { /* sin 404.html: un 404 pelado, como Cloudflare */ }
+  res.writeHead(404, { ...encabezadosDe(ruta), 'content-type': pagina ? TIPOS['.html'] : 'text/plain; charset=utf-8' });
+  res.end(conCuerpo ? pagina ?? 'No encontrado' : undefined);
 }
 
 // Página en blanco solo para pruebas: nunca vive en public/.
@@ -45,20 +77,29 @@ function iniciarServidor() {
   const servidor = http.createServer((req, res) => {
     const ruta = new URL(req.url, 'http://x').pathname;
     if (api && ruta.startsWith('/api/')) return api(req, res);
-    if (req.method !== 'GET' && req.method !== 'HEAD') return responder404(res);
+    const conCuerpo = req.method !== 'HEAD';
+    const no = () => responder404(res, ruta, conCuerpo);
+    if ((conCuerpo && req.method !== 'GET') || ruta === '/_headers' || ruta === '/404.html') return no();
     if (ruta === '/__prueba') {
-      res.writeHead(200, { 'content-type': TIPOS['.html'], 'cache-control': 'no-store' });
-      return res.end(req.method === 'HEAD' ? undefined : PAGINA_PRUEBA);
+      res.writeHead(200, { ...encabezadosDe(ruta), 'content-type': TIPOS['.html'], 'cache-control': 'no-store' });
+      return res.end(conCuerpo ? PAGINA_PRUEBA : undefined);
     }
     let destino = resolverRuta(req.url);
-    if (!destino) return responder404(res);
+    if (!destino) return no();
     fs.stat(destino, (err, info) => {
-      if (!err && info.isDirectory()) destino = path.join(destino, 'index.html');
-      fs.readFile(destino, (err2, datos) => {
-        if (err2) return responder404(res);
+      if (!err && info.isDirectory()) {
+        // Como Cloudflare: /terminos va a /terminos/.
+        if (!ruta.endsWith('/')) {
+          res.writeHead(307, { location: `${ruta}/` });
+          return res.end();
+        }
+        destino = path.join(destino, 'index.html');
+      }
+      return fs.readFile(destino, (err2, datos) => {
+        if (err2) return no();
         const tipo = TIPOS[path.extname(destino).toLowerCase()] || 'application/octet-stream';
-        res.writeHead(200, { 'content-type': tipo, 'cache-control': 'no-store' });
-        res.end(req.method === 'HEAD' ? undefined : datos);
+        res.writeHead(200, { ...encabezadosDe(ruta), 'content-type': tipo, 'cache-control': 'no-store' });
+        res.end(conCuerpo ? datos : undefined);
       });
     });
   });
