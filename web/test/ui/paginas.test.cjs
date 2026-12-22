@@ -351,10 +351,36 @@ test('todo el sitio lleva los encabezados de _headers', async () => {
     const r = await fetch(servidor.url + ruta);
     assert.equal(r.headers.get('content-security-policy'), CSP, ruta);
     assert.equal(r.headers.get('x-content-type-options'), 'nosniff', ruta);
-    assert.equal(r.headers.get('referrer-policy'), 'no-referrer', ruta);
+    assert.equal(r.headers.get('referrer-policy'), 'same-origin', ruta);
     assert.equal(r.headers.get('permissions-policy'), 'camera=(), geolocation=()', ruta);
   }
   assert.equal((await fetch(`${servidor.url}/_headers`)).status, 404, '_headers no se sirve');
+});
+
+test('la página manda su Origin al servidor de Quantum, y a otros sitios no les dice de dónde viene', async () => {
+  const http = require('node:http');
+  const vistos = [];
+  const otro = http.createServer((req, res) => { vistos.push(req.headers); res.end('ok'); });
+  await new Promise((ok) => { otro.listen(0, '127.0.0.1', ok); });
+  let propio;
+  servidor.ponerApi((req, res) => { propio = req.headers; res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); });
+  const contexto = await navegador.newContext();
+  try {
+    const pagina = await contexto.newPage();
+    await pagina.goto(`${servidor.url}/terminos/`);
+    await pagina.evaluate(() => fetch('/api/prueba', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }));
+    assert.equal(propio.origin, servidor.url);
+    // Un link a otro sitio, sin rel="noreferrer".
+    await pagina.evaluate((url) => { const a = document.createElement('a'); a.href = url; a.id = 'fuera'; a.textContent = 'x'; document.body.prepend(a); }, `http://127.0.0.1:${otro.address().port}/`);
+    await Promise.all([pagina.waitForURL(`http://127.0.0.1:${otro.address().port}/`), pagina.evaluate(() => document.getElementById('fuera').click())]);
+    assert.ok(vistos.length >= 1);
+    for (const h of vistos) assert.equal(h.referer, undefined);
+  } finally {
+    servidor.ponerApi(null);
+    await contexto.close();
+    otro.closeAllConnections();
+    otro.close();
+  }
 });
 
 test('una dirección que no existe muestra la 404 con la vuelta al chat', async () => {
@@ -498,21 +524,46 @@ test('los límites que dicen las páginas son los del código', () => {
   assert.match(terminos, new RegExp(`${mensaje} mensajes por día`));
   assert.match(textoDe('/privacidad/'), new RegExp(`${comentario} comentarios por día`));
   const chat = fs.readFileSync(path.join(RAIZ, 'src', 'chat.js'), 'utf8');
-  assert.match(chat, /maxCaracteres = 48000/);
-  assert.match(como, /48\.000 caracteres/);
-  // El recorte es del Worker: al servidor llega todo el chat.
-  assert.match(como, /Van tu mensaje, todos los anteriores de ese chat/);
-  assert.match(como, /La IA recibe hasta 48\.000 caracteres/);
+  assert.match(chat, /MAX_CARACTERES = 48000/);
+  assert.match(chat, /MAX_MENSAJES = 200/);
+  // El navegador manda el final del chat; el Worker usa hasta 200 mensajes y le pasa a la IA hasta 48.000 caracteres.
+  const viaja = /como mucho, los últimos 200 mensajes o 60\.000 caracteres/;
+  assert.match(como, viaja);
+  assert.match(textoDe('/privacidad/'), viaja);
+  for (const ruta of ['/como-funciona/', '/privacidad/']) assert.doesNotMatch(textoDe(ruta), /todos los anteriores/, ruta);
+  assert.equal(modelos.MAX_ENTRADA_GROQ, 18000);
+  assert.match(como, /las que funcionan en Groq reciben hasta unos 18\.000 caracteres, contando las instrucciones; las de Cloudflare y las de tus claves, hasta 48\.000 de mensajes/);
+  assert.match(como, /quedan afuera los más viejos y Quantum te avisa/);
+  assert.match(textoDe('/privacidad/'), /la IA recibe solo el final: hasta unos 18\.000 caracteres en Groq y 48\.000 en Cloudflare o con una clave tuya/);
+  assert.match(textoDe('/privacidad/'), /Con Auto o con un GPT-OSS, si tu último mensaje no entra entero en Groq, va primero a Cloudflare/);
   assert.match(como, /la IA no recibe el principio/);
 });
 
-test('lo que se manda a clasificar es el mensaje entero: el recorte de auto.js nunca lo toca', async () => {
-  const { detectarIntencion } = await importar('src/auto.js');
-  const corte = Number(/slice\(0, (\d+)\)/.exec(fs.readFileSync(path.join(RAIZ, 'src', 'auto.js'), 'utf8'))[1]);
-  for (let n = 0; n <= corte + 500; n += 1) {
-    if (detectarIntencion('a'.repeat(n)) === null) assert.ok(n <= corte, `${n} letras`);
+test('Auto decide solo con reglas, y las páginas no hablan de otra IA que lea el mensaje', () => {
+  const auto = fs.readFileSync(path.join(RAIZ, 'src', 'auto.js'), 'utf8');
+  assert.doesNotMatch(auto, /fetch\w*\(|\bawait [a-z]|https?:/, 'auto.js no le pide nada a nadie');
+  assert.match(textoDe('/como-funciona/'), /con reglas simples.*No le pregunta a ninguna IA/);
+  for (const ruta of ['/como-funciona/', '/privacidad/', '/terminos/']) assert.doesNotMatch(textoDe(ruta), /clasific|modelo chico/, ruta);
+});
+
+test('los topes que cuidan la capacidad de todas las personas están contados, con los números del código', () => {
+  const [como, terminos, privacidad] = PAGINAS.map((p) => textoDe(p.ruta));
+  const { simple } = JSON.parse(fs.readFileSync(path.join(RAIZ, 'wrangler.jsonc'), 'utf8')).ratelimits[0];
+  assert.equal(simple.period, 60);
+  assert.equal(cupo.PRESUPUESTO_NEURONAS / cupo.NEURONAS_POR_PERSONA, 6);
+  for (const texto of [como, terminos]) {
+    assert.ok(texto.includes(`${cupo.LIMITES.intento} pedidos por día a las IAs gratis`));
+    assert.ok(texto.includes(`${simple.limit} pedidos por minuto`));
+    assert.match(texto, /una sexta parte/);
   }
-  for (const ruta of ['/como-funciona/', '/privacidad/']) assert.doesNotMatch(textoDe(ruta), /2\.000/, ruta);
+  assert.match(como, /si tocás Detener antes de que empiece la respuesta/);
+  assert.match(como, /Si tocás Detener antes de que empiece la respuesta y una de ellas ya estaba trabajando, el mensaje se devuelve, pero lo que gastó no\./);
+  assert.ok(privacidad.includes(`más de ${simple.limit} pedidos por minuto`));
+  assert.match(privacidad, /le pasa ese mismo código al limitador de Cloudflare/);
+  // IPv6: la red, no la dirección entera.
+  assert.match(privacidad, /Si tu conexión usa IPv6, toma solo la primera mitad de la dirección, que identifica a tu red/);
+  assert.equal(cupo.redDe('2001:db8:1:2:3:4:5:6'), '2001:db8:1:2::/64');
+  assert.match(terminos, /las IAs gratis se pueden apagar por un tiempo/);
 });
 
 test('las páginas cuentan lo incómodo: varias empresas, cortes, intermediarios, fechas y respaldos', () => {
@@ -682,8 +733,8 @@ test('lo que dicen las páginas de los plugins es lo que hace el código', async
   assert.ok(terminos.includes(`hasta ${cupo.LIMITES.github} repositorios de GitHub por día`));
   assert.ok(privacidad.includes(`tu contador del día, que llega hasta ${cupo.LIMITES.github}`));
   // Los tres contadores de la base, ni más ni menos.
-  assert.deepEqual(Object.keys(cupo.LIMITES), ['mensaje', 'comentario', 'github']);
-  assert.match(privacidad, /qué se cuenta \(mensajes, comentarios o revisiones de repositorios de GitHub\)/);
+  assert.deepEqual(Object.keys(cupo.LIMITES), ['mensaje', 'intento', 'comentario', 'github']);
+  assert.match(privacidad, /qué se cuenta \(mensajes, pedidos a las IAs gratis, comentarios o revisiones de repositorios de GitHub\)/);
   // Lo que viaja, a quién le llega y lo que no.
   for (const texto of [como, privacidad]) assert.match(texto, /todos tus chats: su texto va (a la IA )?con cada mensaje/);
   assert.match(privacidad, /GitHub recibe el pedido del servidor de Quantum, no de vos/);
@@ -698,19 +749,26 @@ test('lo que dicen las páginas de los plugins es lo que hace el código', async
   assert.match(privacidad, /exportala antes: trae los chats, los proyectos y los plugins, pero no las claves/);
 });
 
-test('Privacidad dice todo lo que guarda el servidor, y que no se borra solo', () => {
+test('Privacidad dice todo lo que guarda el servidor, qué se borra solo y qué no', () => {
   // Si aparece otra tabla u otra columna, o una limpieza programada, hay que contarlo en la página.
   const esquema = fs.readFileSync(path.join(RAIZ, 'schema.sql'), 'utf8').replace(/--.*$/gm, '');
   const tablas = [...esquema.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\);/g)]
     .map(([, nombre, cuerpo]) => [nombre, [...cuerpo.matchAll(/(?:^|,)\s*([a-z]\w*) (?:TEXT|INTEGER)/g)].map(([, c]) => c)]);
   assert.deepEqual(tablas, [
     ['cupos', ['dia', 'quien', 'tipo', 'usados']],
-    ['presupuesto', ['dia', 'neuronas']],
+    ['presupuesto', ['dia', 'quien', 'neuronas']],
     ['comentarios', ['id', 'fecha', 'tipo', 'motivo', 'texto']],
   ]);
   const codigo = fs.readdirSync(path.join(RAIZ, 'src')).map((f) => fs.readFileSync(path.join(RAIZ, 'src', f), 'utf8')).join('\n');
-  assert.doesNotMatch(codigo, /DELETE FROM|scheduled|console\.(log|error|warn|info|debug)/);
-  assert.match(textoDe('/privacidad/'), /no se borran? sol[oa]s?/);
+  assert.doesNotMatch(codigo, /console\.(log|error|warn|info|debug)/);
+  const privacidad = textoDe('/privacidad/');
+  // La limpieza diaria: solo los contadores, después de los días que dice la página.
+  assert.deepEqual([...codigo.matchAll(/DELETE FROM (\S+)/g)].map(([, tabla]) => tabla), ['${tabla}']);
+  assert.match(codigo, /\['cupos', 'presupuesto'\]\.map\(\(tabla\) => db\.prepare\(`DELETE FROM/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(RAIZ, 'wrangler.jsonc'), 'utf8')).triggers.crons.length, 1);
+  assert.ok(privacidad.includes(`Los contadores se borran solos: una limpieza diaria saca los que tienen más de ${cupo.DIAS_DE_CONTADORES} días.`));
+  assert.match(privacidad, /Los comentarios no se borran solos/);
+  assert.match(privacidad, /con el mismo código, cuánto usaste de la capacidad de Cloudflare/);
 });
 
 test('las páginas dicen lo que no puede faltar y no publican datos de contacto', () => {

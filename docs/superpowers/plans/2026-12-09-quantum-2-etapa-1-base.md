@@ -12,7 +12,7 @@
 
 Esta es la primera de cinco etapas (sección 8 del diseño). Las etapas 2 a 5 (archivos y voz, herramientas, compartir y funciones nuevas, cierre) tienen su propio plan, que se escribe al terminar esta, con lo aprendido de las APIs reales.
 
-**Cambio del 22/12/2026 (decisión de Juan):** no hay más Gemini con clave de la casa, por las condiciones de Google; queda solo con la clave propia (`google`). Qwen 3.8, en Groq, toma su lugar en las listas de Auto. **Segundo cambio, el mismo día:** Quantum sigue en el plan gratis de Cloudflare, que ya no incluye Kimi (retirados el 20/11/2026), DeepSeek V4.1 Flash ni GLM 5.3 (piden el plan pago). Las IAs gratis quedan en 7, entra GLM 4.7 Flash, los GPT-OSS tienen respaldo en Cloudflare y no hay más modelos ni cupo "pesados". Este plan ya refleja los dos cambios.
+**Cambio del 22/12/2026 (decisión de Juan):** no hay más Gemini con clave de la casa, por las condiciones de Google; queda solo con la clave propia (`google`). Qwen 3.8, en Groq, toma su lugar en las listas de Auto. **Segundo cambio, el mismo día:** Quantum sigue en el plan gratis de Cloudflare, que ya no incluye Kimi (retirados el 20/11/2026), DeepSeek V4.1 Flash ni GLM 5.3 (piden el plan pago). Las IAs gratis quedan en 7, entra GLM 4.7 Flash, los GPT-OSS tienen respaldo en Cloudflare y no hay más modelos ni cupo "pesados". Este plan ya refleja los dos cambios. **Tercer cambio, el mismo día, después de la revisión final:** Auto decide solo con reglas (no hay más `clasificarConIA`); hay un contador `intento` de 60 por día que no se devuelve, una parte de 1.500 neuronas por persona (no vuelven si se corta con Cloudflare ya trabajando), 10 pedidos por minuto (`RITMO`) y un freno (`IAS_GRATIS`); IPv6 cuenta por su /64; los POST salen solo de la propia página; `/api/chat` lee hasta 1 MB y usa los últimos 200 mensajes; a Groq van hasta 18.000 letras en total; las claves propias usan el parámetro de largo de cada proveedor; y una limpieza diaria borra los contadores de más de 7 días. Donde las tareas de abajo digan otra cosa, vale esto y el código.
 
 ## Global Constraints
 
@@ -23,8 +23,8 @@ Esta es la primera de cinco etapas (sección 8 del diseño). Las etapas 2 a 5 (a
 - Claves de la casa solo como secretos del Worker: `GROQ_API_KEY`, `SAL`. Workers AI por binding `AI`; D1 por binding `DB`.
 - Las claves propias viven solo en `localStorage` del navegador y viajan en el encabezado `x-quantum-claves`, solo las que el pedido puede usar (con Auto, como mucho una; con una IA de la casa, ninguna). El Worker nunca las escribe en registros, en D1 ni en respuestas. Nada de `console.log` de encabezados ni de cuerpos.
 - El Worker no parsea el streaming token por token (límite de 10 ms de CPU del plan gratis): devuelve `response.body` del proveedor tal cual.
-- Cupo de la casa por persona y por día (UTC): 40 mensajes. Presupuesto global diario de Workers AI: 9.000 neuronas (de las 10.000 gratis). Con clave propia no se cuenta cupo de la casa.
-- Respuestas con claves de la casa: `max_tokens` 2048; entrada recortada a 48.000 caracteres.
+- Cupo de la casa por persona y por día (UTC): 40 mensajes. Pedidos a las IAs de la casa: 60 por día, que no se devuelven. Presupuesto global diario de Workers AI: 9.000 neuronas (de las 10.000 gratis), y hasta 1.500 por persona. Unos 10 pedidos al chat por minuto y por persona. Con clave propia no se cuenta cupo de la casa, pero sí el ritmo.
+- Respuestas: hasta 2.048 tokens con claves de la casa y 8.192 con clave propia (4.096 en Groq); entrada recortada a 200 mensajes y 48.000 caracteres; para Groq, 18.000 en total (`MAX_ENTRADA_GROQ`), que es lo que entra en sus 8.000 tokens por minuto. Un último mensaje que no entra en Groq va primero a Cloudflare.
 - Primero celular, modo claro y oscuro, accesible con teclado y lector de pantalla, movimiento que respeta "reducir movimiento".
 - La interfaz sigue `web/DISENO.md` y usa solo los tokens de `public/css/tokens.css`. `docs/diseno/propuesta-aprobada.html` es la referencia visual aprobada: se mira, no se copia su código.
 - La CSP no permite estilos en línea: nada de atributos `style="..."` en el HTML ni dentro de `innerHTML`. Las variables por elemento (`--c`, `--mx`, `--amb`) se ponen con `el.style.setProperty`. Nada de `onclick` en el HTML.
@@ -60,7 +60,7 @@ web/
     modelos.js              PROVEEDORES y CATALOGO (única fuente de modelos)
     cupo.js                 cupo por persona y presupuesto global en D1
     proveedores.js          pedirOpenAICompat, pedirAnthropic, pedirWorkersAI
-    auto.js                 detectarIntencion, clasificarConIA, armarCadena
+    auto.js                 detectarIntencion, armarCadena
     chat.js                 POST /api/chat
     extras.js               GET /api/cupo y GET /api/modelos-propios
     plugins.js              POST /api/plugins/github
@@ -199,17 +199,18 @@ test('lo que no es /api lo sirven los archivos estáticos', async () => {
 ```sql
 CREATE TABLE IF NOT EXISTS cupos (dia TEXT NOT NULL, quien TEXT NOT NULL, tipo TEXT NOT NULL,
   usados INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, quien, tipo));
-CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT NOT NULL, quien TEXT NOT NULL, neuronas INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (dia, quien)); -- quien = '' es el total
 ```
 
 - Produces (en `src/cupo.js`):
-  - `LIMITES = { mensaje: 40, comentario: 10 }`, `PRESUPUESTO_NEURONAS = 9000`.
+  - `LIMITES = { mensaje: 40, intento: 60, comentario: 10, github: 20 }`, `NEURONAS_POR_PERSONA = 1500`, `PRESUPUESTO_NEURONAS = 9000`.
   - `diaUTC(fecha = new Date()) -> 'AAAA-MM-DD'`.
   - `quienEs(request, sal, dia) -> Promise<string>`: SHA-256 en hex de `sal + '|' + dia + '|' + ip`, con `ip` de `cf-connecting-ip` (o `'sin-ip'`).
   - `consumir(db, { dia, quien, tipo }) -> Promise<boolean>`: suma 1 solo si `usados < LIMITES[tipo]`, en una sola sentencia (`INSERT ... ON CONFLICT ... DO UPDATE SET usados = usados + 1 WHERE usados < ? RETURNING usados`); `false` si no había lugar.
   - `devolver(db, { dia, quien, tipo }) -> Promise<void>`: resta 1 sin bajar de 0.
-  - `reservarNeuronas(db, { dia, neuronas }) -> Promise<boolean>`: igual que `consumir` contra `PRESUPUESTO_NEURONAS`.
-  - `devolverNeuronas(db, { dia, neuronas }) -> Promise<void>`.
+  - `reservarNeuronas(db, { dia, quien, neuronas }) -> Promise<'ok' | 'persona' | 'todas'>`: anota a la persona y al total en una sola sentencia, contra los dos topes.
+  - `devolverNeuronas(db, { dia, quien, neuronas }) -> Promise<void>`.
   - `estadoCupo(db, { dia, quien }) -> Promise<{ mensaje: { usados, limite } }>`.
 
 - [ ] **Step 1: Pruebas que fallan:** `el mensaje 40 entra y el 41 no` (40 `consumir` → `true`, el 41 → `false`); `al cambiar el día se reinicia`; `devolver no baja de cero`; `reservarNeuronas rechaza cuando pasaría de 9000`; `quienEs no contiene la IP` (`assert.ok(!(await quienEs(req, 's', 'd')).includes('203.0.113.7'))`) y da distinto con otra `sal`.
@@ -252,7 +253,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 - Consumes: `CATALOGO`, `PROVEEDORES`, `pedirOpenAICompat`.
 - Produces:
   - `detectarIntencion(texto) -> 'codigo' | 'razonar' | 'charla' | null`. `codigo` si hay ``` o palabras como código, error, bug, función, script, python, javascript, html, css, sql, o patrones `function `, `def `, `class `, `const `, `import `, `SELECT `, `<div`. `razonar` si pasa de 1.200 caracteres o tiene analizá, compará, paso a paso, plan, estrategia, por qué. `charla` si tiene menos de 200 caracteres. `null` en el resto.
-  - `clasificarConIA(texto, env, fetchImpl) -> Promise<'codigo' | 'razonar' | 'charla'>`: una llamada sin streaming a `groq:openai/gpt-oss-20b` que pide una sola palabra; corte a 1.500 ms; ante cualquier error o respuesta rara, `'charla'`.
+  - (Sacado el 22/12/2026.) `clasificarConIA(texto, env, fetchImpl) -> Promise<'codigo' | 'razonar' | 'charla'>`: una llamada sin streaming a `groq:openai/gpt-oss-20b` que pide una sola palabra; corte a 1.500 ms; ante cualquier error o respuesta rara, `'charla'`.
   - `armarCadena({ intencion, clavesPropias: Set<string> }) -> { cadena: Array<{ id, proveedor, modelo, casa: boolean }>, motivo: string }`:
     - `codigo`: primero, si hay clave propia, el `recomendado` del primero que esté en `['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter']`; después `groq:qwen/qwen3.8-27b`, `groq:openai/gpt-oss-120b`, `cloudflare:@cf/zai-org/glm-4.7-flash`. Motivo: `"porque es código"`.
     - `razonar`: `groq:openai/gpt-oss-120b`, `groq:qwen/qwen3.8-27b`, `cloudflare:@cf/zai-org/glm-4.7-flash`. Motivo: `"porque pide pensar más"`.
@@ -283,7 +284,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
   - El id de un modelo se separa en proveedor y modelo por el **primer** `:` (hay modelos con `:` en el nombre, como los de OpenRouter).
   - Flujo:
     1. Validar el pedido.
-    2. Armar la cadena: con `modelo === 'auto'`, intención (`detectarIntencion` y, si da `null`, `clasificarConIA`) y `armarCadena`; con un modelo elegido, una cadena de un solo modelo. El respaldo de un GPT-OSS en Cloudflare va después de la última IA de Groq de la lista, con el mismo id (`x-quantum-proveedor` dice dónde anduvo).
+    2. Armar la cadena: con `modelo === 'auto'`, intención (`detectarIntencion`) y `armarCadena`; con un modelo elegido, una cadena de un solo modelo. El respaldo de un GPT-OSS en Cloudflare va después de la última IA de Groq de la lista, con el mismo id (`x-quantum-proveedor` dice dónde anduvo).
     3. Probar la cadena en orden. Antes del **primer** modelo de la casa que se intente, `consumir(mensaje)` una sola vez (si da `false` → 429 tipo `cupo`, salvo que queden modelos con clave propia en la cadena). Antes de un modelo de Cloudflare, `reservarNeuronas`; si no alcanza el presupuesto, cuenta como lleno por hoy y se saltea.
     4. Ante `ErrorProveedor` con estado 429, 5xx o 0 se pasa al siguiente y se devuelven las neuronas reservadas. Con 401 o 403 y clave propia → 401 tipo `clave` sin probar más.
     5. Si hubo modelos salteados o caídos antes del que respondió, el motivo termina en ` · <nombre del primero que falló> no respondió`.
@@ -518,7 +519,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 **Interfaces:**
 - Contenido, en palabras simples (diseño 7.11, partiendo de los borradores de la página de muestra): qué es Quantum y para qué sirve; qué IAs usa (las de la casa y las que se suman con clave propia); límites diarios (40 mensajes; comparar gasta uno por IA; la capacidad gratis es de todas las personas juntas); qué se guarda y dónde (todo en el navegador; claves propias solo en el navegador; el servidor solo cuenta cupos con un código anónimo que cambia cada día; los comentarios se guardan sin datos de la persona); plugins (el texto de un plugin de GitHub lo escribe otra persona, se muestra antes de instalarlo y nunca ve las claves); que con una clave propia de Google sin facturación, Google puede usar lo que se escribe para mejorar sus productos; no pegar datos confidenciales; que la IA se puede equivocar; reglas de uso (nada ilegal, nada para dañar a otros, no automatizar pedidos para gastar el cupo); cómo borrar todo; Ley 25.326; edad mínima de 18 años para todo Quantum (decisión de Juan del 22/12/2026, porque lo exigen algunas de las empresas de IA; antes decía 13); aclaración: proyecto personal de Juan Ignacio Manfredo, no es asesoramiento legal. Fecha de actualización.
 - Bienvenida (`<dialog>` la primera vez, `localStorage['quantum.acepto']`): la Q con luz, qué hace Quantum en tres líneas, la casilla "Tengo 18 años o más, y leí y acepto los Términos y la Política de privacidad" (la edad, por la misma decisión) (links que abren las páginas) y "Empezar" habilitado solo con la casilla marcada.
-- `_headers` para `/*`: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), geolocation=()` (micrófono queda para la etapa 2).
+- `_headers` para `/*`: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(), geolocation=()` (micrófono queda para la etapa 2).
 
 - [ ] **Step 1: Pruebas que fallan:** `la bienvenida aparece la primera vez y Empezar se habilita con la casilla`; `después de aceptar no vuelve a aparecer`; `las tres páginas cargan, tienen título y link de vuelta al chat`; `ninguna página tiene errores de CSP en consola` (servidor de prueba con la misma CSP de `_headers`); `ningún elemento tiene atributo style` (salvo los que pone el JS con `setProperty`).
 - [ ] **Step 2:** `npm run test:ui` → FALLAN.
@@ -538,7 +539,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT PRIMARY KEY, neuronas INTEGER N
 - `web/README.md`: cómo probar (`npm test`, `npm run test:ui`, `npm run dev` con `.dev.vars`), cómo publicar, secretos necesarios (`GROQ_API_KEY`, `SAL`, `GITHUB_TOKEN` opcional) y qué hace cada parte.
 
 - [ ] **Step 1:** Revisión final de toda la rama y arreglo de los pendientes anotados en el registro (incluidos los de la Tarea 7). `npm test` y `npm run test:ui` → todo PASA. `npx wrangler deploy --dry-run` → sin errores.
-- [ ] **Step 2: Juan, con guía paso a paso:** crear la cuenta gratis de Cloudflare; en su compu, `npx wrangler login` (aprueba en su navegador); yo corro desde su compu `npx wrangler d1 create quantum` y `npx wrangler d1 execute quantum --remote --file schema.sql` y pongo el `database_id` en `wrangler.jsonc`.
+- [ ] **Step 2: Juan, con guía paso a paso:** crear la cuenta gratis de Cloudflare; en su compu, `npx wrangler login` (aprueba en su navegador); yo corro desde su compu `npx wrangler d1 create quantum` y `npx wrangler d1 execute quantum --remote --file schema.sql` y pongo el `database_id` en `wrangler.jsonc`. El orden completo está en `web/README.md`.
 - [ ] **Step 3: Juan, en el panel de Cloudflare:** crear el Worker conectando el repo `Chatbot` (carpeta `web`, comando `npx wrangler deploy`), cargar el secreto `GROQ_API_KEY` (él lo pega; nunca pasa por el chat) y `SAL` (lo genero en su compu con un valor al azar que no se muestra).
 - [ ] **Step 4:** Commit y push: `Quantum 2: lista para publicar en Cloudflare`. Verificar que Cloudflare publicó.
 - [ ] **Step 5: Prueba en el sitio publicado** con Playwright: la página carga sin errores; `GET /api/modelos` responde; un "hola" en Auto responde con texto y chip; un pedido de código usa la cadena de código; un plugin del paquete cambia la respuesta; instalar un plugin real desde GitHub funciona; `GET /api/cupo` sube. Capturas de celular y compu para mostrarle a Juan.

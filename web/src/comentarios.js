@@ -3,6 +3,7 @@
 // ni el código anónimo de quien lo manda. Ese código (el mismo del cupo) solo cuenta el tope diario
 // en la tabla cupos, aparte del comentario.
 import { consumir, devolver, diaUTC, quienEs } from './cupo.js';
+import { ErrorLectura, leerJson } from './entrada.js';
 import { errorJson, json } from './respuestas.js';
 
 const TIPOS = new Set(['chat', 'mensaje', 'general']);
@@ -14,21 +15,11 @@ const MOTIVO = /^[a-z0-9-]{1,40}$/;
 const entrada = (mensaje) => errorJson('entrada', mensaje, 400);
 
 async function leerComentario(request) {
-  if (Number(request.headers.get('content-length')) > MAX_CUERPO) return { error: 'El comentario es demasiado largo.' };
-  let bytes;
-  try {
-    bytes = await request.arrayBuffer();
-  } catch {
-    return { error: 'No pude leer el comentario.' };
-  }
-  // En bytes, como content-length (que puede no venir).
-  if (bytes.byteLength > MAX_CUERPO) return { error: 'El comentario es demasiado largo.' };
-  const crudo = new TextDecoder().decode(bytes);
   let cuerpo;
   try {
-    cuerpo = JSON.parse(crudo);
-  } catch {
-    return { error: 'El pedido no es JSON válido.' };
+    cuerpo = await leerJson(request, MAX_CUERPO);
+  } catch (e) {
+    return { error: e instanceof ErrorLectura ? 'El comentario es demasiado largo.' : 'El pedido no es JSON válido.' };
   }
   if (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) return { error: 'El pedido no es JSON válido.' };
   const { tipo, motivo = null, texto } = cuerpo;

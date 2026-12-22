@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import worker from '../../src/index.js';
 import { crearEntorno } from '../ayudas/entorno.mjs';
-import { CADENAS_AUTO, CATALOGO, neuronasPara, PROVEEDORES, RESPALDOS, RETIRADOS } from '../../src/modelos.js';
+import { CADENAS_AUTO, CATALOGO, catalogoPublico, neuronasPara, PROVEEDORES, RESPALDOS, RETIRADOS } from '../../src/modelos.js';
 import { armarCadena } from '../../src/auto.js';
 
 test('los ids son únicos y tienen la forma proveedor:modelo', () => {
@@ -169,4 +169,8 @@ test('GET /api/modelos publica el recorrido entero de Auto: cada respaldo va des
     charla: ['groq/gpt-oss-20b', 'cloudflare/gpt-oss-20b', 'cloudflare/gemma-4-26b-a4b-it', 'cloudflare/glm-4.7-flash'],
   });
   for (const lista of Object.values(recorridos)) for (const p of lista) assert.deepEqual(Object.keys(p).sort(), ['id', 'proveedor']);
+});
+
+test('el catálogo público no cuenta lo que solo usa el Worker', () => {
+  for (const p of catalogoPublico().proveedores) for (const campo of ['secreto', 'tope', 'maxRespuesta']) assert.equal(campo in p, false, `${p.id} ${campo}`);
 });

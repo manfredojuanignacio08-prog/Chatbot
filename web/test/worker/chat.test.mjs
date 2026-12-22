@@ -73,7 +73,15 @@ async function gastar(env, tipo, veces) {
 
 async function neuronasUsadas(env) {
   const { dia } = await identidad(env);
-  return (await env.DB.prepare('SELECT neuronas FROM presupuesto WHERE dia = ?').bind(dia).first('neuronas')) ?? 0;
+  return (await env.DB.prepare("SELECT neuronas FROM presupuesto WHERE dia = ? AND quien = ''").bind(dia).first('neuronas')) ?? 0;
+}
+
+// Lo que ya gastaron entre otras personas: cada una, hasta su parte del día.
+async function llenarPresupuesto(env, neuronas) {
+  const parte = 1000;
+  for (let i = 0; neuronas > 0; i++, neuronas -= parte) {
+    assert.equal(await reservarNeuronas(env.DB, { dia: diaUTC(), quien: `otra${i}`, neuronas: Math.min(parte, neuronas) }), 'ok');
+  }
 }
 
 // Lo que reserva un modelo de Cloudflare para un pedido: el sistema más los mensajes.
@@ -88,6 +96,7 @@ const GPT120 = 'openai/gpt-oss-120b';
 const QWEN = 'qwen/qwen3.8-27b';
 const GPT20_CF = '@cf/openai/gpt-oss-20b';
 const GPT120_CF = '@cf/openai/gpt-oss-120b';
+const MISTRAL_CF = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 const GEMMA_CF = '@cf/google/gemma-4-26b-a4b-it';
 const GLM_CF = '@cf/zai-org/glm-4.7-flash';
 
@@ -106,7 +115,7 @@ test('auto con "hola" responde con gpt-oss-20b y motivo "para responder rápido"
   assert.deepEqual(llamadas.map((l) => l.url), [URL_GROQ]);
   assert.equal(llamadas[0].encabezados.authorization, 'Bearer gsk_prueba');
   assert.equal(llamadas[0].cuerpo.model, 'openai/gpt-oss-20b');
-  assert.equal(llamadas[0].cuerpo.max_tokens, 2048);
+  assert.equal(llamadas[0].cuerpo.max_completion_tokens, 2048);
   assert.deepEqual(llamadas[0].cuerpo.messages, [
     { role: 'system', content: SISTEMA_BASE },
     { role: 'user', content: 'hola' },
@@ -129,24 +138,6 @@ test('x-quantum-intencion sale en Auto con la intención que usó; con un modelo
   assert.equal(elegido.status, 200);
   assert.equal(elegido.headers.get('x-quantum-intencion'), null);
   await elegido.text();
-});
-
-test('x-quantum-intencion lleva lo que dijo el clasificador cuando el texto no alcanza para decidir', async () => {
-  const pedidos = [];
-  const fetchSimulado = async (url, init) => {
-    const cuerpo = JSON.parse(init.body);
-    pedidos.push(cuerpo.stream ? 'chat' : 'clasificar');
-    if (url !== URL_GROQ) return new Response('inesperado', { status: 599 });
-    if (!cuerpo.stream) return Response.json({ choices: [{ message: { content: 'razonar' } }] });
-    return sse();
-  };
-  const env = crearEntorno({ fetchSimulado });
-  const r = await enviar(env, { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'hola '.repeat(60) }] });
-  assert.equal(r.status, 200);
-  assert.equal(r.headers.get('x-quantum-intencion'), 'razonar');
-  assert.equal(r.headers.get('x-quantum-modelo'), 'groq:openai/gpt-oss-120b');
-  await r.text();
-  assert.deepEqual(pedidos, ['clasificar', 'chat']);
 });
 
 // Groq atiende dos modelos de cada lista en la misma dirección: responde según el modelo pedido.
@@ -320,7 +311,7 @@ test('sin presupuesto de neuronas no se llama a Cloudflare: cuenta como lleno po
   const { fetchSimulado } = groqPorModelo({ [GPT20]: falla(413) });
   const { modelos, ai } = simularAI({ [GPT20_CF]: SSE, [GEMMA_CF]: SSE, [GLM_CF]: SSE });
   const env = crearEntorno({ fetchSimulado, ai });
-  await reservarNeuronas(env.DB, { dia: diaUTC(), neuronas: 8990 });
+  await llenarPresupuesto(env, 8990);
   const cuerpo = await (await enviar(env, hola)).json();
   assert.deepEqual([cuerpo.error, cuerpo.hoy, cuerpo.renueva], ['capacidad', true, medianocheUTC()]);
   assert.deepEqual(modelos, []);
@@ -338,16 +329,9 @@ test('el mensaje 41 del día responde 429 tipo cupo', async () => {
   assert.equal(cuerpo.error, 'cupo');
   assert.equal(cuerpo.limite, 40);
   assert.equal(cuerpo.usados, 40);
+  assert.equal(cuerpo.renueva, medianocheUTC());
+  assert.equal('propiaFallo' in cuerpo, false);
   assert.equal(typeof cuerpo.mensaje, 'string');
-  assert.deepEqual(llamadas, []);
-});
-
-test('sin cupo de la casa no se gasta el clasificador de la casa', async () => {
-  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse });
-  const env = crearEntorno({ fetchSimulado });
-  await gastar(env, 'mensaje', 40);
-  const r = await enviar(env, { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'hola '.repeat(60) }] });
-  assert.equal(r.status, 429);
   assert.deepEqual(llamadas, []);
 });
 
@@ -650,7 +634,8 @@ test('si la clave propia que probó Auto también falló, el aviso lo cuenta; un
   assert.deepEqual([auto.error, auto.hoy, auto.propiaFallo], ['capacidad', false, true]);
   const aMano = await enviar(env, { ...hola, modelo: 'deepseek:deepseek-flash' }, conClave);
   assert.equal(aMano.status, 502);
-  assert.equal((await aMano.json()).error, 'proveedor');
+  const propia = await aMano.json();
+  assert.deepEqual([propia.error, propia.proveedor, propia.motivo], ['propia', 'deepseek', 'limite']);
 });
 
 test('una IA de la casa que retiraron o pasaron al plan pago: Auto la saltea; elegida a mano, lo dice y no se descuenta', async () => {
@@ -694,7 +679,7 @@ const pedidoCortable = (cuerpo) => {
   return { control, request: new Request(pedido(cuerpo), { signal: control.signal }) };
 };
 
-test('Detener antes de la respuesta corta la IA, no prueba las que siguen y devuelve el mensaje y las neuronas', async () => {
+test('Detener antes de la respuesta corta la IA, no prueba las que siguen y devuelve el mensaje; lo que Cloudflare ya empezó no vuelve', async () => {
   for (const cuerpo of [hola, razonar, { ...hola, modelo: `cloudflare:${GEMMA_CF}` }]) {
     const { control, request } = pedidoCortable(cuerpo);
     const probados = [];
@@ -714,8 +699,59 @@ test('Detener antes de la respuesta corta la IA, no prueba las que siguen y devu
     assert.equal(probados.length, 1, probados.join());
     assert.equal(cortados, 1);
     assert.equal((await cupoDe(env)).mensaje.usados, 0);
-    assert.equal(await neuronasUsadas(env), 0);
+    assert.equal(await neuronasUsadas(env), cuerpo.modelo === 'auto' ? 0 : neuronasDe(GEMMA_CF, cuerpo));
   }
+});
+
+test('Detener con Cloudflare trabajando no devuelve las neuronas, ni a la persona ni al total: no se puede gastar de más', async () => {
+  const largo = { modelo: `cloudflare:${MISTRAL_CF}`, mensajes: [{ rol: 'usuario', texto: 'palabra '.repeat(6000) }] };
+  const cada = neuronasPara(precioDe(MISTRAL_CF), SISTEMA_BASE.length + 48000);
+  let llamadas = 0;
+  const env = crearEntorno({ ai: { run: (_, __, { signal }) => new Promise((_ok, no) => { llamadas += 1; signal.addEventListener('abort', () => no(new Error('aborted'))); }) } });
+  for (let i = 0; i < 10; i++) {
+    const { control, request } = pedidoCortable(largo);
+    const { ctx, fin } = conCtx();
+    const listo = worker.fetch(request, env, ctx);
+    setTimeout(() => control.abort(), 5);
+    await listo;
+    await fin();
+  }
+  const entran = Math.floor(1500 / cada);
+  assert.equal(llamadas, entran);
+  assert.equal(await neuronasUsadas(env), cada * entran);
+  const { dia, quien } = await identidad(env);
+  assert.equal(await env.DB.prepare('SELECT neuronas FROM presupuesto WHERE dia = ? AND quien = ?').bind(dia, quien).first('neuronas'), cada * entran);
+  assert.equal((await cupoDe(env)).mensaje.usados, 0);
+});
+
+test('si la persona se va y Cloudflare había rechazado el pedido, las neuronas se devuelven', async () => {
+  for (const texto of [SIN_NEURONAS, '3040: Capacity temporarily exceeded', '5028: x was deprecated', '5035: This model requires a Workers Paid plan.', '5007: No such model', '3006: Request is too large']) {
+    const { control, request } = pedidoCortable({ ...hola, modelo: `cloudflare:${GEMMA_CF}` });
+    // Rechaza y enseguida la persona se va, antes de que el Worker anote nada.
+    const env = crearEntorno({ ai: { run: () => { const p = Promise.reject(new Error(texto)); p.catch(() => control.abort()); return p; } } });
+    const { ctx, fin } = conCtx();
+    await worker.fetch(request, env, ctx);
+    await fin();
+    assert.deepEqual([await neuronasUsadas(env), (await cupoDe(env)).mensaje.usados], [0, 0], texto);
+  }
+});
+
+test('si la persona se va antes de llamar a Cloudflare, no se la llama y se devuelve todo', async () => {
+  const { control, request } = pedidoCortable({ ...hola, modelo: `cloudflare:${GEMMA_CF}` });
+  const { modelos, ai } = simularAI({ [GEMMA_CF]: SSE });
+  const env = crearEntorno({ ai });
+  const { prepare } = env.DB;
+  // Se va mientras se anota el intento, con las neuronas ya reservadas.
+  env.DB.prepare = (sql) => {
+    const s = prepare(sql);
+    return { bind: (...v) => { if (v.includes('intento')) control.abort(); return s.bind(...v); } };
+  };
+  const { ctx, fin } = conCtx();
+  await worker.fetch(request, env, ctx);
+  await fin();
+  env.DB.prepare = prepare;
+  assert.deepEqual(modelos, []);
+  assert.deepEqual([await neuronasUsadas(env), (await cupoDe(env)).mensaje.usados], [0, 0]);
 });
 
 test('wrangler.jsonc pide la señal de que el cliente se fue: sin eso Detener no llega al Worker', () => {
@@ -733,7 +769,7 @@ test('todo el pedido queda en waitUntil: si el cliente se va, la devolución ter
   await r.text();
 });
 
-test('si la persona ya se había ido no se clasifica, no se reserva y no se llama a nadie', async () => {
+test('si la persona ya se había ido no se reserva y no se llama a nadie', async () => {
   for (const cuerpo of [{ modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'hola '.repeat(60) }] }, hola, { ...hola, modelo: `cloudflare:${GEMMA_CF}` }]) {
     const { control, request } = pedidoCortable(cuerpo);
     let llamadas = 0;
@@ -750,29 +786,417 @@ test('si la persona ya se había ido no se clasifica, no se reserva y no se llam
   }
 });
 
-test('si se va mientras se clasifica, no se llama a ninguna IA ni se descuenta', async () => {
-  const { control, request } = pedidoCortable({ modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'hola '.repeat(60) }] });
-  const pedidos = [];
-  const env = crearEntorno({ fetchSimulado: (_, init) => new Promise((_ok, no) => {
-    pedidos.push(JSON.parse(init.body).stream);
-    init.signal.addEventListener('abort', () => no(new Error('aborted')));
-    setTimeout(() => control.abort(), 10);
-  }) });
-  const inicio = Date.now();
-  await worker.fetch(request, env, conCtx().ctx);
-  assert.ok(Date.now() - inicio < 1000, 'no espera el tope del clasificador');
-  assert.deepEqual(pedidos, [false]);
-  assert.equal((await cupoDe(env)).mensaje.usados, 0);
-});
-
-test('si la IA contesta justo cuando la persona se fue, no se descuenta y se suelta el streaming', async () => {
+test('si la IA contesta justo cuando la persona se fue, el mensaje no se descuenta y se suelta el streaming', async () => {
   const { control, request } = pedidoCortable({ ...hola, modelo: `cloudflare:${GEMMA_CF}` });
   let soltado = false;
   const env = crearEntorno({ ai: { run: async () => { control.abort(); return new ReadableStream({ cancel() { soltado = true; } }); } } });
   await worker.fetch(request, env, conCtx().ctx);
   assert.equal(soltado, true);
   assert.equal((await cupoDe(env)).mensaje.usados, 0);
-  assert.equal(await neuronasUsadas(env), 0);
+  assert.equal(await neuronasUsadas(env), neuronasDe(GEMMA_CF, hola), 'Cloudflare ya había trabajado');
+});
+
+// ---- los topes que cuidan la capacidad de todas las personas ----
+
+const usadosDe = async (env, tipo) => {
+  const { dia, quien } = await identidad(env);
+  return (await env.DB.prepare('SELECT usados FROM cupos WHERE dia = ? AND quien = ? AND tipo = ?').bind(dia, quien, tipo).first('usados')) ?? 0;
+};
+const medio = { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'necesito que me ayudes con esto que te cuento sobre mi casa y mi perro '.repeat(5) }] };
+
+test('Auto decide solo con reglas: un mensaje dudoso es un solo pedido a la IA que responde', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse });
+  const env = crearEntorno({ fetchSimulado });
+  const r = await enviar(env, medio);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-quantum-intencion'), 'charla');
+  await r.text();
+  assert.deepEqual(llamadas.map((l) => [l.cuerpo.model, l.cuerpo.stream]), [[GPT20, true]]);
+});
+
+test('una clave falsa en Auto no gasta nada de la casa: ni un pedido a Groq, ni un intento', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_ANTHROPIC]: falla(401), [URL_GROQ]: sse });
+  const env = crearEntorno({ fetchSimulado });
+  for (let i = 0; i < 100; i++) assert.equal((await enviar(env, codigo, { 'x-quantum-claves': claves({ anthropic: 'falsa' }) })).status, 401);
+  assert.ok(llamadas.every((l) => l.url === URL_ANTHROPIC));
+  assert.deepEqual([await usadosDe(env, 'intento'), await usadosDe(env, 'mensaje')], [0, 0]);
+});
+
+test('mandar y Detener 200 veces llega a la casa 60 veces, no más: el mensaje se devuelve y el intento no', async () => {
+  let llamadas = 0;
+  const env = crearEntorno({ fetchSimulado: (_, init) => new Promise((_ok, no) => { llamadas += 1; init.signal.addEventListener('abort', () => no(new Error('aborted'))); }) });
+  for (let i = 0; i < 200; i++) {
+    const { control, request } = pedidoCortable({ ...hola, modelo: `groq:${QWEN}` });
+    const { ctx, fin } = conCtx();
+    const listo = worker.fetch(request, env, ctx);
+    setTimeout(() => control.abort(), 1);
+    await listo;
+    await fin();
+  }
+  assert.equal(llamadas, 60);
+  assert.deepEqual([await usadosDe(env, 'intento'), await usadosDe(env, 'mensaje')], [60, 0]);
+});
+
+test('sin intentos responde 429 "intentos" con cuándo se renueva, sin llamar a nadie ni descontar; la clave propia sigue', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse, [URL_DEEPSEEK]: sse });
+  const { modelos, ai } = simularAI({ [GEMMA_CF]: SSE });
+  const env = crearEntorno({ fetchSimulado, ai });
+  await gastar(env, 'intento', 60);
+  for (const cuerpo of [hola, codigo, { ...hola, modelo: `cloudflare:${GEMMA_CF}` }]) {
+    const r = await enviar(env, cuerpo);
+    assert.equal(r.status, 429);
+    const datos = await r.json();
+    assert.deepEqual([datos.error, datos.renueva, typeof datos.mensaje], ['intentos', medianocheUTC(), 'string']);
+  }
+  assert.deepEqual([llamadas.length, modelos.length, await usadosDe(env, 'mensaje'), await usadosDe(env, 'intento'), await neuronasUsadas(env)], [0, 0, 0, 60, 0]);
+  const propia = await enviar(env, codigo, { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) });
+  assert.equal(propia.status, 200);
+  await propia.text();
+});
+
+test('un pedido gasta un intento aunque pruebe varias IAs, y no se devuelve si todas fallan', async () => {
+  const env = crearEntorno({ fetchSimulado: simular({ [URL_GROQ]: falla(500) }).fetchSimulado, ai: simularAI().ai });
+  assert.equal((await enviar(env, codigo)).status, 502);
+  assert.deepEqual([await usadosDe(env, 'intento'), await usadosDe(env, 'mensaje')], [1, 0]);
+  // Si no se llegó a llamar a ninguna (sin mensajes, o sin presupuesto en Cloudflare), no hay intento.
+  const lleno = crearEntorno({ ai: simularAI().ai });
+  await llenarPresupuesto(lleno, 9000);
+  assert.equal((await enviar(lleno, { ...hola, modelo: `cloudflare:${GEMMA_CF}` })).status, 503);
+  assert.equal(await usadosDe(lleno, 'intento'), 0);
+});
+
+test('Auto: si la clave propia falla y ya no quedan mensajes gratis, el 429 cuenta las dos cosas', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_DEEPSEEK]: falla(500, `eco ${CLAVE_PROPIA}`), [URL_GROQ]: sse });
+  const env = crearEntorno({ fetchSimulado });
+  await gastar(env, 'mensaje', 40);
+  const r = await enviar(env, codigo, { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) });
+  assert.equal(r.status, 429);
+  const datos = await r.json();
+  assert.deepEqual([datos.error, datos.propiaFallo, datos.renueva], ['cupo', true, medianocheUTC()]);
+  assert.match(datos.mensaje, /DeepSeek.*cupo gratis/);
+  assert.ok(!JSON.stringify(datos).includes(CLAVE_PROPIA));
+  assert.deepEqual(llamadas.map((l) => l.url), [URL_DEEPSEEK]);
+});
+
+test('un modelo propio elegido a mano que falla dice el proveedor y un motivo seguro, nunca lo que contestó', async () => {
+  const eco = `detalle interno org-123 ${CLAVE_PROPIA}`;
+  for (const [estado, texto, motivo] of [
+    [429, 'insufficient_quota', 'sinCredito'], [402, '', 'sinCredito'], [429, 'Rate limit', 'limite'], [404, 'no such model', 'modeloNoDisponible'],
+    [500, '', 'otro'], [400, 'roles must alternate', 'otro'],
+  ]) {
+    const { llamadas, fetchSimulado } = simular({ [URL_OPENAI]: falla(estado, `${texto} ${eco}`), [URL_GROQ]: sse });
+    const env = crearEntorno({ fetchSimulado });
+    const r = await enviar(env, { ...hola, modelo: 'openai:gpt-x' }, { 'x-quantum-claves': claves({ openai: CLAVE_PROPIA }) });
+    assert.equal(r.status, 502, motivo);
+    const cuerpo = await r.text();
+    const datos = JSON.parse(cuerpo);
+    assert.deepEqual([datos.error, datos.proveedor, datos.motivo, typeof datos.mensaje], ['propia', 'openai', motivo, 'string']);
+    assert.deepEqual(Object.keys(datos).sort(), ['error', 'mensaje', 'motivo', 'proveedor']);
+    assert.ok(!cuerpo.includes('org-123') && !cuerpo.includes(CLAVE_PROPIA));
+    assert.deepEqual(llamadas.map((l) => l.url), [URL_OPENAI]);
+    assert.deepEqual([await usadosDe(env, 'intento'), await usadosDe(env, 'mensaje')], [0, 0]);
+  }
+  // Una clave mala sigue siendo 401 "clave", también cuando el proveedor avisa con un 400 (Google).
+  const { fetchSimulado } = simular({ [URL_GOOGLE]: falla(400, '{"error":{"message":"API key not valid. Please pass a valid API key."}}') });
+  const mala = await enviar(crearEntorno({ fetchSimulado }), { ...hola, modelo: 'google:g' }, { 'x-quantum-claves': claves({ google: 'x' }) });
+  assert.equal(mala.status, 401);
+  assert.deepEqual([(await mala.clone().json()).error, (await mala.json()).proveedor], ['clave', 'google']);
+});
+
+test('si la clave propia de Auto falla y responde una de la casa, un encabezado dice cuál falló', async () => {
+  const { fetchSimulado } = simular({ [URL_DEEPSEEK]: falla(402), [URL_GROQ]: sse });
+  const env = crearEntorno({ fetchSimulado });
+  const conClave = { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) };
+  const r = await enviar(env, codigo, conClave);
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.headers.get('x-quantum-casa'), r.headers.get('x-quantum-propia-fallo')], ['1', 'deepseek']);
+  await r.text();
+  // Si no se probó ninguna propia, o anduvo, no va.
+  assert.equal((await enviar(env, codigo)).headers.get('x-quantum-propia-fallo'), null);
+  const bien = await enviar(crearEntorno({ fetchSimulado: simular({ [URL_DEEPSEEK]: sse }).fetchSimulado }), codigo, conClave);
+  assert.equal(bien.headers.get('x-quantum-propia-fallo'), null);
+});
+
+test('con clave propia la respuesta puede ser más larga: 8.192, o lo que deje el proveedor', async () => {
+  const conTope = async (id, modelo, tabla) => {
+    const { llamadas, fetchSimulado } = simular(tabla);
+    const r = await enviar(crearEntorno({ fetchSimulado }), { ...hola, modelo: `${id}:${modelo}` }, { 'x-quantum-claves': claves({ [id]: CLAVE_PROPIA }) });
+    return { r, topes: llamadas.map((l) => l.cuerpo.max_completion_tokens ?? l.cuerpo.max_tokens) };
+  };
+  assert.deepEqual((await conTope('openai', 'gpt', { [URL_OPENAI]: sse })).topes, [8192]);
+  assert.deepEqual((await conTope('anthropic', 'c', { [URL_ANTHROPIC]: sse })).topes, [8192]);
+  assert.deepEqual((await conTope('groq-propia', 'openai/gpt-oss-120b', { [URL_GROQ]: sse })).topes, [4096]);
+  // Un modelo que acepta menos lo rechaza con un 400: se prueba una vez más con el tope de la casa.
+  let veces = 0;
+  const chico = await conTope('openai', 'viejo', { [URL_OPENAI]: () => (veces++ ? sse() : falla(400, 'max_tokens is too large: 8192. This model supports at most 4096 completion tokens')()) });
+  assert.equal(chico.r.status, 200);
+  assert.deepEqual(chico.topes, [8192, 2048]);
+  // Otro 400 no se repite, y dos seguidos por el tope tampoco siguen.
+  assert.deepEqual((await conTope('openai', 'x', { [URL_OPENAI]: falla(400, 'roles must alternate') })).topes, [8192]);
+  assert.deepEqual((await conTope('openai', 'x', { [URL_OPENAI]: falla(400, 'max_tokens is too large') })).topes, [8192, 2048]);
+});
+
+test('un 400 cualquiera de una IA de la casa no corta: Auto pasa a la que sigue', async () => {
+  const { llamadas, fetchSimulado } = groqPorModelo({ [QWEN]: falla(400, '{"error":{"message":"property x is unsupported"}}'), [GPT120]: sse });
+  const env = crearEntorno({ fetchSimulado });
+  const r = await enviar(env, codigo);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-quantum-modelo'), `groq:${GPT120}`);
+  await r.text();
+  assert.deepEqual(llamadas.map((l) => l.modelo), [QWEN, GPT120]);
+  assert.deepEqual([await usadosDe(env, 'intento'), await usadosDe(env, 'mensaje')], [1, 1]);
+});
+
+test('más de 10 pedidos por minuto responden 429 "ritmo" antes de gastar nada; la clave del limitador no es la IP', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse });
+  const vistos = [];
+  const RITMO = { limit: async ({ key }) => { vistos.push(key); return { success: vistos.length <= 10 }; } };
+  const env = crearEntorno({ fetchSimulado, RITMO });
+  const estados = [];
+  for (let i = 0; i < 12; i++) {
+    const r = await enviar(env, hola, { 'cf-connecting-ip': '203.0.113.7' });
+    estados.push(r.status);
+    if (r.status === 429) assert.equal((await r.json()).error, 'ritmo');
+  }
+  assert.deepEqual(estados, [...Array(10).fill(200), 429, 429]);
+  assert.equal(llamadas.length, 10);
+  assert.equal((await env.DB.prepare("SELECT SUM(usados) AS n FROM cupos WHERE tipo = 'mensaje'").first('n')), 10);
+  assert.equal(new Set(vistos).size, 1);
+  assert.match(vistos[0], /^[0-9a-f]{64}$/);
+});
+
+test('sin el limitador, o si falla, el chat sigue', async () => {
+  for (const RITMO of [undefined, null, {}, { limit: async () => { throw new Error('caído'); } }, { limit: () => { throw new Error('caído'); } }, { limit: async () => undefined }]) {
+    const r = await enviar(crearEntorno({ fetchSimulado: simular({ [URL_GROQ]: sse }).fetchSimulado, RITMO }), hola);
+    assert.equal(r.status, 200);
+    await r.text();
+  }
+  const conf = JSON.parse(readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8'));
+  const [r] = conf.ratelimits;
+  assert.equal(r.name, 'RITMO');
+  assert.match(r.namespace_id, /^\d+$/);
+  assert.deepEqual(r.simple, { limit: 10, period: 60 });
+});
+
+test('IAS_GRATIS apagadas: la casa responde 503 sin gastar nada y las claves propias siguen', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse, [URL_DEEPSEEK]: sse });
+  const { modelos, ai } = simularAI({ [GEMMA_CF]: SSE, [GLM_CF]: SSE });
+  const env = crearEntorno({ fetchSimulado, ai, IAS_GRATIS: 'apagadas' });
+  const conClave = { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) };
+  for (const [cuerpo, encabezados] of [[hola], [codigo], [{ ...hola, modelo: `groq:${QWEN}` }], [{ ...hola, modelo: `cloudflare:${GEMMA_CF}` }], [hola, conClave]]) {
+    const r = await enviar(env, cuerpo, encabezados);
+    assert.equal(r.status, 503);
+    const datos = await r.json();
+    assert.deepEqual([datos.error, typeof datos.mensaje], ['apagadas', 'string']);
+  }
+  assert.deepEqual([llamadas.length, modelos.length], [0, 0]);
+  for (const [cuerpo, encabezados] of [[codigo, conClave], [{ ...hola, modelo: 'deepseek:deepseek-flash' }, conClave]]) {
+    const r = await enviar(env, cuerpo, encabezados);
+    assert.equal(r.status, 200);
+    await r.text();
+  }
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS c FROM cupos').first('c')), 0);
+  // Cualquier otro valor las deja prendidas.
+  for (const IAS_GRATIS of [undefined, '', 'prendidas']) {
+    assert.equal((await enviar(crearEntorno({ fetchSimulado, IAS_GRATIS }), hola)).status, 200, String(IAS_GRATIS));
+  }
+  assert.equal((await enviar(crearEntorno({ fetchSimulado, IAS_GRATIS: ' Apagadas ' }), hola)).status, 503);
+});
+
+test('una persona usa hasta 1.500 neuronas por día: después Cloudflare no le responde a ella, y sí a las demás', async () => {
+  const { modelos, ai } = simularAI({ [MISTRAL_CF]: SSE, [GEMMA_CF]: SSE });
+  const env = crearEntorno({ ai });
+  const largo = { modelo: `cloudflare:${MISTRAL_CF}`, mensajes: [{ rol: 'usuario', texto: 'palabra '.repeat(6000) }] };
+  const cada = neuronasPara(precioDe(MISTRAL_CF), SISTEMA_BASE.length + 48000);
+  const entran = Math.floor(1500 / cada);
+  for (let i = 0; i < entran; i++) await (await enviar(env, largo)).text();
+  const r = await enviar(env, largo);
+  assert.equal(r.status, 503);
+  const datos = await r.json();
+  assert.deepEqual([datos.error, datos.hoy, datos.tuParte, datos.renueva, datos.modelo], ['capacidad', true, true, medianocheUTC(), largo.modelo]);
+  assert.match(datos.mensaje, /tu parte/i);
+  assert.equal(modelos.length, entran);
+  assert.equal((await cupoDe(env)).mensaje.usados, entran, 'el que no entró no se descuenta');
+  assert.equal(await neuronasUsadas(env), cada * entran);
+  const otra = await enviar(env, largo, { 'cf-connecting-ip': '203.0.113.99' });
+  assert.equal(otra.status, 200);
+});
+
+test('en Auto, quien usó su parte saltea Cloudflare: responde Groq, y si Groq no tiene lugar lo dice', async () => {
+  const { modelos, ai } = simularAI({ [GPT20_CF]: SSE, [GEMMA_CF]: SSE, [GLM_CF]: SSE });
+  const env = crearEntorno({ fetchSimulado: simular({ [URL_GROQ]: sse }).fetchSimulado, ai });
+  const { dia, quien } = await identidad(env);
+  assert.equal(await reservarNeuronas(env.DB, { dia, quien, neuronas: 1499 }), 'ok');
+  const bien = await enviar(env, hola);
+  assert.equal(bien.status, 200);
+  await bien.text();
+  env.fetchSimulado = groqPorModelo({ [GPT20]: llenoPor(120) }).fetchSimulado;
+  const lleno = await (await enviar(env, hola)).json();
+  // Groq vuelve en un rato: no es "por hoy", aunque su parte de Cloudflare sí.
+  assert.deepEqual([lleno.error, lleno.hoy, lleno.esperaMin, lleno.tuParte], ['capacidad', false, 2, true]);
+  env.fetchSimulado = groqPorModelo({ [GPT20]: falla(413) }).fetchSimulado;
+  const soloCf = await (await enviar(env, hola)).json();
+  assert.deepEqual([soloCf.hoy, soloCf.tuParte, soloCf.renueva], [true, true, medianocheUTC()]);
+  assert.deepEqual(modelos, []);
+  assert.equal(await neuronasUsadas(env), 1499);
+  // Si se llenó para todas las personas, no es su parte.
+  const todas = crearEntorno({ fetchSimulado: env.fetchSimulado, ai });
+  await llenarPresupuesto(todas, 9000);
+  const datos = await (await enviar(todas, hola)).json();
+  assert.deepEqual([datos.error, datos.hoy, 'tuParte' in datos], ['capacidad', true, false]);
+});
+
+// ---- lo que recibe cada IA: Groq deja 8.000 tokens por minuto, contando la respuesta ----
+
+// Groq como el de verdad: rechaza lo que no entra en sus 8.000 tokens. 3,05 letras por token es el peor caso medido.
+const groqConTope = (llamadas = [], letrasPorToken = 3.05) => async (url, init) => {
+  const cuerpo = JSON.parse(init.body);
+  const letras = cuerpo.messages.reduce((n, m) => n + m.content.length, 0);
+  llamadas.push({ url, modelo: cuerpo.model, letras, tope: cuerpo.max_completion_tokens, mensajes: cuerpo.messages });
+  if (letras / letrasPorToken + cuerpo.max_completion_tokens > 8000) return new Response('Request too large on tokens per minute (TPM): Limit 8000', { status: 413 });
+  return sse();
+};
+const aiQueGuarda = (vistos) => ({ run: async (modelo, { messages }) => { vistos.push({ modelo, letras: messages.slice(1).reduce((n, m) => n + m.content.length, 0), mensajes: messages }); return new Response(SSE).body; } });
+const chatDe = (largo, ultimo) => {
+  const mensajes = [];
+  for (let i = 0; i < largo / 2000; i++) mensajes.push({ rol: i % 2 ? 'asistente' : 'usuario', texto: `m${i} `.padEnd(2000, 'x') });
+  if (mensajes.at(-1).rol === 'usuario') mensajes.pop();
+  return [...mensajes, { rol: 'usuario', texto: ultimo }];
+};
+
+test('un chat largo llega a los 40 mensajes del día mientras Groq tenga lugar, y no gasta nada de Cloudflare', async () => {
+  for (const largo of [20000, 30000, 48000]) {
+    for (const [intencion, ultimo] of [['razonar', 'analizá esto'], ['charla', 'y qué más?'], ['codigo', 'arreglá este script']]) {
+      const vistos = [];
+      const env = crearEntorno({ fetchSimulado: groqConTope(), ai: aiQueGuarda(vistos) });
+      for (let i = 0; i < 40; i++) {
+        const r = await enviar(env, { modelo: 'auto', mensajes: chatDe(largo, ultimo) });
+        assert.equal(r.status, 200, `${largo} ${intencion} ${i}`);
+        assert.equal(r.headers.get('x-quantum-intencion'), intencion);
+        await r.text();
+      }
+      assert.equal((await enviar(env, { modelo: 'auto', mensajes: chatDe(largo, ultimo) })).status, 429);
+      assert.deepEqual([vistos.length, await neuronasUsadas(env)], [0, 0], `${largo} ${intencion}`);
+    }
+  }
+});
+
+test('x-quantum-recortado dice lo que recibió la IA que respondió, no la que falló', async () => {
+  const mensajes = chatDe(30000, 'y qué más?');
+  const llamadas = [];
+  const enGroq = await enviar(crearEntorno({ fetchSimulado: groqConTope(llamadas) }), { modelo: 'auto', mensajes });
+  assert.equal(enGroq.headers.get('x-quantum-recortado'), '1');
+  await enGroq.text();
+  assert.ok(llamadas[0].letras <= 18000 && llamadas[0].letras > 14000, String(llamadas[0].letras));
+  assert.equal(llamadas[0].mensajes.at(-1).content, 'y qué más?');
+  assert.equal(llamadas[0].mensajes[1].role, 'user');
+  // Groq sin lugar: la que responde está en Cloudflare y recibe el chat entero.
+  const vistos = [];
+  const enCf = await enviar(crearEntorno({ fetchSimulado: simular({ [URL_GROQ]: falla(429) }).fetchSimulado, ai: aiQueGuarda(vistos) }), { modelo: 'auto', mensajes });
+  assert.equal(enCf.headers.get('x-quantum-proveedor'), 'cloudflare');
+  assert.equal(enCf.headers.get('x-quantum-recortado'), null);
+  await enCf.text();
+  assert.equal(vistos[0].letras, mensajes.reduce((n, m) => n + m.texto.length, 0));
+  // Un chat que entra en Groq viaja entero.
+  const corto = await enviar(crearEntorno({ fetchSimulado: groqConTope() }), { modelo: 'auto', mensajes: chatDe(14000, 'y qué más?') });
+  assert.equal(corto.headers.get('x-quantum-recortado'), null);
+  await corto.text();
+});
+
+test('si el último mensaje no entra entero en Groq, Auto va primero a Cloudflare, que lo recibe entero y por la IA que menos gasta', async () => {
+  const largo = { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: `PRINCIPIO ${'palabra '.repeat(3200)}FIN` }] };
+  const llamadas = [];
+  const vistos = [];
+  const env = crearEntorno({ fetchSimulado: groqConTope(llamadas), ai: aiQueGuarda(vistos) });
+  const r = await enviar(env, largo);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-quantum-recortado'), null);
+  assert.equal(r.headers.get('x-quantum-modelo'), `cloudflare:${GLM_CF}`);
+  assert.equal(decodeURIComponent(r.headers.get('x-quantum-motivo')), 'porque tu mensaje es muy largo');
+  await r.text();
+  assert.equal(llamadas.length, 0);
+  assert.match(vistos[0].mensajes[1].content, /^PRINCIPIO .*FIN$/);
+  // Sin su parte de Cloudflare queda Groq: responde con el final del mensaje y lo dice.
+  const { dia, quien } = await identidad(env);
+  await reservarNeuronas(env.DB, { dia, quien, neuronas: 1500 - await neuronasUsadas(env) });
+  const cortado = await enviar(env, largo);
+  assert.equal(cortado.status, 200);
+  assert.equal(cortado.headers.get('x-quantum-proveedor'), 'groq');
+  assert.equal(cortado.headers.get('x-quantum-recortado'), '1');
+  await cortado.text();
+  assert.match(llamadas[0].mensajes.at(-1).content, /FIN$/);
+});
+
+test('elegida a mano con un mensaje que no entra en Groq: GPT-OSS responde entero desde Cloudflare; Qwen, que está solo en Groq, recibe el final y se avisa', async () => {
+  const mensajes = [{ rol: 'usuario', texto: 'p'.repeat(30000) }];
+  const llamadas = [];
+  const vistos = [];
+  const env = crearEntorno({ fetchSimulado: groqConTope(llamadas), ai: aiQueGuarda(vistos) });
+  const oss = await enviar(env, { modelo: `groq:${GPT120}`, mensajes });
+  assert.deepEqual([oss.headers.get('x-quantum-proveedor'), oss.headers.get('x-quantum-recortado'), llamadas.length, vistos[0].letras], ['cloudflare', null, 0, 30000]);
+  assert.equal(decodeURIComponent(oss.headers.get('x-quantum-motivo')), 'elegido a mano');
+  await oss.text();
+  const qwen = await enviar(env, { modelo: `groq:${QWEN}`, mensajes });
+  assert.deepEqual([qwen.status, qwen.headers.get('x-quantum-proveedor'), qwen.headers.get('x-quantum-recortado')], [200, 'groq', '1']);
+  await qwen.text();
+});
+
+test('con plugins que casi llenan Groq, se prueba primero Cloudflare y las instrucciones nunca se cortan', async () => {
+  const plugins = [{ nombre: 'A', instrucciones: 'a'.repeat(12000) }, { nombre: 'B', instrucciones: 'b'.repeat(12000) }];
+  const llamadas = [];
+  const vistos = [];
+  const env = crearEntorno({ fetchSimulado: groqConTope(llamadas), ai: aiQueGuarda(vistos) });
+  const r = await enviar(env, { modelo: 'auto', plugins, mensajes: [{ rol: 'usuario', texto: 'hola' }] });
+  assert.deepEqual([r.status, r.headers.get('x-quantum-proveedor'), llamadas.length], [200, 'cloudflare', 0]);
+  assert.equal(decodeURIComponent(r.headers.get('x-quantum-motivo')), 'porque usás un plugin', 'lo largo no es el mensaje');
+  await r.text();
+  assert.ok(vistos[0].mensajes[0].content.includes('a'.repeat(12000)) && vistos[0].mensajes[0].content.includes('b'.repeat(12000)));
+  const uno = await enviar(env, { modelo: 'auto', plugins: plugins.slice(0, 1), mensajes: chatDe(20000, 'seguí') });
+  assert.deepEqual([uno.headers.get('x-quantum-proveedor'), uno.headers.get('x-quantum-recortado')], ['groq', '1']);
+  await uno.text();
+  assert.ok(llamadas[0].letras <= 18000);
+  assert.ok(llamadas[0].mensajes[0].content.includes('a'.repeat(12000)));
+});
+
+test('la clave propia de Groq prueba con el chat entero y, si es gratis y no entra, una vez más con lo que entra', async () => {
+  const conClave = { 'x-quantum-claves': claves({ 'groq-propia': CLAVE_PROPIA }) };
+  const pedir = async (mensajes, fetchSimulado) => enviar(crearEntorno({ fetchSimulado }), { modelo: `groq-propia:${GPT120}`, mensajes }, conClave);
+  const gratis = [];
+  const r = await pedir(chatDe(30000, 'seguí'), groqConTope(gratis));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-quantum-recortado'), '1');
+  await r.text();
+  assert.deepEqual(gratis.map((l) => l.tope), [4096, 2048]);
+  assert.ok(gratis[0].letras > 28000 && gratis[1].letras <= 18000);
+  // Con un plan pago entra a la primera, entero.
+  const pago = [];
+  const p = await pedir(chatDe(30000, 'seguí'), async (url, init) => { pago.push(JSON.parse(init.body)); return sse(); });
+  assert.deepEqual([p.status, p.headers.get('x-quantum-recortado'), pago.length], [200, null, 1]);
+  await p.text();
+  // Si tampoco entra así, se dice y no se insiste.
+  let veces = 0;
+  const no = await pedir(chatDe(30000, 'seguí'), async () => { veces += 1; return new Response('Request too large, tokens per minute (TPM)', { status: 413 }); });
+  assert.deepEqual([no.status, (await no.json()).motivo, veces], [502, 'limite', 2]);
+});
+
+test('las otras claves propias reciben hasta 48.000 caracteres', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_OPENAI]: sse });
+  const r = await enviar(crearEntorno({ fetchSimulado }), { modelo: 'openai:x', mensajes: chatDe(46000, 'seguí') }, { 'x-quantum-claves': claves({ openai: CLAVE_PROPIA }) });
+  assert.equal(r.headers.get('x-quantum-recortado'), null);
+  await r.text();
+  assert.ok(llamadas[0].cuerpo.messages.slice(1).reduce((n, m) => n + m.content.length, 0) > 44000);
+});
+
+test('recortar: del mensaje de la persona que no entra queda el final, para que una pregunta sobre un texto pegado tenga con qué', () => {
+  const u = (texto) => ({ rol: 'usuario', texto });
+  const a = (texto) => ({ rol: 'asistente', texto });
+  const r = recortar([u(`INICIO${'d'.repeat(9000)}FINAL`), a('listo'), u('y el punto 3?')], 5000);
+  assert.equal(r.recortado, true);
+  assert.deepEqual(r.mensajes.slice(1), [a('listo'), u('y el punto 3?')]);
+  assert.match(r.mensajes[0].texto, /^d+FINAL$/);
+  assert.equal(r.mensajes.reduce((n, m) => n + m.texto.length, 0), 5000);
+  // Si el que no entra es del asistente, sale entero.
+  assert.deepEqual(recortar([u('a'), a('b'.repeat(9000)), u('c')], 5000).mensajes, [u('c')]);
 });
 
 // ---- si falla la base ----
@@ -879,7 +1303,7 @@ test('en Auto, una charla con un plugin activo va a GPT-OSS 120B y lo dice; el c
   assert.equal(r.headers.get('x-quantum-modelo'), 'groq:openai/gpt-oss-120b');
   assert.equal(decodeURIComponent(r.headers.get('x-quantum-motivo')), 'porque usás un plugin');
   assert.equal(r.headers.get('x-quantum-intencion'), 'razonar');
-  assert.equal(llamadas.length, 1, 'no gasta una consulta en clasificar');
+  assert.equal(llamadas.length, 1, 'una sola consulta');
   const codigo = await enviar(env, conPlugins(plugins, { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'me tira error este código' }] }));
   assert.equal(codigo.headers.get('x-quantum-intencion'), 'codigo');
 });
@@ -945,14 +1369,16 @@ test('el escape de <plugin> cubre los invisibles, los signos en el medio y las l
 });
 
 test('los plugins cuentan dentro de los 48.000 caracteres: salen mensajes viejos, nunca el último', async () => {
-  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse });
+  const { llamadas, fetchSimulado } = simular({ [URL_DEEPSEEK]: sse });
   const env = crearEntorno({ fetchSimulado });
+  const modelo = 'deepseek:x'; // una clave propia: Groq tiene su propio tope, más chico
+  const conClave = { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) };
   const par = (i) => [{ rol: 'usuario', texto: `u${i} `.padEnd(5000, 'x') }, { rol: 'asistente', texto: `a${i} `.padEnd(5000, 'y') }];
   const mensajes = [...par(1), ...par(2), ...par(3), ...par(4), { rol: 'usuario', texto: 'la última' }];
   const plugins = [{ nombre: 'P', instrucciones: 'p'.repeat(12000) }, { nombre: 'Q', instrucciones: 'q'.repeat(12000) }];
-  const sin = await enviar(env, conPlugins([], { mensajes }));
+  const sin = await enviar(env, conPlugins([], { mensajes, modelo }), conClave);
   assert.equal(sin.headers.get('x-quantum-recortado'), null, 'sin plugins entran todos');
-  const con = await enviar(env, conPlugins(plugins, { mensajes }));
+  const con = await enviar(env, conPlugins(plugins, { mensajes, modelo }), conClave);
   assert.equal(con.headers.get('x-quantum-recortado'), '1');
   const van = llamadas[1].cuerpo.messages;
   const total = van.slice(1).reduce((n, m) => n + m.content.length, 0);
@@ -962,7 +1388,7 @@ test('los plugins cuentan dentro de los 48.000 caracteres: salen mensajes viejos
 
   // Un último mensaje largo viaja entero aunque los plugins ocupen la mitad: por ellos no se corta.
   const largo = 'z'.repeat(40000);
-  const r = await enviar(env, conPlugins(plugins, { mensajes: [...par(1), { rol: 'usuario', texto: largo }] }));
+  const r = await enviar(env, conPlugins(plugins, { mensajes: [...par(1), { rol: 'usuario', texto: largo }], modelo }), conClave);
   assert.equal(r.status, 200);
   assert.deepEqual(llamadas[2].cuerpo.messages.slice(1).map((m) => m.content), [largo]);
 });

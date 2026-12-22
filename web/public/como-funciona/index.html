@@ -35,14 +35,14 @@
 
   <h2>Qué pasa cuando mandás un mensaje</h2>
   <ol class="p-pasos">
-    <li><b>Viaja al servidor de Quantum.</b> Van tu mensaje, todos los anteriores de ese chat, las instrucciones del proyecto, si tiene, y las de los plugins que tengas activos.</li>
+    <li><b>Viaja al servidor de Quantum.</b> Van tu mensaje, los anteriores de ese chat (como mucho, los últimos 200 mensajes o 60.000 caracteres), las instrucciones del proyecto, si tiene, y las de los plugins que tengas activos.</li>
     <li><b>Se elige la IA.</b> La elige Auto, o es la que marcaste vos.</li>
-    <li><b>La IA responde.</b> El servidor le manda el pedido y te pasa la respuesta a medida que llega. La IA recibe hasta 48.000 caracteres de mensajes: si el chat es más largo, quedan afuera los más viejos. El texto de los plugins activos ocupa parte de ese lugar. Y si tu último mensaje solo ya pasa ese límite, la IA no recibe el principio.</li>
+    <li><b>La IA responde.</b> El servidor le manda el pedido y te pasa la respuesta a medida que llega. Lo que entra depende de la IA: las que funcionan en Groq reciben hasta unos 18.000 caracteres, contando las instrucciones; las de Cloudflare y las de tus claves, hasta 48.000 de mensajes. Los plugins activos ocupan parte de ese lugar. Si el chat es más largo, quedan afuera los más viejos y Quantum te avisa. Si tu último mensaje no entra entero en Groq, Auto prueba primero en Cloudflare. Si no entra en ningún lado, la IA no recibe el principio.</li>
     <li><b>Queda en tu navegador.</b> El servidor de Quantum no guarda la conversación.</li>
   </ol>
 
   <h2>Cómo elige Auto</h2>
-  <p>Auto mira tu mensaje y decide de qué tipo es. Primero usa reglas simples: palabras como “código” o “compará”, o el largo del texto. Si no le queda claro, le manda tu mensaje a un modelo chico de Groq para que lo clasifique. Con un plugin activo no hace falta: lo que no es código va a la lista Razonar.</p>
+  <p>Auto mira tu mensaje y decide de qué tipo es con reglas simples: palabras como “código” o “compará”, los números, el largo o si pegaste un texto. No le pregunta a ninguna IA, así que a veces le erra: si pasa, elegí una a mano. Con un plugin activo, lo que no es código va a la lista Razonar.</p>
   <p>Cada tipo tiene su lista. Si la primera IA no responde, prueba con la que sigue:</p>
   <div class="p-grilla">
     <section class="p-tarjeta">
@@ -56,7 +56,7 @@
     </section>
     <section class="p-tarjeta">
       <h3>Razonar</h3>
-      <p>Análisis, planes y textos largos</p>
+      <p>Análisis, decisiones, planes y textos largos</p>
       <ol id="auto-razonar">
         <li>GPT-OSS 120B</li>
         <li>Qwen 3.8</li>
@@ -96,7 +96,7 @@
       </ul>
     </section>
   </div>
-  <p>GPT-OSS 20B y GPT-OSS 120B también funcionan en Cloudflare: si en Groq no hay lugar o falla, la misma IA te puede responder desde ahí. Si la elegiste a mano, enseguida; en Auto, después de probar las otras de esa lista que funcionan en Groq. En la vista Detallada ves quién la hizo andar.</p>
+  <p>GPT-OSS 20B y GPT-OSS 120B también funcionan en Cloudflare: si en Groq no hay lugar o falla, la misma IA te puede responder desde ahí. Si la elegiste a mano, enseguida; en Auto, después de probar las otras de esa lista que funcionan en Groq. Si tu mensaje es muy largo para Groq, va primero a Cloudflare. En la vista Detallada ves quién la hizo andar.</p>
 
   <h2>Cuántos mensajes tenés</h2>
   <ul>
@@ -104,7 +104,10 @@
     <li>Reintentar gasta un mensaje. Comparar gasta uno por cada IA que suma. “Ayudame a escribirlo”, al crear un plugin, cuenta como un mensaje más.</li>
     <li>Si todas las IAs fallan antes de empezar a responder, el mensaje no se descuenta. Si una empieza y se corta, o termina sin escribir nada, sí.</li>
     <li>Aparte, podés revisar hasta <b>20 repositorios de GitHub por día</b> para agregar plugins. Cada vez que tocás Revisar o “Ver e instalar” cuenta una, aunque el repositorio no tenga plugins.</li>
-    <li>El cupo se renueva a las 21:00 de Argentina (medianoche UTC).</li>
+    <li>Para que la capacidad alcance para todas las personas, hay otros topes. Uno es de <b>60 pedidos por día a las IAs gratis</b>, y cuenta también los que no gastan mensaje: si tocás Detener antes de que empiece la respuesta o ninguna IA responde, el mensaje se devuelve, pero el pedido no.</li>
+    <li>Otro es de unos <b>10 pedidos por minuto</b>, también con tus claves. Cada IA que suma Comparar es un pedido.</li>
+    <li>De lo que Quantum puede usar por día en las IAs de Cloudflare, cada persona puede gastar hasta una sexta parte. Los chats largos gastan más. Si tocás Detener antes de que empiece la respuesta y una de ellas ya estaba trabajando, el mensaje se devuelve, pero lo que gastó no. Si llegás al tope, hasta que se renueve te responden solo las que funcionan en Groq.</li>
+    <li>Todo lo que se cuenta por día se renueva a las 21:00 de Argentina (medianoche UTC).</li>
     <li>Se cuenta por conexión a internet: si varias personas usan la misma, pueden compartir el cupo.</li>
     <li>Además, Groq y Cloudflare ponen límites a las IAs gratis, y son los mismos para todas las personas juntas. Si se llenan, Quantum te avisa y ese mensaje no se descuenta.</li>
   </ul>

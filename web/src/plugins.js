@@ -4,6 +4,7 @@
 // Todo lo que llega de afuera (la dirección, lo que contesta la API, las rutas del árbol) se valida
 // antes de armar otra dirección con eso, y solo se pide a api.github.com y raw.githubusercontent.com.
 import { consumir, diaUTC, quienEs } from './cupo.js';
+import { ErrorLectura, leerHasta, leerJson } from './entrada.js';
 import { errorJson, json } from './respuestas.js';
 import {
   aComando, enUnaLinea, leerSkill, MAX_BYTES_SKILL, MAX_INSTRUCCIONES_PLUGIN, MAX_INSTRUCCIONES_TOTAL, MAX_NOMBRE_PLUGIN, MAX_PLUGINS,
@@ -104,30 +105,9 @@ class ErrorGitHub extends Error {
   }
 }
 
-// Lee un cuerpo hasta max bytes contados de verdad (no por content-length) y corta la descarga si se pasa.
-async function leerHasta(respuesta, max, alLeer = () => true) {
-  if (!respuesta.body) return new Uint8Array(0);
-  const lector = respuesta.body.getReader();
-  const trozos = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await lector.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max || !alLeer(value.byteLength)) {
-      lector.cancel().catch(() => {});
-      throw new ErrorGitHub(total > max ? 'grande' : 'limite');
-    }
-    trozos.push(value);
-  }
-  const todo = new Uint8Array(total);
-  let i = 0;
-  for (const t of trozos) {
-    todo.set(t, i);
-    i += t.byteLength;
-  }
-  return todo;
-}
+// Lee hasta max bytes; si se pasa o lo corta alLeer, es un ErrorGitHub.
+const leer = (respuesta, max, alLeer) => leerHasta(respuesta, max, alLeer)
+  .catch((e) => { throw e instanceof ErrorLectura ? new ErrorGitHub(e.tipo) : e; });
 
 const UTF8 = new TextDecoder('utf-8');
 const soltar = (r) => { r.body?.cancel().catch(() => {}); };
@@ -162,7 +142,7 @@ async function pedirApi(ruta, env, maxBytes) {
     throw new ErrorGitHub([404, 409, 451].includes(r.status) ? 'no-esta' : 'caido');
   }
   try {
-    const datos = JSON.parse(UTF8.decode(await leerHasta(r, maxBytes)));
+    const datos = JSON.parse(UTF8.decode(await leer(r, maxBytes)));
     if (datos && typeof datos === 'object') return datos;
   } catch (e) {
     if (e instanceof ErrorGitHub) throw e;
@@ -275,7 +255,7 @@ async function traerArchivos(elegidos, { repo, rama }, env) {
         soltar(r);
         return 'no-leido';
       }
-      plugins[i] = armarPlugin(UTF8.decode(await leerHasta(r, MAX_BYTES_SKILL, sumar)), ruta, repo);
+      plugins[i] = armarPlugin(UTF8.decode(await leer(r, MAX_BYTES_SKILL, sumar)), ruta, repo);
       return plugins[i] ? null : 'vacio';
     } catch (e) {
       return e instanceof ErrorGitHub ? e.tipo : 'no-leido';
@@ -330,9 +310,8 @@ async function leerRepositorio(pedido, env) {
 }
 
 async function leerPedido(request) {
-  if (Number(request.headers.get('content-length')) > MAX_CUERPO) return null;
   try {
-    return analizarUrl(JSON.parse(UTF8.decode(await leerHasta(request, MAX_CUERPO)))?.url);
+    return analizarUrl((await leerJson(request, MAX_CUERPO))?.url);
   } catch {
     return null;
   }
