@@ -83,13 +83,15 @@ const CASOS = [
   ['cupo sin clave', 429, { error: 'cupo', renueva: RENUEVA }, null, /^Se terminó tu cupo gratis de hoy\.Se renueva a las 21:00\. Con tu propia clave podés seguir ahora\.$/, ['Agregá tu clave', 'Reintentar']],
   ['cupo con clave', 429, { error: 'cupo', renueva: RENUEVA }, { openai: 'sk-1' }, /Para seguir ahora, elegí un modelo de tu clave\.$/, ['Elegir modelo', 'Reintentar']],
   ['cupo y la clave falló', 429, { error: 'cupo', renueva: RENUEVA, propiaFallo: true }, { openai: 'sk-1' }, /Tu clave también falló: revisala para seguir ahora\.$/, ['Tus claves', 'Reintentar']],
-  ['intentos', 429, { error: 'intentos', renueva: RENUEVA }, null, /^Llegaste al máximo de intentos de hoy\.También cuentan los que detuviste\. Podés seguir a las 21:00\.$/, ['Reintentar']],
+  ['intentos', 429, { error: 'intentos', renueva: RENUEVA }, null, /^Llegaste al máximo de intentos de hoy con las IAs gratis\.También cuentan los que detuviste\. Podés seguir a las 21:00\. Con tu propia clave/, ['Agregá tu clave', 'Reintentar']],
+  ['intentos con clave', 429, { error: 'intentos', renueva: RENUEVA }, { openai: 'sk-1' }, /Podés seguir a las 21:00\. Para seguir ahora, elegí un modelo de tu clave\.$/, ['Elegir modelo', 'Reintentar']],
   ['ritmo', 429, { error: 'ritmo' }, null, /^Vas muy rápido\.Esperá un minuto y reintentá\.$/, ['Reintentar']],
   ['tu parte', 503, { error: 'capacidad', hoy: true, renueva: RENUEVA, tuParte: true }, null, /^Ya usaste tu parte de hoy de las IAs que funcionan en Cloudflare\.A cada persona le toca una parte .*se renueva a las 21:00/, ['Probar con otro', 'Agregá tu clave']],
   ['tu parte, elegida a mano', 503, { error: 'capacidad', hoy: true, modelo: GEMMA, tuParte: true }, { openai: 'sk-1' }, /^Ya usaste tu parte de hoy de Gemma/, ['Probar con otro', 'Tus claves']],
+  ['tu parte, con las demás llenas por el momento', 503, { error: 'capacidad', hoy: false, esperaMin: 5, tuParte: true }, null, /Las demás IAs gratis están llenas en este momento, .* Probá de nuevo en unos 5 minutos\./, ['Probar con otro', 'Reintentar', 'Agregá tu clave']],
   ['la capacidad de todas', 503, { error: 'capacidad', hoy: true, renueva: RENUEVA }, null, /una sola para todas las personas/, ['Probar con otro', 'Agregá tu clave']],
-  ['apagadas sin clave', 503, { error: 'apagadas' }, null, /^Las IAs gratis están apagadas por ahora\.Con una clave propia podés seguir\.$/, ['Agregá tu clave', 'Reintentar']],
-  ['apagadas con clave', 503, { error: 'apagadas' }, { openai: 'sk-1' }, /Tu clave sigue andando: elegí uno de sus modelos\.$/, ['Elegir modelo', 'Reintentar']],
+  ['apagadas sin clave', 503, { error: 'apagadas' }, null, /^Las IAs gratis están apagadas por ahora\.Con tu propia clave podés seguir ahora\.$/, ['Agregá tu clave', 'Reintentar']],
+  ['apagadas con clave', 503, { error: 'apagadas' }, { openai: 'sk-1' }, /Para seguir ahora, elegí un modelo de tu clave\.$/, ['Elegir modelo', 'Reintentar']],
   ['propia sin crédito', 502, { error: 'propia', proveedor: 'openai', motivo: 'sinCredito' }, { openai: 'sk-1' }, /^Tu cuenta de OpenAI no tiene crédito\.Cargá saldo en OpenAI/, ['Probar con otro', 'Reintentar']],
   ['propia al límite', 502, { error: 'propia', proveedor: 'openai', motivo: 'limite' }, { openai: 'sk-1' }, /^Tu clave de OpenAI llegó a su límite\.Esperá un rato/, ['Reintentar', 'Probar con otro']],
   ['propia sin ese modelo', 502, { error: 'propia', proveedor: 'openai', motivo: 'modeloNoDisponible' }, { openai: 'sk-1' }, /^Tu clave de OpenAI no puede usar ese modelo\.Elegí otro modelo de OpenAI\.$/, ['Elegir modelo', 'Probar con otro']],
@@ -126,6 +128,7 @@ test('si falló la clave propia y respondió una IA gratis, el por qué lo dice 
   await abrirApp(async (p) => {
     await mandar(p, 'hola');
     await libre(p);
+    await p.waitForFunction(async () => (await (await (await import('/js/almacen.js')).almacenDeLaApp()).chats.listar())[0]?.mensajes[1]?.propiaFallo);
     await p.reload();
     await p.locator('#hilo .motivo').click();
     assert.match(await p.locator('#flota').textContent(), /Primero probé tu clave de OpenAI, pero falló: respondió una IA gratis\./);
@@ -208,6 +211,26 @@ test('sin lugar para guardar: un solo cartel con Exportar, la copia lleva lo no 
     });
     await p.waitForFunction(async () => (await (await (await import('/js/almacen.js')).almacenDeLaApp()).chats.listar())[0]?.mensajes.length === 6);
     assert.deepEqual(errores, []);
+  });
+});
+
+test('borrar todo no deja que vuelva un chat que no se había podido guardar', async () => {
+  await abrirApp(async (p) => {
+    await p.evaluate(() => {
+      window.poner = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = () => { throw new DOMException('lleno', 'QuotaExceededError'); };
+    });
+    await mandar(p, 'algo');
+    await libre(p);
+    await p.locator('#sin-guardar').waitFor();
+    await p.evaluate(() => { IDBObjectStore.prototype.put = window.poner; });
+    await p.keyboard.press('Control+,');
+    await p.getByRole('tab', { name: 'Privacidad y datos' }).click();
+    await p.getByRole('button', { name: 'Borrar todo…' }).click();
+    await p.getByRole('button', { name: 'Sí, borrar todo' }).click();
+    await p.waitForFunction(() => location.hash === '#/' && /Borraste todo/.test(document.querySelector('#aviso').textContent));
+    await p.waitForTimeout(300);
+    assert.deepEqual(await guardados(p), []);
   });
 });
 

@@ -194,11 +194,13 @@ function horaDe(iso) {
 // Las IAs gratis sin lugar. Hay dos casos distintos: la capacidad de todas las personas juntas, o (tuParte)
 // lo que le toca por día a cada una de las que funcionan en Cloudflare. La hora de la renovación va solo
 // si el Worker la sabe, en la hora de la persona.
-export function describirCapacidad(error) {
+function describirCapacidad(error) {
   const { hoy, renueva, esperaMin, modelo, propiaFallo, tuParte } = error;
   const hora = horaDe(renueva);
   if (tuParte) {
-    const partes = [t('capacidad.tuParteDetalle'), hora ? t('capacidad.tuParteRenueva', hora) : t('capacidad.tuParteManana')];
+    // Sin hoy, las otras IAs (las de Groq) están llenas solo por el momento.
+    const partes = [hoy ? t('capacidad.tuParteRenueva', hora) : t('capacidad.tuParteOtras')];
+    if (!hoy) partes.push(esperaMin ? t('capacidad.espera', esperaMin) : t('capacidad.enUnRato'));
     if (!propiaFallo) partes.push(t('capacidad.propia'));
     return [t(modelo ? 'capacidad.tuParteUna' : 'capacidad.tuParte', fichaDeModelo(modelo).nombre), partes.join(' ')];
   }
@@ -223,21 +225,21 @@ export function describirError(error) {
   const elegir = ['elegir', t('errores.elegirModelo')];
   const conClave = tieneClaves();
   const claves = ['claves', t(conClave ? 'errores.tusClaves' : 'errores.agregarClave')];
+  const seguir = conClave ? elegir : claves; // para no depender de las IAs gratis
+  const conPropia = t(conClave ? 'errores.siguesConClave' : 'errores.siguesSinClave');
   const hora = horaDe(error.renueva);
   switch (error.tipo) {
     case 'capacidad':
       // Por hoy no hay lugar: reintentar lo mismo no sirve.
-      return [...describirCapacidad(error), [otro, ...(error.hoy || error.tuParte ? [] : [reintentar]), claves]];
+      return [...describirCapacidad(error), [otro, ...(error.hoy ? [] : [reintentar]), claves]];
     case 'cupo': {
-      const partes = [t('errores.cupoRenueva', hora)];
-      if (error.propiaFallo) partes.push(t('errores.cupoPropiaFallo'));
-      else partes.push(t(conClave ? 'errores.cupoConClave' : 'errores.cupoSinClave'));
-      return [t('errores.cupo'), partes.join(' '), conClave && !error.propiaFallo ? [elegir, reintentar] : [claves, reintentar]];
+      const detalle = `${t('errores.cupoRenueva', hora)} ${error.propiaFallo ? t('errores.cupoPropiaFallo') : conPropia}`;
+      return [t('errores.cupo'), detalle, [error.propiaFallo ? claves : seguir, reintentar]];
     }
-    case 'intentos': return [t('errores.intentos'), t('errores.intentosDetalle', hora), [reintentar]];
+    // Los intentos cuentan solo con las IAs gratis.
+    case 'intentos': return [t('errores.intentos'), `${t('errores.intentosDetalle', hora)} ${conPropia}`, [seguir, reintentar]];
     case 'ritmo': return [t('errores.ritmo'), t('errores.ritmoDetalle'), [reintentar]];
-    case 'apagadas':
-      return [t('errores.apagadas'), t(conClave ? 'errores.apagadasConClave' : 'errores.apagadasSinClave'), [conClave ? elegir : claves, reintentar]];
+    case 'apagadas': return [t('errores.apagadas'), conPropia, [seguir, reintentar]];
     case 'propia': {
       const nombre = nombreDeProveedor(error.proveedor);
       const motivo = MOTIVOS_PROPIA.includes(error.motivo) ? error.motivo : 'otro';
@@ -486,7 +488,6 @@ export function contenidoPorque(m) {
   }
   const cabeza = el('div', 'm-pad');
   cabeza.append(el('b', null, t('porque.titulo', ficha.nombre)), el('p', null, t('porque.clasifico')));
-  if (m.propiaFallo) cabeza.append(crearPropiaFallo(m));
   const tipos = el('ul', 'intenciones');
   tipos.setAttribute('aria-label', t('porque.tipos'));
   for (const i of INTENCIONES) {
@@ -497,8 +498,14 @@ export function contenidoPorque(m) {
     }
     tipos.append(li);
   }
+  const notas = [];
+  if (m.propiaFallo) {
+    const pad = el('div', 'm-pad pie');
+    pad.append(crearPropiaFallo(m));
+    notas.push(pad);
+  }
   // La lista de Auto de hoy no es la que usó una IA que ya no está: se muestra solo el tipo de pedido.
-  if (ficha.retirada) return [cabeza, tipos];
+  if (ficha.retirada) return [cabeza, tipos, ...notas];
   // Lo que Auto prueba, en orden. Un GPT-OSS está dos veces: en Groq y, de respaldo, en Cloudflare.
   const pasos = [...(estado.recorridos?.[m.intencion] ?? [])];
   if (!pasos.some((p) => p.id === m.modelo)) pasos.unshift({ id: m.modelo }); // respondió una clave propia, que va primero
@@ -520,7 +527,7 @@ export function contenidoPorque(m) {
     li.append(num, el('span', 'punto'), textos);
     cadena.append(li);
   });
-  const partes = [cabeza, tipos, el('div', 'm-tit', t('porque.cadena', t(`porque.intenciones.${m.intencion}`))), cadena];
+  const partes = [cabeza, tipos, ...notas, el('div', 'm-tit', t('porque.cadena', t(`porque.intenciones.${m.intencion}`))), cadena];
   // Auto prueba una clave propia solo en código, y solo de estos proveedores (GET /api/modelos).
   const conClave = (estado.propiosParaCodigo ?? []).map(nombreDeProveedor).filter(Boolean);
   if (m.intencion === 'codigo' && conClave.length) {

@@ -425,18 +425,17 @@ export const TEXTOS = {
     proveedor: 'No pude responder.',
     red: 'No pude conectarme. Revisá tu conexión y reintentá.',
     cupo: 'Se terminó tu cupo gratis de hoy.',
+    // Cómo seguir sin las IAs gratis, según tenga o no una clave propia.
+    siguesSinClave: 'Con tu propia clave podés seguir ahora.',
+    siguesConClave: 'Para seguir ahora, elegí un modelo de tu clave.',
     // hora: '21:00', en la hora de la persona, o '' si no se sabe.
     cupoRenueva: (hora) => (hora ? `Se renueva a las ${hora}.` : 'Se renueva mañana.'),
-    cupoSinClave: 'Con tu propia clave podés seguir ahora.',
-    cupoConClave: 'Para seguir ahora, elegí un modelo de tu clave.',
     cupoPropiaFallo: 'Tu clave también falló: revisala para seguir ahora.',
-    intentos: 'Llegaste al máximo de intentos de hoy.',
+    intentos: 'Llegaste al máximo de intentos de hoy con las IAs gratis.',
     intentosDetalle: (hora) => `También cuentan los que detuviste. ${hora ? `Podés seguir a las ${hora}.` : 'Podés seguir mañana.'}`,
     ritmo: 'Vas muy rápido.',
     ritmoDetalle: 'Esperá un minuto y reintentá.',
     apagadas: 'Las IAs gratis están apagadas por ahora.',
-    apagadasSinClave: 'Con una clave propia podés seguir.',
-    apagadasConClave: 'Tu clave sigue andando: elegí uno de sus modelos.',
     // Falló con una clave propia. El detalle es un paso para seguir.
     propia: {
       sinCredito: (proveedor) => `Tu cuenta de ${proveedor} no tiene crédito.`,
@@ -464,9 +463,8 @@ export const TEXTOS = {
   capacidad: {
     tuParte: 'Ya usaste tu parte de hoy de las IAs que funcionan en Cloudflare.',
     tuParteUna: (nombre) => `Ya usaste tu parte de hoy de ${nombre} y las otras IAs que funcionan en Cloudflare.`,
-    tuParteDetalle: 'A cada persona le toca una parte por día, para que alcance para todas. Este mensaje no se descontó de tu cupo.',
-    tuParteRenueva: (hora) => `La tuya se renueva a las ${hora}. Mientras tanto, podés probar con otra IA.`,
-    tuParteManana: 'La tuya se renueva mañana. Mientras tanto, podés probar con otra IA.',
+    tuParteRenueva: (hora) => `A cada persona le toca una parte por día, para que alcance para todas: la tuya se renueva ${hora ? `a las ${hora}` : 'mañana'}. Este mensaje no se descontó de tu cupo. Podés probar con otra IA.`,
+    tuParteOtras: 'A cada persona le toca una parte por día, para que alcance para todas. Las demás IAs gratis están llenas en este momento, y este mensaje no se descontó de tu cupo.',
     autoHoy: 'Por hoy se llenaron las IAs gratis que usa Auto.',
     autoAhora: 'Las IAs gratis que usa Auto están llenas en este momento.',
     unaHoy: (nombre) => `Por hoy, ${nombre} ya no tiene lugar gratis.`,

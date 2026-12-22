@@ -231,6 +231,11 @@ async function moverAProyecto(boton, id, proyectoId) {
   const destino = elegido === 'sacar' ? null : elegido.slice(2);
   const proyecto = proyectos.find((p) => p.id === destino);
   if (destino && !proyecto) return;
+  // Con el menú abierto, otra pestaña pudo borrarlo.
+  if (destino && !(await (await almacenDeLaApp()).proyectos.listar()).some((p) => p.id === destino)) {
+    aviso(t('proyectos.borradoAfuera'));
+    return;
+  }
   if (!(await cambiarChat(id, (c) => { c.proyectoId = destino; }))) return;
   aviso(proyecto ? t('barra.movido', proyecto.nombre) : t('barra.sacado'));
 }

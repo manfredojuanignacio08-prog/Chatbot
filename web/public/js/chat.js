@@ -146,11 +146,8 @@ function paraGuardar(m) {
 }
 
 // La copia de un chat que se guarda: aparte de lo que está en memoria, que puede seguir cambiando.
-function copiaDe(chat) {
-  const mensajes = structuredClone(chat.mensajes.map(paraGuardar));
-  return { ...chat, mensajes, artefactos: mensajes.flatMap(artefactosDe) };
-}
-const alUnir = (chat) => { chat.artefactos = chat.mensajes.flatMap(artefactosDe); };
+const copiaDe = (chat) => ({ ...chat, mensajes: structuredClone(chat.mensajes.map(paraGuardar)) });
+const ponerArtefactos = (chat) => { chat.artefactos = chat.mensajes.flatMap(artefactosDe); };
 const llegando = (chat) => chat.mensajes.filter((m) => m.pendiente).map((m) => m.id);
 
 // Lo que se lee y se guarda de un chat va de a uno: cada guardado parte del anterior.
@@ -172,11 +169,12 @@ function guardar(chat, { tocar = false } = {}) {
   if (tocar) chat.actualizado = Date.now();
   return enCola(chat.id, async () => {
     const copia = copiaDe(chat);
+    ponerArtefactos(copia);
     chat.artefactos = copia.artefactos;
     let sigue = true;
     try {
       const a = await almacen;
-      const { chat: guardado, unido } = await a.chats.guardar(copia, { base: bases.get(chat), fijos: llegando(chat), alUnir });
+      const { chat: guardado, unido } = await a.chats.guardar(copia, { base: bases.get(chat), fijos: llegando(chat), alUnir: ponerArtefactos });
       if (!guardado) {
         sigue = false;
         seBorro(chat);
@@ -324,7 +322,11 @@ function yaEntro(chat) {
 }
 
 // Los chats abiertos, para que una copia lleve también lo que no se pudo guardar.
-export const chatsEnMemoria = () => [...vivos.values()].map((chat) => ({ chat: copiaDe(chat), base: bases.get(chat) ?? null }));
+export const chatsEnMemoria = () => [...vivos.values()].map((chat) => {
+  const copia = copiaDe(chat);
+  ponerArtefactos(copia);
+  return { chat: copia, base: bases.get(chat) ?? null };
+});
 
 // Firma de un mensaje: su id y la versión que se ve. Si las firmas de los mensajes de antes
 // cambiaron, la conversación es otra rama.
@@ -1472,7 +1474,12 @@ export function iniciarConversacion() {
   $('b-desanclar').addEventListener('click', () => { if (actual) anclar(actual, null); });
   window.addEventListener('quantum:ruta', alCambiarRuta);
   window.addEventListener('quantum:pestana', alAvisarOtraPestana);
-  window.addEventListener('quantum:borrado', () => ediciones.clear());
+  // "Borrar todo" acá: tampoco vuelve lo que estaba solo en memoria.
+  window.addEventListener('quantum:borrado', () => {
+    ediciones.clear();
+    for (const chat of [...sinGuardar.values()]) yaEntro(chat);
+    for (const chat of [...vivos.values()]) soltar(chat);
+  });
   // Se liberó lugar (se borró algo): lo que no había entrado se vuelve a intentar.
   window.addEventListener('quantum:lugar', () => { for (const chat of [...sinGuardar.values()]) guardar(chat); });
   window.addEventListener('pagehide', () => { for (const id of enCurso.keys()) contarVivo(id, []); });
