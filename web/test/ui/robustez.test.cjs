@@ -468,8 +468,11 @@ test('la página trae descripción y datos para compartir, con una imagen propia
     const meta = (n) => p.locator(`meta[name="${n}"], meta[property="${n}"]`).getAttribute('content');
     assert.ok((await meta('description')).length > 60 && (await meta('description')).length <= 160);
     for (const n of ['og:title', 'og:description', 'og:image:alt', 'og:type']) assert.ok(await meta(n), n);
-    const imagen = await meta('og:image');
-    assert.equal(new URL(imagen, servidor.url).origin, servidor.url);
+    // Entera y con https: varias redes no aceptan una ruta sola. Acá se mide el mismo archivo.
+    const publica = new URL(await meta('og:image'));
+    assert.equal(publica.protocol, 'https:');
+    assert.equal(publica.origin, new URL(await meta('og:url')).origin);
+    const imagen = publica.pathname;
     const medida = await p.evaluate(async (src) => { const i = new Image(); i.src = src; await i.decode(); return [i.naturalWidth, i.naturalHeight]; }, imagen);
     assert.deepEqual(medida, [Number(await meta('og:image:width')), Number(await meta('og:image:height'))]);
   });
