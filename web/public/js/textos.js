@@ -275,7 +275,7 @@ export const TEXTOS = {
       cuando: 'En preparación · diciembre de 2026',
       puntos: [
         'Una app nueva, hecha desde cero para celular y compu, con modo claro y oscuro.',
-        'Auto elige la IA gratis que mejor va con cada pedido, entre las de Groq, Google y Cloudflare, y te dice por qué.',
+        'Auto elige la IA gratis que mejor va con cada pedido, entre las que funcionan en Groq y en Cloudflare, y te dice por qué.',
         'Respuestas en vivo, con Detener, Reintentar con otra IA y Comparar dos respuestas más lado a lado.',
         'Editá tus mensajes y recorré sus versiones; ramificá, anclá, archivá o eliminá con Deshacer.',
         'El código largo se abre como artefacto en un panel, para copiarlo o descargarlo.',

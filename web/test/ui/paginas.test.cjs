@@ -531,7 +531,6 @@ test('las páginas cuentan lo incómodo: varias empresas, cortes, intermediarios
   assert.match(privacidad, /7 días en su plan gratis y 30 en el pago/);
   assert.match(privacidad, /o más tiempo si la ley lo exige/);
   assert.match(privacidad, /obligaciones legales o de seguridad/);
-  assert.match(privacidad, /tu propia clave de Google si no tiene la facturación activada/);
 });
 
 test('la edad mínima es 18 en todos lados', () => {
@@ -550,7 +549,9 @@ test('Cómo funciona nombra todas las IAs gratis, dónde corren, las pesadas y l
   assert.match(texto, new RegExp(`${modelos.CATALOGO.length} IAs gratis`));
   const bloque = (id) => new RegExp(`<([a-z]+) id="${id}">([\\s\\S]*?)</\\1>`).exec(html)?.[2] ?? '';
   const nombres = (x) => [...x.matchAll(/<li>([^<]+)/g)].map(([, n]) => n.trim());
-  for (const proveedor of ['groq', 'gemini', 'cloudflare']) {
+  const deLaCasa = Object.entries(modelos.PROVEEDORES).filter(([, p]) => p.casa).map(([id]) => id);
+  assert.deepEqual([...html.matchAll(/id="ias-([a-z-]+)"/g)].map(([, id]) => id).sort(), deLaCasa.sort());
+  for (const proveedor of deLaCasa) {
     assert.deepEqual(nombres(bloque(`ias-${proveedor}`)), modelos.CATALOGO.filter((m) => m.proveedor === proveedor).map((m) => m.nombre), proveedor);
   }
   for (const [intencion, ids] of Object.entries(modelos.CADENAS_AUTO)) {
@@ -563,6 +564,55 @@ test('Cómo funciona nombra todas las IAs gratis, dónde corren, las pesadas y l
 test('Privacidad nombra a todos los proveedores: los de la casa y los de clave propia', () => {
   const texto = textoDe('/privacidad/');
   for (const [id, p] of Object.entries(modelos.PROVEEDORES)) assert.ok(texto.includes(corto(p.nombre)), id);
+});
+
+test('los mensajes gratis van solo a Groq y a Cloudflare: Google los recibe solo con la clave propia', () => {
+  const privacidad = textoDe('/privacidad/');
+  const terminos = textoDe('/terminos/');
+  const como = textoDe('/como-funciona/');
+  const deLaCasa = Object.values(modelos.PROVEEDORES).filter((p) => p.casa).map((p) => p.nombre);
+  assert.equal(deLaCasa.length, 2);
+  // La lista de empresas de Privacidad es la de los proveedores de la casa, ni más ni menos.
+  const lista = /<h2>A dónde van tus mensajes<\/h2>[\s\S]*?<ul>([\s\S]*?)<\/ul>/.exec(archivoDe('/privacidad/'))[1];
+  assert.deepEqual([...lista.matchAll(/<li><b>([^<]+)\.<\/b>/g)].map(([, n]) => n), deLaCasa);
+  assert.match(privacidad, /Las IAs gratis funcionan en los servidores de dos empresas/);
+  assert.match(terminos, /Las respuestas de las IAs gratis las dan Groq y Cloudflare\./);
+  // Gemma sigue: es de Google, pero funciona en Cloudflare.
+  assert.equal(modelos.CATALOGO.find((m) => m.nombre === 'Gemma 4').proveedor, 'cloudflare');
+  assert.match(privacidad, /Con las IAs gratis, tus mensajes no van a Google: Gemma 4 es de Google, pero funciona en Cloudflare\./);
+  // Lo de Google vale para la clave propia, que Auto no usa.
+  assert.ok(!modelos.PROPIOS_PARA_CODIGO.includes('google'));
+  for (const texto of [como, terminos, privacidad]) {
+    assert.doesNotMatch(texto, /Ojo con Gemini|[Pp]lan gratis de (Google|Gemini|su API)|IAs? gratis de Google|pueden usar Gemini/);
+    for (const m of modelos.RETIRADOS) assert.ok(!texto.includes(m.nombre), m.nombre);
+  }
+  assert.match(archivoDe('/como-funciona/'), /href="\/privacidad\/#clave-google"/);
+  assert.match(archivoDe('/privacidad/'), /<h2 id="clave-google">/);
+  // Los textos de la app no nombran a Google como quien responde gratis.
+  const textos = fs.readFileSync(path.join(PUBLICO, 'js', 'textos.js'), 'utf8');
+  assert.doesNotMatch(textos, /Gemini|entre las de Groq, Google|\b12 (IAs|modelos)/);
+});
+
+test('Términos cuenta lo mismo que Privacidad: los intermediarios y las condiciones de la clave de Google', () => {
+  const terminos = textoDe('/terminos/');
+  const privacidad = textoDe('/privacidad/');
+  for (const texto of [terminos, privacidad]) {
+    assert.match(texto, /como OpenRouter, Hugging Face o Perplexity, pueden pasarle tu pedido a otra empresa para que responda/);
+    assert.match(texto, /facturación activada, Google puede usar/);
+    assert.match(texto, /Espacio Económico Europeo, Suiza o el Reino Unido/);
+  }
+  assert.match(terminos, /algunas de las empresas cuyas IAs usa lo exigen, como Groq/);
+});
+
+test('las páginas dicen qué claves viajan, igual que el código', () => {
+  const privacidad = textoDe('/privacidad/');
+  assert.doesNotMatch(privacidad, /Viajan todas/);
+  assert.match(privacidad, /A Quantum viajan solo las claves que el pedido puede usar/);
+  assert.match(privacidad, /Si elegís a mano una IA gratis, ninguna/);
+  assert.match(privacidad, /Si elegís un modelo de una clave tuya, solo esa/);
+  assert.match(privacidad, /Con Auto, como mucho una/);
+  assert.match(privacidad, /Comparar no manda ninguna/);
+  assert.match(textoDe('/como-funciona/'), /Viaja al servidor de Quantum solo cuando el pedido puede usarla y para pedir la lista de sus modelos/);
 });
 
 test('Privacidad dice todo lo que guarda el servidor, y que no se borra solo', () => {

@@ -48,18 +48,17 @@
   <p>Tus chats, proyectos, plugins, claves y preferencias, como el tema, y que aceptaste los términos. Si borrás los datos del navegador, se pierden. Y cualquiera que use este mismo navegador los puede ver.</p>
 
   <h2>A dónde van tus mensajes</h2>
-  <p>Cuando mandás un mensaje, van al servidor de Quantum ese texto, los mensajes anteriores del chat y las instrucciones del proyecto y de los plugins activos. El servidor los reenvía a una o más empresas de IA y no los guarda. Después, cada empresa los trata según su propia política, y puede hacerlo en otros países:</p>
+  <p>Cuando mandás un mensaje, van al servidor de Quantum ese texto, los mensajes anteriores del chat y las instrucciones del proyecto y de los plugins activos. El servidor los reenvía a una o más empresas de IA y no los guarda. Después, cada empresa los trata según su propia política, y puede hacerlo en otros países. Las IAs gratis funcionan en los servidores de dos empresas:</p>
   <ul>
     <li><b>Groq.</b> Su documentación dice que por defecto no guarda lo que mandás ni lo que responde, salvo registros de hasta 30 días para resolver fallas o investigar abusos, o más tiempo si la ley lo exige. <a href="https://console.groq.com/docs/your-data" rel="noopener noreferrer">Datos en Groq</a> y <a href="https://groq.com/privacy-policy" rel="noopener noreferrer">su política</a>.</li>
-    <li><b>Google (Gemini).</b> En el plan gratis puede usar tus mensajes: mirá <a href="#gemini">más abajo</a>. <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Política de Google</a>.</li>
     <li><b>Cloudflare Workers AI.</b> Su documentación dice que no usa ese contenido para entrenar IAs y que lo procesa solo el tiempo necesario para responder, salvo lo que tenga que analizar o guardar por obligaciones legales o de seguridad. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" rel="noopener noreferrer">Datos en Workers AI</a> y <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener noreferrer">su política</a>.</li>
   </ul>
   <p>Con <b>Auto</b>, un mensaje puede llegar a más de una empresa. Si no está claro de qué tipo es, primero va a Groq para clasificarlo: solo ese mensaje, no el resto del chat. Y si una IA falla, se prueba con la siguiente. <b>Comparar</b> también lo manda a otras IAs. Si elegís una a mano, va solo a esa.</p>
-  <p>Con una <b>clave propia</b>, tus mensajes van al proveedor de esa clave: OpenAI, Anthropic, Google, xAI, DeepSeek, Moonshot, Z.ai, Alibaba, MiniMax, Mistral, Cohere, Perplexity, OpenRouter, NVIDIA, Groq, Cerebras, Together AI, Fireworks AI o Hugging Face. Algunos, como OpenRouter, Hugging Face o Perplexity, pueden pasarle tu pedido a otra empresa para que responda.</p>
+  <p>Con una <b>clave propia</b>, los mensajes van a su proveedor cuando elegís uno de sus modelos o cuando Auto la usa para un pedido de código. Puede ser OpenAI, Anthropic, Google, xAI, DeepSeek, Moonshot, Z.ai, Alibaba, MiniMax, Mistral, Cohere, Perplexity, OpenRouter, NVIDIA, Groq, Cerebras, Together AI, Fireworks AI o Hugging Face. Algunos, como OpenRouter, Hugging Face o Perplexity, pueden pasarle tu pedido a otra empresa para que responda.</p>
 
-  <h2 id="gemini">El plan gratis de Gemini</h2>
-  <p>Las IAs gratis de Google funcionan con el plan gratis de su API. Según las <a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer">condiciones de la API de Gemini</a>, en ese plan Google puede usar lo que escribís y lo que responde la IA para mejorar sus productos, y puede haber personas que lo lean. Google pide no mandar ahí información sensible, confidencial ni personal. Lo mismo pasa con tu propia clave de Google si no tiene la facturación activada.</p>
-  <p>Si no querés que tu mensaje pase por Google, elegí a mano una IA que no sea Gemini. Auto y Comparar pueden usarlo.</p>
+  <h2 id="clave-google">Si agregás una clave de Google</h2>
+  <p>Con las IAs gratis, tus mensajes no van a Google: Gemma 4 es de Google, pero funciona en Cloudflare. Si agregás tu propia clave de Google y elegís uno de sus modelos, sí van.</p>
+  <p>En ese caso, según las <a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer">condiciones de la API de Gemini</a>, si la clave no tiene la facturación activada, Google puede usar lo que escribís y lo que responde la IA para mejorar sus productos, y puede haber personas que lo lean. Google pide no mandar ahí información sensible, confidencial ni personal. Si estás en el Espacio Económico Europeo, Suiza o el Reino Unido, Google dice que no usa ese contenido para mejorar sus productos, tampoco con una clave sin facturación. Lo demás está en la <a href="https://policies.google.com/privacy" rel="noopener noreferrer">política de Google</a>.</p>
 
   <h2>Qué guarda el servidor de Quantum</h2>
   <p>Tres cosas, en una base de datos de Cloudflare:</p>
@@ -83,7 +82,8 @@
   <h2 id="claves">Tus claves</h2>
   <ul>
     <li>Se guardan solo en tu navegador, sin cifrar.</li>
-    <li>Viajan todas al servidor de Quantum con cada mensaje que mandás, aunque responda una IA gratis. Al abrir la app o guardar una clave también viajan, para pedir la lista de modelos. El servidor le pasa cada clave solo a su proveedor.</li>
+    <li>A Quantum viajan solo las claves que el pedido puede usar. Si elegís a mano una IA gratis, ninguna. Si elegís un modelo de una clave tuya, solo esa. Con Auto, como mucho una: la que prueba primero en los pedidos de código, marcada en Modelos y claves. Esa va con cada mensaje que mandás con Auto, aunque responda una IA gratis. Comparar no manda ninguna.</li>
+    <li>Además, cada clave viaja por separado para pedir la lista de sus modelos: al abrir la app, al guardarla y, si no se pudo antes, al abrir el selector de IA. El servidor le pasa cada clave solo a su proveedor.</li>
     <li>El servidor no las guarda ni las anota. Las IAs y los plugins no las ven.</li>
     <li>En una computadora compartida, mejor no las cargues: quien use el mismo navegador puede usarlas o verlas. Si ya lo hiciste, borralas en Configuración, en Modelos y claves.</li>
   </ul>
