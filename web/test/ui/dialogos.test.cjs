@@ -547,7 +547,7 @@ test('Configuración cambia el tema y la vista al abrir, en el momento y al reca
     await pagina.waitForFunction(() => document.querySelector('#ajustes').open);
     assert.equal(await ajustes(pagina).getByRole('tab', { selected: true }).textContent(), 'General');
     const tabs = await ajustes(pagina).getByRole('tab').allTextContents();
-    assert.deepEqual(tabs, ['General', 'Modelos y claves', 'Atajos', 'Privacidad y datos', 'Novedades']);
+    assert.deepEqual(tabs, ['General', 'Modelos y claves', 'Plugins', 'Atajos', 'Privacidad y datos', 'Novedades']);
     const panel = ajustes(pagina).getByRole('tabpanel');
     // Idioma: solo español por ahora.
     assert.match(await panel.textContent(), /Más idiomas pronto/);
@@ -902,7 +902,7 @@ test('sin scroll horizontal a 390 y 1280 px, claro y oscuro, con Configuración 
         await medir(pagina, `${ancho} ${tema} menú del usuario`);
         await menu(pagina).getByRole('menuitem', { name: 'Configuración', exact: true }).click();
         await pagina.waitForFunction(() => document.querySelector('#ajustes').open);
-        for (const seccion of ['General', 'Modelos y claves', 'Atajos', 'Privacidad y datos', 'Novedades']) {
+        for (const seccion of ['General', 'Modelos y claves', 'Plugins', 'Atajos', 'Privacidad y datos', 'Novedades']) {
           await ajustes(pagina).getByRole('tab', { name: seccion, exact: true }).click();
           if (seccion === 'Modelos y claves') await fila(pagina, 'huggingface').getByRole('button', { name: 'Agregar clave' }).click();
           if (seccion === 'Privacidad y datos') await ajustes(pagina).getByRole('button', { name: 'Borrar todo…' }).click();
@@ -913,9 +913,10 @@ test('sin scroll horizontal a 390 y 1280 px, claro y oscuro, con Configuración 
   }
 });
 
-test('Plugins y Compartir siguen ocultos hasta su tarea', async () => {
+test('Tareas y Compartir siguen ocultos hasta su etapa', async () => {
   await abrirApp(async (pagina) => {
-    assert.equal(await pagina.locator('#barra [data-pagina="plugins"]').isVisible(), false);
+    assert.equal(await pagina.locator('#barra [data-pagina="plugins"]').isVisible(), true);
+    assert.equal(await pagina.locator('#barra [data-pagina="tareas"]').isVisible(), false);
     assert.equal(await pagina.locator('#b-compartir').isVisible(), false);
   });
 });

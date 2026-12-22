@@ -45,7 +45,7 @@
   </section>
 
   <h2>Qué queda en tu navegador</h2>
-  <p>Tus chats, proyectos, plugins, claves y preferencias, como el tema, y que aceptaste los términos. Si borrás los datos del navegador, se pierden. Y cualquiera que use este mismo navegador los puede ver.</p>
+  <p>Tus chats, proyectos, claves y preferencias, como el tema, los plugins que agregaste o creaste, cuáles tenés activos, y que aceptaste los términos. Si borrás los datos del navegador, se pierden. Y cualquiera que use este mismo navegador los puede ver.</p>
 
   <h2>A dónde van tus mensajes</h2>
   <p>Cuando mandás un mensaje, van al servidor de Quantum ese texto, los mensajes anteriores del chat y las instrucciones del proyecto y de los plugins activos. El servidor los reenvía a una o más empresas de IA y no los guarda. Después, cada empresa los trata según su propia política, y puede hacerlo en otros países. Las IAs gratis funcionan en los servidores de dos empresas:</p>
@@ -54,6 +54,7 @@
     <li><b>Cloudflare Workers AI.</b> Su documentación dice que no usa ese contenido para entrenar IAs y que lo procesa solo el tiempo necesario para responder, salvo lo que tenga que analizar o guardar por obligaciones legales o de seguridad. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" rel="noopener noreferrer">Datos en Workers AI</a> y <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener noreferrer">su política</a>.</li>
   </ul>
   <p>Con <b>Auto</b>, un mensaje puede llegar a más de una empresa. Si no está claro de qué tipo es, primero va a Groq para clasificarlo: solo ese mensaje, no el resto del chat. Y si una IA falla, se prueba con la siguiente. <b>Comparar</b> también lo manda a otras IAs. Si elegís una a mano, responde solo esa. GPT-OSS 20B y GPT-OSS 120B funcionan en las dos empresas: el mensaje va primero a Groq y, si ahí no hay lugar o falla, puede ir también a Cloudflare.</p>
+  <p>Los <b>plugins activos</b> valen para todos tus chats: su texto va con cada mensaje que mandás, también al reintentar o comparar, hasta que los apagues. Si creás uno con <b>Ayudame a escribirlo</b>, lo que contaste en ese campo viaja como un mensaje más, con Auto.</p>
   <p>Con una <b>clave propia</b>, los mensajes van a su proveedor cuando elegís uno de sus modelos o cuando Auto la usa para un pedido de código. Puede ser OpenAI, Anthropic, Google, xAI, DeepSeek, Moonshot, Z.ai, Alibaba, MiniMax, Mistral, Cohere, Perplexity, OpenRouter, NVIDIA, Groq, Cerebras, Together AI, Fireworks AI o Hugging Face. Algunos, como OpenRouter, Hugging Face o Perplexity, pueden pasarle tu pedido a otra empresa para que responda.</p>
 
   <h2 id="clave-google">Si agregás una clave de Google</h2>
@@ -65,7 +66,7 @@
   <dl class="p-datos">
     <div>
       <dt>Tu contador del día</dt>
-      <dd>La fecha, un código, qué se cuenta (mensajes o comentarios) y cuántos van. El servidor arma ese código mezclando tu dirección IP con la fecha y una palabra secreta. No guarda tu IP. El código cambia todos los días.</dd>
+      <dd>La fecha, un código, qué se cuenta (mensajes, comentarios o revisiones de repositorios de GitHub) y cuántos van. El servidor arma ese código mezclando tu dirección IP con la fecha y una palabra secreta. No guarda tu IP. El código cambia todos los días.</dd>
     </div>
     <div>
       <dt>Tus comentarios</dt>
@@ -82,14 +83,19 @@
   <h2 id="claves">Tus claves</h2>
   <ul>
     <li>Se guardan solo en tu navegador, sin cifrar.</li>
-    <li>A Quantum viajan solo las claves que el pedido puede usar. Si elegís a mano una IA gratis, ninguna. Si elegís un modelo de una clave tuya, solo esa. Con Auto, como mucho una: la que prueba primero en los pedidos de código, marcada en Modelos y claves. Esa va con cada mensaje que mandás con Auto, aunque responda una IA gratis. Comparar no manda ninguna.</li>
+    <li>A Quantum viajan solo las claves que el pedido puede usar. Si elegís a mano una IA gratis, ninguna. Si elegís un modelo de una clave tuya, solo esa. Con Auto, como mucho una: la que prueba primero en los pedidos de código, marcada en Modelos y claves. Esa va con cada mensaje que mandás con Auto, y con Ayudame a escribirlo, aunque responda una IA gratis. Comparar no manda ninguna, y revisar un repositorio de GitHub tampoco.</li>
     <li>Además, cada clave viaja por separado para pedir la lista de sus modelos: al abrir la app, al guardarla y, si no se pudo antes, al abrir el selector de IA. El servidor le pasa cada clave solo a su proveedor.</li>
     <li>El servidor no las guarda ni las anota. Las IAs y los plugins no las ven.</li>
     <li>En una computadora compartida, mejor no las cargues: quien use el mismo navegador puede usarlas o verlas. Si ya lo hiciste, borralas en Configuración, en Modelos y claves.</li>
   </ul>
 
   <h2>Plugins de GitHub</h2>
-  <p>Cuando agregás un plugin, el link va al servidor de Quantum, que lee ese repositorio en GitHub. El plugin queda en tu navegador, y su texto viaja a la IA con tus mensajes mientras lo tengas activo.</p>
+  <ul>
+    <li>Cuando revisás un repositorio, el link va al servidor de Quantum, que se lo pide a GitHub. GitHub recibe el pedido del servidor de Quantum, no de vos: no le llegan tu dirección IP, tus chats ni tus claves. Si tocás un link para ver el repositorio en GitHub, ahí sí entrás vos a su sitio.</li>
+    <li>El servidor no guarda el link ni lo que encontró. Solo suma uno a tu contador del día, que llega hasta 20.</li>
+    <li>Lo que instalás queda en tu navegador. Su texto va a las IAs con tus mensajes solo mientras esté activo, y no puede ver tus claves.</li>
+    <li>Los escriben otras personas, y Quantum no los revisa por vos. Antes de instalar uno, ves el texto que va a leer la IA.</li>
+  </ul>
 
   <h2>Leer en voz alta</h2>
   <p>Quantum usa las voces de tu navegador. Según cuál elijas, el navegador puede mandar el texto a un servicio de internet para leerlo.</p>
@@ -97,7 +103,8 @@
   <h2>Cómo borrar tus datos</h2>
   <ul>
     <li><b>Un chat:</b> en su menú, Eliminar.</li>
-    <li><b>Todos los chats y proyectos:</b> en Configuración, Privacidad y datos, <b>Borrar todo</b>. Si dejás marcada la casilla, también se borran tus claves. Si querés una copia, exportala antes.</li>
+    <li><b>Un plugin:</b> en la página Plugins, tocá Borrar en los que creaste o Instalado en los de GitHub. Los que vienen con Quantum se desinstalan, pero siguen en la lista.</li>
+    <li><b>Todos los chats, proyectos y plugins:</b> en Configuración, Privacidad y datos, <b>Borrar todo</b>. Los plugins que vienen con Quantum quedan instalados y apagados, como al principio. Si dejás marcada la casilla, también se borran tus claves. Si querés una copia, exportala antes: trae los chats, los proyectos y los plugins, pero no las claves.</li>
     <li><b>También las preferencias y todo lo demás:</b> borrá los datos de este sitio desde la configuración de tu navegador.</li>
   </ul>
   <p>Esto borra lo que está en tu navegador. Lo que ya les llegó a las empresas de IA depende de sus políticas.</p>

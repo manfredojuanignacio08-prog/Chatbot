@@ -13,6 +13,9 @@ const unirConO = (lista) => {
   return `${lista.slice(0, -1).join(', ')} ${/^h?o/i.test(ultimo) ? 'u' : 'o'} ${ultimo}`;
 };
 
+// "Uno", "Uno y Dos", "Uno, Dos y Tres"
+const enLista = (nombres) => (nombres.length < 2 ? nombres.join('') : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}`);
+
 export const TEXTOS = {
   app: {
     nombre: 'Quantum',
@@ -169,7 +172,7 @@ export const TEXTOS = {
     terminos: 'Términos y condiciones',
     privacidad: 'Política de privacidad',
   },
-  // Configuración: un <dialog> con secciones (la Tarea 16 suma la de Plugins).
+  // Configuración: un <dialog> con secciones (la de Plugins está en plugins.ajustes).
   ajustes: {
     titulo: 'Configuración',
     cerrar: 'Cerrar',
@@ -243,6 +246,7 @@ export const TEXTOS = {
     ['Atajos de teclado', 'verAtajos'],
     ['Mandar el mensaje', 'mandar'],
     ['Salto de línea', 'salto'],
+    ['Comandos y plugins, al empezar un mensaje', 'comandos'],
     ['Cerrar menús y diálogos', 'escape'],
   ],
   // Configuración > Privacidad y datos.
@@ -251,14 +255,14 @@ export const TEXTOS = {
     cuantosArchivados: (n) => (n === 1 ? '1 chat' : `${n} chats`),
     ver: 'Ver',
     exportar: 'Exportar tus chats',
-    exportarDetalle: 'Un archivo con todas tus conversaciones y proyectos',
+    exportarDetalle: 'Un archivo con todas tus conversaciones, proyectos y plugins',
     importar: 'Importar una copia',
     importarDetalle: 'Suma lo del archivo sin pisar lo que ya tenés',
     borrar: 'Borrar todo',
-    borrarDetalle: 'Chats y proyectos de este navegador y, si querés, tus claves',
+    borrarDetalle: 'Chats, proyectos y plugins de este navegador y, si querés, tus claves',
     borrarBoton: 'Borrar todo…',
     confirmarTitulo: '¿Borrar todo?',
-    confirmarTexto: 'Se borran todos tus chats y proyectos de este navegador, también los archivados. No se puede deshacer: si querés una copia, exportalos antes.',
+    confirmarTexto: 'Se borran todos tus chats, proyectos y plugins de este navegador, también los chats archivados. No se puede deshacer: si querés una copia, exportalos antes.',
     tambienClaves: 'También borrar tus claves',
     cancelar: 'Cancelar',
     confirmar: 'Sí, borrar todo',
@@ -283,6 +287,7 @@ export const TEXTOS = {
         'Chats y proyectos con instrucciones, guardados en tu navegador, con exportar e importar.',
         'Buscar y comandos con Ctrl K, y las vistas Normal, Detallada y Enfoque.',
         'Tus propias claves de IA, el cupo del día en un anillo y esta Configuración.',
+        'Plugins: 17 para estudiar, programar, diseñar y escribir, más los que sumes desde GitHub o crees vos. Se usan desde el + o con /.',
       ],
     },
     {
@@ -506,6 +511,188 @@ export const TEXTOS = {
     sinNombre: 'Poné un nombre para el proyecto.',
     quitarDelNuevo: 'Empezar sin proyecto',
   },
+  plugins: {
+    titulo: 'Plugins',
+    descripcion: 'Le enseñan a Quantum a hacer algo mejor. Algunos vienen instalados; otros los agregás desde GitHub o los creás vos.',
+    buscar: 'Buscar plugins',
+    filtros: 'Categorías',
+    categorias: {
+      todos: 'Todos', instalados: 'Instalados', estudio: 'Estudio', comprension: 'Comprensión', codigo: 'Código', diseno: 'Diseño',
+      escritura: 'Escritura', datos: 'Datos', trabajo: 'Trabajo', github: 'De GitHub', mios: 'Míos',
+    },
+    fuentes: { quantum: 'Quantum', github: 'GitHub', propio: 'Tuyo' },
+    creadoPorVos: 'Creado por vos',
+    ninguno: 'No hay plugins con ese nombre.',
+    ningunoGitHub: 'Todavía no agregaste plugins desde GitHub.',
+    ningunoMio: 'Todavía no creaste plugins. Contale a Quantum cómo querés que haga algo y guardalo.',
+    apagado: 'Apagado',
+    activado: 'Activado',
+    gratis: 'Gratis',
+    instalar: 'Instalar',
+    instalado: 'Instalado',
+    borrar: 'Borrar',
+    etiquetaInstalar: (nombre) => `Instalar ${nombre}`,
+    etiquetaInstalado: (nombre) => `Instalado: ${nombre}. Desinstalar`,
+    etiquetaBorrar: (nombre) => `Borrar ${nombre}`,
+    usar: (nombre) => `Usar ${nombre}`,
+    // Instalar o crear no prende nada: el aviso lo dice y trae "Usar ahora".
+    usarAhora: 'Usar ahora',
+    instalaste: (nombre) => `Instalaste ${nombre}. Está apagado.`,
+    instalasteVarios: (n) => `Instalaste ${n} plugins. Están apagados.`,
+    actualizaste: (nombre) => `Actualizaste ${nombre}.`,
+    actualizasteVarios: (n) => `Actualizaste ${n} plugins.`,
+    // Estaba prendido y su repositorio cambió lo que dice.
+    cambioYSeApago: (nombres) => (nombres.length === 1 ? `${nombres[0]} cambió lo que dice y quedó apagado.` : `${nombres.join(', ')} cambiaron lo que dicen y quedaron apagados.`),
+    desinstalaste: (nombre) => `Desinstalaste ${nombre}`,
+    borraste: (nombre) => `Borraste ${nombre}`,
+    guardaste: (nombre) => `Guardaste ${nombre}.`,
+    guardasteApagado: (nombre) => `Guardaste ${nombre}. Está apagado.`,
+    guardasteNoEntra: (nombre, motivo) => `Guardaste ${nombre}, pero quedó apagado: ${motivo}.`,
+    noGuardado: 'No pude guardar el plugin en este navegador.',
+    sinPaquete: 'No pude cargar los plugins de Quantum. Recargá la página para probar de nuevo.',
+    prendido: (nombre) => `${nombre}: activado. Queda así en todos tus chats.`,
+    seApago: (nombre) => `${nombre}: apagado`,
+    // Por qué uno (o varios: n) no queda prendido.
+    motivos: {
+      muchos: (max) => `podés usar hasta ${max} plugins a la vez`,
+      largos: (max, n = 1) => `${n > 1 ? 'no entran' : 'no entra'} con los que ya tenés activos (entre todos son demasiado largos)`,
+      noCargo: (max, n = 1) => `no ${n > 1 ? 'los' : 'lo'} pude cargar, probá de nuevo`,
+    },
+    noSePrendio: (nombres, motivo) => `No prendí ${enLista(nombres)}: ${motivo}.`,
+    volvioApagado: (nombre, motivo) => `${nombre} volvió apagado: ${motivo}.`,
+    quedoApagado: (nombres, motivo) => `${enLista(nombres)} ${nombres.length > 1 ? 'quedaron apagados' : 'quedó apagado'}: ${motivo}.`,
+    noCargo: (nombre) => `No pude cargar ${nombre}. Probá de nuevo.`,
+    sinCargar: (nombres) => `Este mensaje fue sin ${enLista(nombres)}: no pude ${nombres.length > 1 ? 'cargarlos' : 'cargarlo'}.`,
+    sinLugar: (nombres) => `Este mensaje fue sin ${enLista(nombres)}: no ${nombres.length > 1 ? 'entran' : 'entra'} con los demás que tenés activos.`,
+    // Los que la persona puede sumar desde su repositorio, ya revisados (salen de plugins/indice.json).
+    terceros: 'Para instalar desde GitHub',
+    tercerosAyuda: 'Los hicieron otras personas. Vas a ver qué dice cada uno antes de instalarlo.',
+    verEInstalar: 'Ver e instalar',
+    // El detalle de un plugin.
+    cerrar: 'Cerrar',
+    loQueDice: 'Lo que lee la IA',
+    licencia: (licencia) => `Licencia: ${licencia}`,
+    sinLicencia: 'Sin licencia declarada',
+    verRepositorio: (repo) => `Ver ${repo} en GitHub`,
+    comando: (comando) => `Escribí /${comando} en la caja para usarlo`,
+    editar: 'Editar',
+    copiaMia: 'Hacer una copia mía',
+    nombreCopia: (nombre) => `${nombre} (mío)`,
+    exportar: 'Exportar .md',
+    importar: 'Importar .md',
+    exportado: 'Plugin descargado',
+    importadoRevisar: 'Revisá lo que dice antes de guardarlo: se suma a lo que lee la IA.',
+    importadoGrande: (kb) => `Ese archivo es muy grande (máximo ${kb} KB).`,
+    importadoVacio: 'Ese archivo no tiene instrucciones.',
+    importadoNoLeido: 'No pude leer ese archivo.',
+    recortado: (max) => `Es largo: Quantum usa los primeros ${max.toLocaleString('es-AR')} caracteres.`,
+    // Agregar desde GitHub.
+    github: {
+      boton: 'Agregar desde GitHub',
+      titulo: 'Agregar desde GitHub',
+      ayuda: 'Pegá el link de un repositorio público que tenga archivos SKILL.md o comandos de Claude Code. También sirve el link de una carpeta o de un SKILL.md.',
+      campo: 'Link del repositorio',
+      ejemplo: 'github.com/usuario/repositorio',
+      revisar: 'Revisar',
+      revisando: 'Leyendo el repositorio…',
+      cancelar: 'Cancelar',
+      volver: 'Probar otro link',
+      titulo2: 'Revisá antes de instalar',
+      de: (repo, rama) => `De ${repo}, rama ${rama}`,
+      aviso: 'Lo que dice el plugin se suma a lo que lee la IA. Instalalo solo si confiás en quien lo hizo.',
+      lista: 'Plugins del repositorio',
+      todos: 'Elegir todos',
+      ninguno: 'No elegir ninguno',
+      tipos: { skill: 'Skill', comando: 'Comando' },
+      yaEsta: 'Ya lo tenés: se actualiza',
+      sinDescripcion: 'No dice cuándo usarlo.',
+      verTodo: 'Ver todo lo que dice',
+      pideComandos: 'Pide correr comandos en una compu (lo que está entre !`…`). Quantum no puede: esa parte no va a andar.',
+      ignorados: (n) => (n === 1 ? '1 archivo que Quantum no usa' : `${n} archivos que Quantum no usa`),
+      ignoradosAyuda: 'Quantum solo usa el texto de las instrucciones. Si el plugin depende de esto, puede funcionar a medias.',
+      masIgnorados: (n) => `y ${n} más`,
+      motivos: {
+        script: 'script', hook: 'hook', binario: 'binario', apoyo: 'archivo de apoyo', licencia: 'tiene su propia licencia', grande: 'pesa más de 64 KB',
+        limite: 'pasa el tope de 30 archivos o 512 KB', vacio: 'no tiene instrucciones', ruta: 'nombre o ruta inválidos', 'no-leido': 'no se pudo leer',
+        incompleto: 'El repositorio es muy grande: GitHub mandó solo una parte de la lista', otro: 'no se usa',
+      },
+      instalar: (n) => (n === 1 ? 'Instalar 1 plugin' : `Instalar ${n} plugins`),
+      errores: {
+        link: 'Pegá el link de un repositorio de GitHub, por ejemplo https://github.com/usuario/repositorio',
+        noEsta: 'No encontré ese repositorio. Fijate que el link esté bien y que sea público.',
+        rama: 'No encontré esa rama o esa carpeta. Si el nombre de la rama tiene una barra, pegá el link del repositorio solo.',
+        grande: 'Ese repositorio es demasiado grande para revisarlo entero. Pegá el link de la carpeta del plugin.',
+        sinPlugins: 'Ese repositorio no tiene plugins que Quantum pueda usar.',
+        cupo: 'Ya revisaste muchos repositorios hoy. Probá de nuevo mañana.',
+        github: 'GitHub no respondió, probá en un rato.',
+        red: 'No pude conectarme. Revisá tu conexión y probá de nuevo.',
+      },
+    },
+    // Crear y editar.
+    editor: {
+      boton: 'Crear plugin',
+      crear: 'Crear plugin',
+      editar: 'Editar plugin',
+      nombre: 'Nombre',
+      nombreEjemplo: 'Por ejemplo: Recetas con lo que hay',
+      cuando: 'Cuándo usarlo',
+      cuandoAyuda: 'En una oración. Quantum la usa para sugerirte el plugin cuando viene bien.',
+      cuandoEjemplo: 'Por ejemplo: cuando digo qué tengo en la heladera',
+      instrucciones: 'Instrucciones',
+      instruccionesAyuda: 'Contale a la IA cómo hacerlo: los pasos, cómo mostrar el resultado y qué evitar. No pegues claves ni datos personales.',
+      instruccionesEjemplo: '1. Preguntá qué hay y para cuántos es.\n2. Proponé dos recetas, de la más rápida a la más rica.\n3. No uses ingredientes que no nombré.',
+      ejemplos: 'Ejemplos (opcional)',
+      ejemplosAyuda: 'Un pedido y cómo te gustaría que responda.',
+      guardar: 'Guardar',
+      probar: 'Probar en un chat nuevo',
+      cancelar: 'Cancelar',
+      sinNombre: 'Poné un nombre para el plugin.',
+      sinInstrucciones: 'Escribí las instrucciones.',
+      largas: (max) => `Entre instrucciones y ejemplos no pueden pasar los ${max.toLocaleString('es-AR')} caracteres.`,
+      idea: 'Contame qué querés que haga',
+      ideaEjemplo: 'Por ejemplo: que me arme menús para la semana con poco presupuesto',
+      ayudame: 'Ayudame a escribirlo',
+      detener: 'Detener',
+      ideaNota: 'Se lo pide a Auto: cuenta como un mensaje más.',
+      sinIdea: 'Contame primero qué querés que haga.',
+      escribiendo: 'Escribiendo el borrador…',
+      borradorListo: 'Listo. Revisalo y cambiá lo que quieras antes de guardarlo.',
+      borradorCortado: 'El borrador llegó cortado: completá el final antes de guardarlo.',
+      sinBorrador: 'No pude escribir el borrador. Probá de nuevo.',
+      detenido: 'Detuviste el borrador.',
+      volverAtras: 'Volver a lo que tenía',
+      // El pedido que viaja a la IA para escribir el borrador. Lo fijo no lleva palabras de código: Auto lo
+      // tomaría por un pedido de código y usaría la clave propia. "Paso a paso" lo lleva a razonar.
+      pedido: (idea) => `Escribí un plugin para un chat con IA: un texto que le enseña a la IA a hacer bien una tarea, paso a paso. Tiene que servir para esto:\n\n${idea}\n\nRespondé solo con el archivo, sin explicaciones, con este formato exacto:\n\n---\nname: nombre corto, hasta 40 caracteres\ndescription: cuándo usarlo, en una oración de hasta 200 caracteres\n---\n\n# Nombre\n\n## Pasos\n(de 3 a 6 pasos concretos, numerados)\n\n## Formato de salida\n(cómo mostrar el resultado, con un ejemplo corto)\n\n## Qué no hacer\n(de 2 a 4 puntos)\n\nEscribilo en español rioplatense, con voseo, en menos de 2.500 caracteres. La IA que lo use solo lee y escribe texto: no puede buscar en internet, abrir archivos ni usar otros programas.`,
+    },
+    // La sección de Configuración.
+    ajustes: {
+      intro: 'Prendé los que quieras usar. Quedan activos en todos tus chats hasta que los apagues.',
+      tienda: 'Abrir la tienda',
+      ninguno: 'No tenés plugins instalados.',
+    },
+    // El +, los comandos con / y la sugerencia.
+    caja: {
+      titulo: 'Modo plan y plugins',
+      herramientas: 'Herramientas',
+      plugins: 'Plugins',
+      verTodos: 'Ver todos los plugins',
+      verTodosDetalle: (n) => (n === 1 ? '1 instalado · escribí / para comandos' : `${n} instalados · escribí / para comandos`),
+      quedan: 'Quedan activos en todos tus chats hasta que los apagues.',
+      activos: 'Plugins activos',
+      // La pastilla que junta varios en el celular.
+      cuantos: (n) => `${n} plugins`,
+      cuantosDetalle: (nombres) => `${nombres.length} plugins activos: ${nombres.join(', ')}. Ver y cambiar`,
+      quitar: (nombre) => `Quitar ${nombre}`,
+      comandos: 'Comandos',
+      apagar: 'Activado: elegilo para apagarlo',
+      abrirTienda: 'Abrir la tienda',
+      sugerencia: (nombre) => `¿Usar ${nombre}?`,
+      usar: 'Usar',
+      noUsar: (nombre) => `No usar ${nombre}`,
+      anuncio: (nombre) => `Para este pedido podés usar el plugin ${nombre}.`,
+    },
+  },
   datos: {
     nota: 'Tus chats se guardan en este navegador. Si borrás los datos del navegador, se pierden: exportalos para tener una copia.',
     exportar: 'Exportar',
@@ -514,12 +701,13 @@ export const TEXTOS = {
     exportado: 'Copia descargada',
     // chats y proyectos: los que se sumaron; yaEstaban: los que ya había (no se tocan); enArchivo:
     // los que venían más de una vez en el mismo archivo (entra el primero).
-    importados: (chats, proyectos, yaEstaban, enArchivo) => {
-      if (!chats && !proyectos) return yaEstaban ? 'Ya tenías todo lo de ese archivo' : 'Ese archivo no tenía nada nuevo';
+    importados: (chats, proyectos, yaEstaban, enArchivo, plugins = 0) => {
+      if (!chats && !proyectos && !plugins) return yaEstaban ? 'Ya tenías todo lo de ese archivo' : 'Ese archivo no tenía nada nuevo';
       const partes = [];
       if (chats) partes.push(chats === 1 ? '1 chat' : `${chats} chats`);
       if (proyectos) partes.push(proyectos === 1 ? '1 proyecto' : `${proyectos} proyectos`);
-      let texto = `Se sumaron ${partes.join(' y ')}`;
+      if (plugins) partes.push(plugins === 1 ? '1 plugin' : `${plugins} plugins`);
+      let texto = `Se sumaron ${partes.length > 2 ? `${partes[0]}, ${partes[1]} y ${partes[2]}` : partes.join(' y ')}`;
       if (yaEstaban) texto += yaEstaban === 1 ? ' · 1 ya estaba' : ` · ${yaEstaban} ya estaban`;
       if (enArchivo) texto += enArchivo === 1 ? ' · 1 venía repetido' : ` · ${enArchivo} venían repetidos`;
       return texto;
@@ -528,7 +716,7 @@ export const TEXTOS = {
     version: 'Ese archivo no es una copia de Quantum.',
     formato: 'Ese archivo tiene datos con un formato inesperado.',
     grande: (mb) => `Ese archivo es muy grande (máximo ${mb} MB).`,
-    demasiados: 'Ese archivo tiene demasiados chats o proyectos.',
+    demasiados: 'Ese archivo tiene demasiados chats, proyectos o plugins.',
     noLeido: 'No pude leer ese archivo.',
     noGuardado: 'No pude guardar lo importado.',
   },
@@ -573,6 +761,7 @@ export const TEXTOS = {
     mandarConMod: () => `${mod()} Enter`,
     salto: '⇧ Enter',
     escape: 'Esc',
+    comandos: '/',
     arriba: '↑',
     abajo: '↓',
     enter: 'Enter',

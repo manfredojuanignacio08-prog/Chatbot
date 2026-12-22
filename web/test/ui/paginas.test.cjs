@@ -669,6 +669,35 @@ test('las páginas dicen qué claves viajan, igual que el código', () => {
   for (const x of [como, textos]) assert.doesNotMatch(x, /solo (cuando el|las que cada) pedido puede usar/);
 });
 
+test('lo que dicen las páginas de los plugins es lo que hace el código', async () => {
+  const [como, terminos, privacidad] = PAGINAS.map((p) => textoDe(p.ruta));
+  const { MAX_PLUGINS } = await importar('public/js/skill.js');
+  const indice = JSON.parse(fs.readFileSync(path.join(PUBLICO, 'plugins', 'indice.json'), 'utf8'));
+  const textos = fs.readFileSync(path.join(PUBLICO, 'js', 'textos.js'), 'utf8');
+  // Los números: cuántos vienen, cuántos a la vez y cuántos repositorios por día.
+  assert.ok(como.includes(`Hay ${indice.plugins.length} que ya vienen con Quantum`));
+  assert.ok(textos.includes(`Plugins: ${indice.plugins.length} para`), 'Novedades');
+  assert.ok(como.includes(`hasta ${MAX_PLUGINS} a la vez`));
+  assert.ok(como.includes(`hasta ${cupo.LIMITES.github} repositorios de GitHub por día`));
+  assert.ok(terminos.includes(`hasta ${cupo.LIMITES.github} repositorios de GitHub por día`));
+  assert.ok(privacidad.includes(`tu contador del día, que llega hasta ${cupo.LIMITES.github}`));
+  // Los tres contadores de la base, ni más ni menos.
+  assert.deepEqual(Object.keys(cupo.LIMITES), ['mensaje', 'comentario', 'github']);
+  assert.match(privacidad, /qué se cuenta \(mensajes, comentarios o revisiones de repositorios de GitHub\)/);
+  // Lo que viaja, a quién le llega y lo que no.
+  for (const texto of [como, privacidad]) assert.match(texto, /todos tus chats: su texto va (a la IA )?con cada mensaje/);
+  assert.match(privacidad, /GitHub recibe el pedido del servidor de Quantum, no de vos/);
+  assert.match(privacidad, /revisar un repositorio de GitHub tampoco/);
+  assert.match(privacidad, /Las IAs y los plugins no las ven\./);
+  // Quién los revisa: nadie por vos, tampoco las colecciones de la tienda.
+  for (const texto of [como, terminos, privacidad]) assert.match(texto, /Quantum no los revisa por vos/);
+  assert.match(terminos, /Se miraron una sola vez, antes de sumarlas a la lista, y sus autores pueden cambiarlas cuando quieran\./);
+  assert.ok(textos.includes("terceros: 'Para instalar desde GitHub'") && terminos.includes('Para instalar desde GitHub'));
+  // Borrar y exportar los incluyen.
+  assert.match(privacidad, /Todos los chats, proyectos y plugins: en Configuración, Privacidad y datos, Borrar todo/);
+  assert.match(privacidad, /exportala antes: trae los chats, los proyectos y los plugins, pero no las claves/);
+});
+
 test('Privacidad dice todo lo que guarda el servidor, y que no se borra solo', () => {
   // Si aparece otra tabla u otra columna, o una limpieza programada, hay que contarlo en la página.
   const esquema = fs.readFileSync(path.join(RAIZ, 'schema.sql'), 'utf8').replace(/--.*$/gm, '');

@@ -186,7 +186,7 @@ function crearMeta(m, ficha) {
 
 // Las IAs gratis sin lugar: es de todas las personas juntas, no de quien escribió. La hora de la
 // renovación va solo si el Worker la sabe, en la hora de la persona.
-function describirCapacidad(error) {
+export function describirCapacidad(error) {
   const { hoy, renueva, esperaMin, modelo, propiaFallo } = error;
   const titulo = modelo
     ? t(hoy ? 'capacidad.unaHoy' : 'capacidad.unaAhora', fichaDeModelo(modelo).nombre)

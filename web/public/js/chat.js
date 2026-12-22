@@ -24,6 +24,7 @@ import {
 } from './mensajes.js';
 import { abrirPanel, artefactosDe, cerrarPanel } from './artefactos.js';
 import { mandarConEnter, vozParaLeer } from './ajustes.js';
+import { pluginsParaPedir } from './plugins.js';
 // dialogos.js también importa de este módulo: solo se usa adentro de funciones, después del arranque.
 import { ponerModelo, ponerModeloDelChat } from './dialogos.js';
 
@@ -478,7 +479,7 @@ async function recibir(chat, m, envio, { modelo, origen, momento = false, alMost
   const inicio = performance.now();
   const pedido = {
     modelo, mensajes: mensajesParaPedir(chat, chat.mensajes.indexOf(m)), instrucciones: await instruccionesDe(chat),
-    signal: control.signal,
+    plugins: await pluginsParaPedir({ signal: control.signal }), signal: control.signal,
   };
   if (momento) estado.atomo.modo('eligiendo');
   let r = null;
@@ -653,13 +654,13 @@ async function modelosParaComparar(m) {
   return elegidos;
 }
 
-async function pedirColumna(chat, m, col, { mensajes, instrucciones, signal }) {
+async function pedirColumna(chat, m, col, { mensajes, instrucciones, plugins, signal }) {
   const inicio = performance.now();
   const pintar = () => {
     if (mostrando(chat)) pintarColumna(turnoDe(m.id), col);
   };
   try {
-    const r = await api.chat({ modelo: col.modelo, mensajes, instrucciones, signal });
+    const r = await api.chat({ modelo: col.modelo, mensajes, instrucciones, plugins, signal });
     if (!r.ok) {
       col.error = await leerError(r);
       return;
@@ -710,12 +711,13 @@ async function comparar(chat, m) {
     const i = chat.mensajes.indexOf(m);
     const mensajes = mensajesParaPedir(chat, i);
     const instrucciones = await instruccionesDe(chat);
+    const plugins = await pluginsParaPedir({ signal });
     if (signal.aborted) return;
     const comparacion = { columnas: modelos.map((modelo) => ({ id: nuevoId(), modelo, texto: '', pendiente: true })) };
     comparaciones.set(m.id, comparacion);
     repintar(chat, m);
     turnoDe(m.id)?.querySelector('.comparar')?.scrollIntoView({ block: 'nearest' });
-    await Promise.all(comparacion.columnas.map((col) => pedirColumna(chat, m, col, { mensajes, instrucciones, signal })));
+    await Promise.all(comparacion.columnas.map((col) => pedirColumna(chat, m, col, { mensajes, instrucciones, plugins, signal })));
   } finally {
     liberar(chat.id, envio);
     if (!mostrando(chat) && !enCurso.has(chat.id)) vivos.delete(chat.id);

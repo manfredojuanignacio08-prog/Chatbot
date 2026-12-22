@@ -3,6 +3,7 @@ import { catalogoPublico } from './modelos.js';
 import { manejarChat } from './chat.js';
 import { manejarCupo, manejarModelosPropios } from './extras.js';
 import { manejarComentario } from './comentarios.js';
+import { manejarPluginsGitHub } from './plugins.js';
 
 // Las tareas siguientes registran acá sus rutas: 'GET /api/modelos': fn(request, env, ctx)
 export const RUTAS = {
@@ -11,6 +12,7 @@ export const RUTAS = {
   'GET /api/cupo': manejarCupo,
   'GET /api/modelos-propios': manejarModelosPropios,
   'POST /api/comentario': manejarComentario,
+  'POST /api/plugins/github': manejarPluginsGitHub,
 };
 
 async function responderApi(request, env, ctx, pathname) {

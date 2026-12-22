@@ -28,6 +28,11 @@ function obtenerFlota() {
   flota.addEventListener('click', (ev) => {
     const boton = ev.target.closest('[data-accion]');
     if (!boton || boton.disabled) return;
+    // Un interruptor no cierra el menú: avisa y la persona puede tocar otro.
+    if (boton.hasAttribute('data-queda')) {
+      abierto?.alAlternar?.(boton.dataset.accion, boton);
+      return;
+    }
     terminar(boton.dataset.accion);
   });
   return flota;
@@ -118,6 +123,11 @@ function crearOpcion(item) {
   b.tabIndex = -1;
   b.setAttribute('role', item.marcado === undefined ? 'menuitem' : 'menuitemradio');
   if (item.marcado !== undefined) b.setAttribute('aria-checked', String(!!item.marcado));
+  if (item.interruptor !== undefined) {
+    b.setAttribute('role', 'menuitemcheckbox');
+    b.setAttribute('aria-checked', String(!!item.interruptor));
+    b.dataset.queda = '';
+  }
   if (item.peligro) b.classList.add('peligro');
   if (item.deshabilitado) b.disabled = true;
   if (item.color) {
@@ -147,6 +157,8 @@ function crearOpcion(item) {
     kbd.textContent = item.atajo;
     b.append(kbd);
   }
+  if (item.interruptor !== undefined) b.insertAdjacentHTML('beforeend', '<span class="sw"></span>');
+  if (item.alPie) b.classList.add('al-pie');
   if (item.marcado) b.insertAdjacentHTML('beforeend', `<span class="ok-m">${icono('ok')}</span>`);
   return b;
 }
@@ -169,6 +181,8 @@ function ubicar(boton, { arriba = false, derecha = false } = {}) {
 
 // items: [{ accion, texto, detalle?, icono?, color?, q?, marcado?, peligro?, deshabilitado?, atajo? }
 //         | { separador: true } | { titulo } | { nota: { titulo, texto } }]
+// Con interruptor (true o false) la opción prende y apaga sin cerrar el menú: se avisa con
+// opciones.alAlternar(accion, boton). Con alPie queda siempre a la vista, abajo del menú.
 // Devuelve la acción elegida, o null si se cerró sin elegir (Escape, clic afuera, Tab).
 // Tocar otra vez el botón que lo abrió lo cierra. opciones.devolverA: función que da a dónde
 // devolver el foco si el botón ya no está (por ejemplo, el mismo botón de una lista que se repintó).
@@ -214,7 +228,7 @@ export function abrirFormulario(boton, nodos, opciones = {}) {
 }
 
 function mostrar(boton, nodos, rol, {
-  arriba = false, derecha = false, ancho = 0, etiqueta, devolverA = null, formulario = false,
+  arriba = false, derecha = false, ancho = 0, etiqueta, devolverA = null, formulario = false, alAlternar = null,
 } = {}) {
   obtenerFlota();
   if (abierto?.boton === boton) {
@@ -230,7 +244,7 @@ function mostrar(boton, nodos, rol, {
   else flota.style.removeProperty('--ancho');
 
   return new Promise((resolver) => {
-    abierto = { boton, resolver, devolverA, formulario, arriba, derecha };
+    abierto = { boton, resolver, devolverA, formulario, alAlternar, arriba, derecha };
     boton.setAttribute('aria-haspopup', rol);
     boton.setAttribute('aria-expanded', 'true');
     // Con source, el botón queda como "invocador": tocarlo no cierra el menú por clic afuera.
@@ -322,8 +336,8 @@ function ocultarAviso() {
   else tLimpiar = setTimeout(() => el.replaceChildren(), MS_FUNDIDO);
 }
 
-// Un aviso corto abajo; con deshacer, suma el botón "Deshacer" y dura más.
-export function aviso(texto, { deshacer } = {}) {
+// Un aviso corto abajo; con deshacer suma el botón "Deshacer", o con accion { texto, hacer } el suyo, y dura más.
+export function aviso(texto, { deshacer, accion = deshacer && { texto: t('avisos.deshacer'), hacer: deshacer } } = {}) {
   const el = obtenerAviso();
   clearTimeout(tLimpiar);
   const span = document.createElement('span');
@@ -332,14 +346,14 @@ export function aviso(texto, { deshacer } = {}) {
   el.replaceChildren(span);
   moverFocoTrasAviso(origen);
   encima.foco = false;
-  msAviso = deshacer ? MS_AVISO_DESHACER : MS_AVISO;
-  if (deshacer) {
+  msAviso = accion ? MS_AVISO_DESHACER : MS_AVISO;
+  if (accion) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = t('avisos.deshacer');
+    b.textContent = accion.texto;
     b.addEventListener('click', () => {
       ocultarAviso();
-      deshacer();
+      accion.hacer();
     });
     el.append(b);
   }

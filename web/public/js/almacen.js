@@ -1,4 +1,4 @@
-// Almacén en el navegador: chats y proyectos de cada persona, en su propio IndexedDB.
+// Almacén en el navegador: chats, proyectos y plugins de cada persona, en su propio IndexedDB.
 // Si IndexedDB no está disponible (o falla al abrir) usa memoria con la misma interfaz.
 //
 // Chat: { id, proyectoId, titulo, fijado, noLeido, archivado, modelo ('auto' o el id elegido),
@@ -9,15 +9,23 @@
 // versión que no se ve. Un mensaje archivado lleva archivado: true. Los chats guardados antes de
 // estos campos se leen igual: listar y obtener completan modelo, anclado, artefactos, fijado,
 // noLeido y archivado.
+//
+// Plugin (desde la versión 2 de la base): los de GitHub y los propios se guardan enteros, { id, origen:
+// 'github' | 'propio', nombre, descripcion, instrucciones, ejemplos?, repo?, ruta?, licencia?, tipo?,
+// recortado?, instalado, activo, creado, actualizado }. De los del paquete solo se guarda si la persona
+// los desinstaló o los prendió: { id, origen: 'quantum', instalado, activo }.
 import { t } from './textos.js';
+import { enUnaLinea, limpiarTexto, MAX_DESCRIPCION, MAX_INSTRUCCIONES_PLUGIN, MAX_NOMBRE_PLUGIN, textoCompleto } from './skill.js';
 
 const NOMBRE_BD = 'quantum';
-const VERSION_BD = 1;
+const VERSION_BD = 2; // la 2 suma los plugins
 
 // Importar: tope de tamaño (se mira antes de leer el archivo) y de cantidad.
 export const MAX_BYTES_IMPORTAR = 20 * 1024 * 1024;
 const MAX_PROYECTOS = 1000;
 const MAX_CHATS = 20000;
+const MAX_PLUGINS_GUARDADOS = 500;
+const TIENDAS = ['proyectos', 'chats', 'plugins'];
 const MAX_PROFUNDIDAD = 64; // versiones dentro de versiones
 // Las instrucciones de un proyecto: el mismo tope que acepta el Worker (src/chat.js). La página del
 // proyecto lo usa también como maxlength de lo que se escribe.
@@ -107,7 +115,7 @@ function sinHuerfanos(chats, proyectosValidos) {
 
 // ---------- Soportes: IndexedDB y memoria ----------
 // Cada soporte ofrece: todos(tienda), uno(tienda, id), poner(tienda, obj), quitar(tienda, id),
-// vaciar() (todos los chats y proyectos), quitarProyecto(id) y sumar({ proyectos, chats }) ->
+// vaciar() (todo), quitarProyecto(id) y sumar({ proyectos, chats, plugins }) ->
 // conteos de lo añadido.
 
 function soporteIndexedDB(bd) {
@@ -116,21 +124,19 @@ function soporteIndexedDB(bd) {
     uno: (tienda, id) => transaccion(bd, tienda, 'readonly', (tx) => pedir(tx.objectStore(tienda).get(id))),
     poner: (tienda, obj) => transaccion(bd, tienda, 'readwrite', (tx) => pedir(tx.objectStore(tienda).put(obj))),
     quitar: (tienda, id) => transaccion(bd, tienda, 'readwrite', (tx) => pedir(tx.objectStore(tienda).delete(id))),
-    vaciar: () => transaccion(bd, ['proyectos', 'chats'], 'readwrite', (tx) => Promise.all([
-      pedir(tx.objectStore('proyectos').clear()), pedir(tx.objectStore('chats').clear()),
-    ])),
+    vaciar: () => transaccion(bd, TIENDAS, 'readwrite', (tx) => Promise.all(TIENDAS.map((x) => pedir(tx.objectStore(x).clear())))),
     quitarProyecto: (id) => transaccion(bd, ['proyectos', 'chats'], 'readwrite', async (tx) => {
       tx.objectStore('proyectos').delete(id);
       const chats = await pedir(tx.objectStore('chats').index('proyectoId').getAll(id));
       for (const c of chats) tx.objectStore('chats').put({ ...c, proyectoId: null });
     }),
     // Todo en una transacción: o entra lo nuevo entero o no entra nada.
-    sumar: ({ proyectos, chats }) => transaccion(bd, ['proyectos', 'chats'], 'readwrite', async (tx) => {
-      const conteo = { proyectos: 0, chats: 0, repetidos: { proyectos: 0, chats: 0 } };
+    sumar: ({ proyectos, chats, plugins }) => transaccion(bd, TIENDAS, 'readwrite', async (tx) => {
+      const conteo = { proyectos: 0, chats: 0, plugins: 0, repetidos: { proyectos: 0, chats: 0, plugins: 0 } };
       const existentes = await pedir(tx.objectStore('proyectos').getAllKeys());
       const validos = new Set([...existentes, ...proyectos.map((p) => p.id)]);
       const intentos = [];
-      for (const [tienda, lista] of [['proyectos', proyectos], ['chats', sinHuerfanos(chats, validos)]]) {
+      for (const [tienda, lista] of [['proyectos', proyectos], ['chats', sinHuerfanos(chats, validos)], ['plugins', plugins]]) {
         for (const obj of lista) {
           intentos.push(new Promise((resolver, rechazar) => {
             const peticion = tx.objectStore(tienda).add(obj);
@@ -152,24 +158,23 @@ function soporteIndexedDB(bd) {
 }
 
 function soporteMemoria() {
-  const tiendas = { proyectos: new Map(), chats: new Map() };
+  const tiendas = { proyectos: new Map(), chats: new Map(), plugins: new Map() };
   return {
     todos: async (tienda) => [...tiendas[tienda].values()].map((o) => structuredClone(o)),
     uno: async (tienda, id) => (tiendas[tienda].has(id) ? structuredClone(tiendas[tienda].get(id)) : undefined),
     poner: async (tienda, obj) => { tiendas[tienda].set(obj.id, structuredClone(obj)); },
     quitar: async (tienda, id) => { tiendas[tienda].delete(id); },
     vaciar: async () => {
-      tiendas.proyectos.clear();
-      tiendas.chats.clear();
+      for (const tienda of TIENDAS) tiendas[tienda].clear();
     },
     quitarProyecto: async (id) => {
       tiendas.proyectos.delete(id);
       for (const c of tiendas.chats.values()) if (c.proyectoId === id) c.proyectoId = null;
     },
-    sumar: async ({ proyectos, chats }) => {
-      const conteo = { proyectos: 0, chats: 0, repetidos: { proyectos: 0, chats: 0 } };
+    sumar: async ({ proyectos, chats, plugins }) => {
+      const conteo = { proyectos: 0, chats: 0, plugins: 0, repetidos: { proyectos: 0, chats: 0, plugins: 0 } };
       const validos = new Set([...tiendas.proyectos.keys(), ...proyectos.map((p) => p.id)]);
-      for (const [tienda, lista] of [['proyectos', proyectos], ['chats', sinHuerfanos(chats, validos)]]) {
+      for (const [tienda, lista] of [['proyectos', proyectos], ['chats', sinHuerfanos(chats, validos)], ['plugins', plugins]]) {
         for (const obj of lista) {
           if (tiendas[tienda].has(obj.id)) {
             conteo.repetidos[tienda] += 1;
@@ -199,6 +204,7 @@ function abrirIndexedDB() {
       if (!bd.objectStoreNames.contains('chats')) {
         bd.createObjectStore('chats', { keyPath: 'id' }).createIndex('proyectoId', 'proyectoId');
       }
+      if (!bd.objectStoreNames.contains('plugins')) bd.createObjectStore('plugins', { keyPath: 'id' });
     };
     peticion.onsuccess = () => {
       const bd = peticion.result;
@@ -276,6 +282,43 @@ const chatBien = (c) => esObjeto(c) && esId(c.id) && esTexto(c.titulo)
   && Array.isArray(c.mensajes) && c.mensajes.every((m) => mensajeBien(m)) && idsUnicos(c.mensajes)
   && opcional(c.artefactos, (lista) => Array.isArray(lista) && lista.every(artefactoBien));
 
+// Un plugin de una copia pudo escribirlo cualquiera: se revisa entero y pasan solo los campos que se
+// conocen (el repo arma un link a GitHub), sin caracteres escondidos. Llega siempre apagado: lo prende la
+// persona. El id dice de dónde es: así ninguno se hace pasar por uno del paquete.
+const ID_PLUGIN = /^[a-z0-9][a-z0-9-]{0,119}$/i;
+const REPO_PLUGIN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
+const PREFIJOS_PLUGIN = { propio: 'mio-', github: 'gh-' };
+const TIPOS_PLUGIN = new Set(['skill', 'comando']);
+
+function pluginBien(p) {
+  if (!esObjeto(p) || typeof p.id !== 'string' || !ID_PLUGIN.test(p.id)) return false;
+  if (!opcional(p.instalado, esBool) || !opcional(p.activo, esBool)) return false;
+  if (p.origen === 'quantum') return true;
+  return Object.hasOwn(PREFIJOS_PLUGIN, p.origen) && p.id.startsWith(PREFIJOS_PLUGIN[p.origen])
+    && (p.origen !== 'github' || (esTexto(p.repo) && REPO_PLUGIN.test(p.repo)))
+    && textoHasta(MAX_NOMBRE_PLUGIN)(p.nombre) && enUnaLinea(p.nombre, MAX_NOMBRE_PLUGIN) !== '' && opcional(p.descripcion, textoHasta(MAX_DESCRIPCION))
+    && esTexto(p.instrucciones) && limpiarTexto(p.instrucciones) !== '' && opcional(p.ejemplos, esTexto)
+    && textoCompleto(p).length <= MAX_INSTRUCCIONES_PLUGIN
+    && opcional(p.ruta, textoHasta(1000)) && opcional(p.licencia, textoHasta(80)) && opcional(p.recortado, esBool)
+    && opcional(p.creado, esNumero) && opcional(p.actualizado, esNumero);
+}
+
+function limpiarPlugin(p) {
+  const base = { id: p.id, origen: p.origen, instalado: p.instalado !== false, activo: false };
+  if (p.origen === 'quantum') return base;
+  Object.assign(base, {
+    nombre: enUnaLinea(p.nombre, MAX_NOMBRE_PLUGIN), descripcion: enUnaLinea(p.descripcion, MAX_DESCRIPCION),
+    instrucciones: limpiarTexto(p.instrucciones), creado: p.creado ?? 0, actualizado: p.actualizado ?? 0,
+  });
+  const ejemplos = limpiarTexto(p.ejemplos);
+  if (ejemplos) base.ejemplos = ejemplos;
+  if (p.recortado) base.recortado = true;
+  if (p.origen === 'github') {
+    Object.assign(base, { repo: p.repo, ruta: p.ruta ?? '', licencia: p.licencia ?? null, tipo: TIPOS_PLUGIN.has(p.tipo) ? p.tipo : 'skill' });
+  }
+  return base;
+}
+
 // Si un id viene más de una vez en el archivo, entra el primero y los otros se cuentan aparte.
 function sinDuplicados(lista) {
   const vistos = new Set();
@@ -302,14 +345,19 @@ async function leerImportacion(archivo) {
   if (!esObjeto(datos) || datos.version !== 1) fallar('version');
   const proyectos = datos.proyectos ?? [];
   const chats = datos.chats ?? [];
-  if (!Array.isArray(proyectos) || !Array.isArray(chats)) fallar('formato');
-  if (proyectos.length > MAX_PROYECTOS || chats.length > MAX_CHATS) fallar('demasiados');
-  if (!proyectos.every(proyectoBien) || !chats.every(chatBien)) fallar('formato');
+  const plugins = datos.plugins ?? []; // las copias de antes de los plugins no los traen
+  if (![proyectos, chats, plugins].every(Array.isArray)) fallar('formato');
+  if (proyectos.length > MAX_PROYECTOS || chats.length > MAX_CHATS || plugins.length > MAX_PLUGINS_GUARDADOS) fallar('demasiados');
+  if (!proyectos.every(proyectoBien) || !chats.every(chatBien) || !plugins.every(pluginBien)) fallar('formato');
   const [proyectosUnicos, proyectosDuplicados] = sinDuplicados(proyectos.map((p) => (
     p.nombre.length > MAX_NOMBRE ? { ...p, nombre: acortar(p.nombre) } : p)));
   const [chatsUnicos, chatsDuplicados] = sinDuplicados(chats.map((c) => (
     c.titulo.length > MAX_NOMBRE ? { ...c, titulo: acortar(c.titulo) } : c)));
-  return { proyectos: proyectosUnicos, chats: chatsUnicos, duplicados: { proyectos: proyectosDuplicados, chats: chatsDuplicados } };
+  const [pluginsUnicos, pluginsDuplicados] = sinDuplicados(plugins.map(limpiarPlugin));
+  return {
+    proyectos: proyectosUnicos, chats: chatsUnicos, plugins: pluginsUnicos,
+    duplicados: { proyectos: proyectosDuplicados, chats: chatsDuplicados, plugins: pluginsDuplicados },
+  };
 }
 
 function crearAlmacen(soporte, persistente) {
@@ -339,18 +387,23 @@ function crearAlmacen(soporte, persistente) {
       guardar: (chat) => soporte.poner('chats', chat),
       borrar: (id) => soporte.quitar('chats', id),
     },
-    // "Borrar todo" de Configuración: todos los chats y proyectos, en una sola transacción.
+    plugins: {
+      listar: async () => (await soporte.todos('plugins')).sort((a, b) => (a.creado || 0) - (b.creado || 0)),
+      guardar: (plugin) => soporte.poner('plugins', plugin),
+      borrar: (id) => soporte.quitar('plugins', id),
+    },
+    // "Borrar todo" de Configuración: chats, proyectos y plugins, en una sola transacción.
     borrarTodo: () => soporte.vaciar(),
     async exportar() {
-      const [proyectos, chats] = await Promise.all([soporte.todos('proyectos'), soporte.todos('chats')]);
-      return new Blob([JSON.stringify({ version: 1, proyectos, chats })], { type: 'application/json' });
+      const [proyectos, chats, plugins] = await Promise.all(TIENDAS.map((x) => soporte.todos(x)));
+      return new Blob([JSON.stringify({ version: 1, proyectos, chats, plugins })], { type: 'application/json' });
     },
-    // Suma lo del archivo sin pisar nada. Devuelve { proyectos, chats, repetidos, duplicados }:
+    // Suma lo del archivo sin pisar nada. Devuelve { proyectos, chats, plugins, repetidos, duplicados }:
     // lo que se sumó, lo que ya estaba (un id que ya existe se deja como está) y lo que venía más
-    // de una vez en el mismo archivo (entra la primera), estos dos como { proyectos, chats }.
+    // de una vez en el mismo archivo (entra la primera), estos dos como { proyectos, chats, plugins }.
     async importar(archivo) {
-      const { proyectos, chats, duplicados } = await leerImportacion(archivo);
-      return { ...(await soporte.sumar({ proyectos, chats })), duplicados };
+      const { duplicados, ...nuevo } = await leerImportacion(archivo);
+      return { ...(await soporte.sumar(nuevo)), duplicados };
     },
   };
 }

@@ -35,6 +35,12 @@ const chat = (id, extra = {}) => ({
   mensajes: [], creado: 1, actualizado: 1, ...extra,
 });
 
+// Los conteos de importar sin los de plugins (que tienen sus propias pruebas, al final).
+const sinPlugins = ({ plugins, repetidos: { plugins: r, ...repetidos }, duplicados: { plugins: d, ...duplicados }, ...resto }) => {
+  assert.deepEqual([plugins, r, d], [0, 0, 0]);
+  return { ...resto, repetidos, duplicados };
+};
+
 test('guarda y lista un chat', async () => {
   const r = await enPagina(async () => {
     const { abrirAlmacen } = await import('/js/almacen.js');
@@ -149,7 +155,7 @@ test('exportar e importar devuelve lo mismo', async () => {
   });
   assert.equal(r.tipo, 'application/json');
   assert.equal(r.version, 1);
-  assert.deepEqual(r.contados, { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 0 }, duplicados: { proyectos: 0, chats: 0 } });
+  assert.deepEqual(sinPlugins(r.contados), { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 0 }, duplicados: { proyectos: 0, chats: 0 } });
   assert.deepEqual(r.despues, r.antes);
 });
 
@@ -165,7 +171,7 @@ test('importar no pisa ids existentes', async () => {
     const titulos = Object.fromEntries((await a.chats.listar()).map((c) => [c.id, c.titulo]));
     return { contados, titulos };
   });
-  assert.deepEqual(r.contados, { proyectos: 0, chats: 1, repetidos: { proyectos: 0, chats: 1 }, duplicados: { proyectos: 0, chats: 0 } });
+  assert.deepEqual(sinPlugins(r.contados), { proyectos: 0, chats: 1, repetidos: { proyectos: 0, chats: 1 }, duplicados: { proyectos: 0, chats: 0 } });
   assert.deepEqual(r.titulos, { c: 'Local', d: 'Nuevo' });
 });
 
@@ -391,7 +397,7 @@ test('importar cuenta los repetidos sin pisarlos y un chat de un proyecto que no
     const chats = Object.fromEntries((await a.chats.listar()).map((c) => [c.id, c]));
     return { contados, proyecto: (await a.proyectos.listar())[0], chats };
   });
-  assert.deepEqual(r.contados, { proyectos: 0, chats: 2, repetidos: { proyectos: 1, chats: 1 }, duplicados: { proyectos: 0, chats: 0 } });
+  assert.deepEqual(sinPlugins(r.contados), { proyectos: 0, chats: 2, repetidos: { proyectos: 1, chats: 1 }, duplicados: { proyectos: 0, chats: 0 } });
   assert.equal(r.proyecto.nombre, 'Local');
   assert.equal(r.proyecto.instrucciones, 'mías');
   assert.equal(r.chats.c.titulo, 'Local');
@@ -468,7 +474,7 @@ test('importar cuenta aparte lo que ya estaba y lo que viene repetido dentro del
     })]));
     return { contados, proyecto: (await a.proyectos.listar()).map((p) => p.nombre) };
   });
-  assert.deepEqual(r.contados, { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 1 }, duplicados: { proyectos: 1, chats: 1 } });
+  assert.deepEqual(sinPlugins(r.contados), { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 1 }, duplicados: { proyectos: 1, chats: 1 } });
   assert.deepEqual(r.proyecto, ['P']);
 });
 
@@ -546,4 +552,113 @@ test('importar un título con un emoji en el corte lo recorta sin dejar medio em
     return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(c.titulo);
   });
   assert.equal(r, false);
+});
+
+// ---- plugins (Tarea 16) ----
+
+const plugin = (id, extra = {}) => ({
+  id, origen: 'propio', nombre: 'Mío', descripcion: 'Cuando quiero', instrucciones: 'Hacé esto.', instalado: true, activo: false,
+  creado: 1, actualizado: 1, ...extra,
+});
+
+test('pasar de la versión 1 a la 2 de la base conserva los chats y proyectos y suma los plugins', async () => {
+  const r = await enPagina(async ({ p }) => {
+    // La base como la dejó la app antes de los plugins.
+    await new Promise((ok, mal) => {
+      const pet = indexedDB.open('quantum', 1);
+      pet.onupgradeneeded = () => {
+        pet.result.createObjectStore('proyectos', { keyPath: 'id' });
+        pet.result.createObjectStore('chats', { keyPath: 'id' }).createIndex('proyectoId', 'proyectoId');
+      };
+      pet.onerror = () => mal(pet.error);
+      pet.onsuccess = () => {
+        const tx = pet.result.transaction(['proyectos', 'chats'], 'readwrite');
+        tx.objectStore('proyectos').put({ id: 'p', nombre: 'Viejo', instrucciones: 'corto', creado: 1, actualizado: 1 });
+        tx.objectStore('chats').put({ id: 'c', proyectoId: 'p', titulo: 'Guardado antes', mensajes: [{ id: 'm', rol: 'usuario', texto: 'hola' }], creado: 1, actualizado: 1 });
+        tx.oncomplete = () => { pet.result.close(); ok(); };
+      };
+    });
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const antes = { persistente: a.persistente, chats: await a.chats.listar({ proyectoId: 'p' }), proyectos: await a.proyectos.listar(), plugins: await a.plugins.listar() };
+    await a.plugins.guardar(p);
+    const otro = await abrirAlmacen(); // volver a abrirla no pierde nada
+    return { ...antes, despues: await otro.plugins.listar(), chatsDespues: (await otro.chats.listar()).length };
+  }, { arg: { p: plugin('mio-1') } });
+  assert.equal(r.persistente, true);
+  assert.deepEqual(r.chats.map((c) => [c.titulo, c.mensajes[0].texto]), [['Guardado antes', 'hola']]);
+  assert.deepEqual(r.proyectos.map((p) => [p.nombre, p.instrucciones]), [['Viejo', 'corto']]);
+  assert.deepEqual(r.plugins, []);
+  assert.deepEqual(r.despues, [plugin('mio-1')]);
+  assert.equal(r.chatsDespues, 1);
+});
+
+test('los plugins se guardan, se exportan, se importan apagados y borrar todo los saca; también en memoria', async () => {
+  for (const sinIndexedDB of [false, true]) {
+    const r = await enPagina(async ({ lista }) => {
+      const { abrirAlmacen } = await import('/js/almacen.js');
+      const a = await abrirAlmacen();
+      for (const p of lista) await a.plugins.guardar(p);
+      const copia = await a.exportar();
+      await a.borrarTodo();
+      const vacio = await a.plugins.listar();
+      const contados = await a.importar(copia);
+      const otraVez = await a.importar(copia);
+      await a.plugins.borrar('mio-1');
+      return { version: JSON.parse(await copia.text()).version, vacio, contados, otraVez, quedan: await a.plugins.listar() };
+    }, { sinIndexedDB, arg: { lista: [
+      plugin('mio-1'), plugin('gh-a-1', { origen: 'github', repo: 'ana/skills', ruta: 'a/SKILL.md', licencia: 'MIT', tipo: 'skill', activo: true }),
+      { id: 'tutor', origen: 'quantum', instalado: false, activo: false },
+    ] } });
+    assert.equal(r.version, 1);
+    assert.deepEqual(r.vacio, []);
+    assert.equal(r.contados.plugins, 3);
+    assert.equal(r.otraVez.plugins, 0);
+    assert.equal(r.otraVez.repetidos.plugins, 3);
+    const gh = r.quedan.find((p) => p.id === 'gh-a-1');
+    assert.equal(gh.repo, 'ana/skills');
+    assert.equal(gh.activo, false, 'un plugin importado nunca llega prendido');
+    assert.deepEqual(r.quedan.find((p) => p.id === 'tutor'), { id: 'tutor', origen: 'quantum', instalado: false, activo: false });
+  }
+});
+
+test('importar rechaza plugins con un formato inesperado y saca los campos que no conoce', async () => {
+  const malos = [
+    'x', [7], [plugin('')], [plugin('mio-a', { nombre: 7 })], [plugin('mio-a', { nombre: '  ' })], [plugin('mio-a', { nombre: 'n'.repeat(61) })],
+    [plugin('mio-a', { instrucciones: 'x'.repeat(12001) })], [plugin('mio-a', { instrucciones: '' })], [plugin('mio-a', { origen: 'malo' })],
+    [plugin('mio-a', { descripcion: 'x'.repeat(501) })], [plugin('mio-a', { instalado: 'si' })], [plugin('mio-a', { origen: 'github' })],
+    [plugin('gh-a', { origen: 'github', repo: 'ana/skills/../../x' })], [plugin('gh-a', { origen: 'github', repo: 'javascript:alert(1)//x' })],
+    [plugin('a b')], [plugin('mio-a', { ejemplos: 'x'.repeat(12001) })],
+    // Un id que no es de Quantum no puede pasar por uno del paquete, ni uno propio por uno de GitHub.
+    [plugin('tutor')], [plugin('gh-a')], [plugin('mio-a', { origen: 'github', repo: 'ana/skills' })],
+    [plugin('mio-a', { nombre: '\u200b\u3164' })], [plugin('mio-a', { instrucciones: '\u200b\u{e0041}' })], Array.from({ length: 501 }, (_, i) => plugin(`mio-${i}`)),
+  ];
+  const r = await enPagina(async ({ lista, bueno }) => {
+    const { abrirAlmacen, ErrorDeImportacion } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    const salidas = [];
+    for (const plugins of lista) {
+      try {
+        await a.importar(new Blob([JSON.stringify({ version: 1, proyectos: [{ id: 'p', nombre: 'P' }], chats: [], plugins })]));
+        salidas.push('entró');
+      } catch (e) { salidas.push(e instanceof ErrorDeImportacion ? 'rechazado' : String(e)); }
+    }
+    const nada = [await a.proyectos.listar(), await a.plugins.listar()];
+    await a.importar(new Blob([JSON.stringify({ version: 1, plugins: [bueno] })]));
+    return { salidas, nada, quedo: (await a.plugins.listar())[0] };
+  }, { arg: { lista: malos, bueno: plugin('mio-b', { html: '<img>', tipo: 'raro', url: 'https://malo.com' }) } });
+  assert.deepEqual(r.salidas, malos.map(() => 'rechazado'));
+  assert.deepEqual(r.nada, [[], []]);
+  assert.deepEqual(r.quedo, plugin('mio-b'));
+});
+
+test('lo invisible de un plugin importado se saca igual que al instalarlo', async () => {
+  const oculto = '\u200b\u202e\u3164\u{e0041}\u{e0101}';
+  const r = await enPagina(async ({ p }) => {
+    const { abrirAlmacen } = await import('/js/almacen.js');
+    const a = await abrirAlmacen();
+    await a.importar(new Blob([JSON.stringify({ version: 1, plugins: [p] })]));
+    return (await a.plugins.listar())[0];
+  }, { arg: { p: plugin('mio-x', { nombre: `Uno${oculto}\ndos`, descripcion: `d${oculto}e`, instrucciones: `vis${oculto}ible`, ejemplos: `ej${oculto}emplo` }) } });
+  assert.deepEqual([r.nombre, r.descripcion, r.instrucciones, r.ejemplos], ['Uno dos', 'd e', 'visible', 'ejemplo']);
 });
