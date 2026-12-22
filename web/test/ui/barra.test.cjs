@@ -447,7 +447,8 @@ test('la paleta encuentra un chat y lo abre con Enter; flechas y Escape', async 
     await pagina.keyboard.press('Control+k');
     await campo.fill('masa casera');
     await paleta.getByRole('option', { name: /Receta de empanadas/ }).waitFor();
-    assert.equal(await paleta.getByRole('option', { name: /Plan de estudio/ }).count(), 0);
+    // La receta ya estaba en la lista sin filtrar: se espera a que el filtro saque al otro chat.
+    await paleta.getByRole('option', { name: /Plan de estudio/ }).waitFor({ state: 'detached' });
     await campo.fill('empanadas');
     await paleta.getByRole('option', { name: /Receta de empanadas/ }).waitFor();
     assert.match(await activa(), /Receta de empanadas/);
