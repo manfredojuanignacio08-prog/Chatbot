@@ -283,6 +283,8 @@ Qué es Quantum y para qué sirve; qué IAs usa; límites diarios; qué se guard
 (navegador, links compartidos); que en el plan gratis de Gemini Google puede usar lo que
 se escribe; no pegar datos confidenciales; que la IA se puede equivocar; reglas de uso;
 cómo borrar todo. Aclaración: es un proyecto personal y no es asesoramiento legal.
+Edad mínima para usar Quantum: 18 años (decisión de Juan del 22/12/2026, porque lo exigen
+algunas de las empresas de IA). Se confirma en la Bienvenida y no se comprueba.
 
 ### 7.12 Diseño visual
 Aprobado por Juan el 9/12/2026: `web/DISENO.md` (tesis, marca, tokens y reglas) y la página

@@ -145,22 +145,69 @@ test('los links javascript: y otros esquemas se eliminan', async () => {
   assert.deepEqual(r.filter(Boolean), ['http://ok.com']);
 });
 
-test('solo se permiten imágenes https y data:image, con loading="lazy"', async () => {
+test('solo se cargan imágenes data:image, con loading="lazy"', async () => {
   const r = await enPagina(async () => {
     const { renderizarMarkdown } = await import('/js/markdown.js');
     const div = document.createElement('div');
     div.innerHTML = renderizarMarkdown('![a](https://ejemplo.com/a.png) ![b](http://ejemplo.com/b.png) ![c](data:image/png;base64,iVBORw0KGgo=) ![d](data:text/html;base64,AAAA) ![e](javascript:alert(1))');
     return [...div.querySelectorAll('img')].map((i) => ({ src: i.getAttribute('src'), lazy: i.getAttribute('loading') }));
   });
-  assert.deepEqual(r.map((i) => i.src), ['https://ejemplo.com/a.png', 'data:image/png;base64,iVBORw0KGgo=']);
+  assert.deepEqual(r.map((i) => i.src), ['data:image/png;base64,iVBORw0KGgo=']);
   for (const i of r) assert.equal(i.lazy, 'lazy');
+});
+
+test('una imagen de otro sitio se muestra como link seguro y no le pide nada a ese sitio', async () => {
+  const contexto = await navegador.newContext();
+  try {
+    const pagina = await contexto.newPage();
+    const errores = [];
+    const afuera = [];
+    pagina.on('console', (m) => { if (m.type() === 'error') errores.push(m.text()); });
+    pagina.on('request', (r) => { if (!r.url().startsWith(servidor.url)) afuera.push(r.url()); });
+    await pagina.goto(servidor.url + '/__prueba');
+    const r = await pagina.evaluate(async () => {
+      const { renderizarMarkdown } = await import('/js/markdown.js');
+      const div = document.createElement('div');
+      div.innerHTML = renderizarMarkdown([
+        '![Un <b>gato</b> "gris"](https://fotos.ejemplo/gato.png?a=1&b=2 "título")',
+        '![](https://fotos.ejemplo/sin-texto.png)',
+        '[![insignia](https://fotos.ejemplo/i.svg)](https://destino.ejemplo/)',
+        '[**![en negrita](https://fotos.ejemplo/n.svg)**](https://destino.ejemplo/n)',
+        '![peligro](javascript:alert(1))',
+        '![x](https://fotos.ejemplo/"onmouseover="window.pwned=1)',
+      ].join('\n\n'));
+      document.body.append(div);
+      await new Promise((ok) => { setTimeout(ok, 200); });
+      return {
+        img: div.querySelectorAll('img').length,
+        links: [...div.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.textContent, a.target, a.rel]),
+        parrafos: [...div.querySelectorAll('p')].map((p) => p.textContent),
+        raros: div.querySelectorAll('b, [onmouseover]').length,
+      };
+    });
+    assert.equal(r.img, 0);
+    assert.deepEqual(r.links.slice(0, 4).map(([href, texto]) => [href, texto]), [
+      ['https://fotos.ejemplo/gato.png?a=1&b=2', 'Un <b>gato</b> "gris"'],
+      ['https://fotos.ejemplo/sin-texto.png', 'Ver la imagen'],
+      ['https://destino.ejemplo/', 'insignia'],
+      ['https://destino.ejemplo/n', 'en negrita'],
+    ]);
+    for (const [, , destino, rel] of r.links) assert.deepEqual([destino, rel], ['_blank', 'noopener noreferrer']);
+    assert.equal(r.parrafos[4], 'peligro');
+    assert.ok(r.links.every(([href]) => href.startsWith('https://')));
+    assert.equal(r.raros, 0);
+    assert.deepEqual(afuera, []);
+    assert.deepEqual(errores, []);
+  } finally {
+    await contexto.close();
+  }
 });
 
 test('la salida no contiene atributos style', async () => {
   const r = await enPagina(async () => {
     const { renderizarMarkdown } = await import('/js/markdown.js');
     const div = document.createElement('div');
-    div.innerHTML = renderizarMarkdown('<p style="color:red">hola</p>\n\n<span style="x">y</span> ![a](https://e.com/a.png)\n\n```js\nlet a;\n```');
+    div.innerHTML = renderizarMarkdown('<p style="color:red">hola</p>\n\n<span style="x">y</span> ![a](data:image/png;base64,iVBORw0KGgo=)\n\n```js\nlet a;\n```');
     return { elementos: div.querySelectorAll('[style]').length, hayImagen: !!div.querySelector('img') };
   });
   assert.equal(r.elementos, 0);

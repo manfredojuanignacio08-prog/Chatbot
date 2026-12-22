@@ -15,6 +15,60 @@ test('lo que no es /api lo sirven los archivos estáticos', async () => {
   assert.equal(await r.text(), 'estatico');
 });
 
+const post = (ruta, cuerpo) => new Request(`https://q.test${ruta}`, {
+  method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' }, body: JSON.stringify(cuerpo),
+});
+const PEDIDOS = {
+  chat: () => post('/api/chat', { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'hola '.repeat(80) }] }),
+  comentario: () => post('/api/comentario', { tipo: 'general', texto: 'anda bien' }),
+  cupo: () => new Request('https://q.test/api/cupo', { headers: { 'cf-connecting-ip': '203.0.113.7' } }),
+};
+
+test('sin el secreto SAL no se responde, no se guarda nada y el error no dice por qué', async (t) => {
+  const anotado = [];
+  for (const m of ['log', 'info', 'warn', 'error']) t.mock.method(console, m, (...x) => anotado.push(x));
+  for (const SAL of [undefined, '', '  ']) {
+    for (const [nombre, armar] of Object.entries(PEDIDOS)) {
+      let pedidos = 0;
+      const env = crearEntorno({ SAL, fetchSimulado: async () => { pedidos += 1; return new Response('data: [DONE]\n\n'); } });
+      const r = await worker.fetch(armar(), env, {});
+      assert.equal(r.status, 500, nombre);
+      const texto = await r.text();
+      assert.deepEqual(JSON.parse(texto), { error: 'interno', mensaje: 'Algo falló en Quantum. Probá de nuevo en un rato.' });
+      assert.doesNotMatch(texto, /SAL|secreto/i);
+      assert.equal(pedidos, 0, `${nombre}: no se le pide nada a ninguna IA`);
+      for (const tabla of ['cupos', 'comentarios', 'presupuesto']) {
+        assert.equal((await env.DB.prepare(`SELECT COUNT(*) AS c FROM ${tabla}`).first()).c, 0, `${nombre}: ${tabla}`);
+      }
+    }
+  }
+  assert.deepEqual(anotado, []);
+});
+
+test('todo /api responde con nosniff: JSON, errores y el streaming del chat', async () => {
+  const env = () => crearEntorno({ fetchSimulado: async () => new Response('data: {"choices":[{"delta":{"content":"Hola"}}]}\n\ndata: [DONE]\n\n') });
+  const casos = {
+    modelos: [new Request('https://q.test/api/modelos'), 200],
+    cupo: [PEDIDOS.cupo(), 200],
+    comentario: [PEDIDOS.comentario(), 201],
+    chat: [PEDIDOS.chat(), 200],
+    'chat mal armado': [post('/api/chat', {}), 400],
+    'sin clave': [new Request('https://q.test/api/modelos-propios?proveedor=openai'), 400],
+    'ruta desconocida': [new Request('https://q.test/api/nada'), 404],
+  };
+  for (const [nombre, [pedido, estado]] of Object.entries(casos)) {
+    const r = await worker.fetch(pedido, env(), {});
+    assert.equal(r.status, estado, nombre);
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff', nombre);
+    if (nombre === 'chat') {
+      assert.equal(r.headers.get('content-type'), 'text/event-stream');
+      assert.match(await r.text(), /Hola/);
+    }
+  }
+  const sinSal = await worker.fetch(PEDIDOS.cupo(), crearEntorno({ SAL: undefined }), {});
+  assert.equal(sinSal.headers.get('x-content-type-options'), 'nosniff');
+});
+
 test('la D1 falsa imita la forma de D1', async () => {
   const db = crearD1Falsa();
   await db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, n TEXT)');

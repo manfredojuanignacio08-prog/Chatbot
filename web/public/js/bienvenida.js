@@ -1,11 +1,14 @@
 // La Bienvenida: el diálogo de la primera vez. Se cierra solo con "Empezar", que se habilita al
-// marcar que se leyeron los Términos y la Privacidad (se abren en otra pestaña, así el diálogo no se
-// pierde). Queda anotado en localStorage['quantum.acepto']; si el navegador no deja guardar, vale
-// mientras la pestaña esté abierta.
+// marcar la edad y que se leyeron los Términos y la Privacidad (se abren en otra pestaña, así el
+// diálogo no se pierde). En localStorage['quantum.acepto'] queda la fecha de los términos que se
+// aceptaron; si el navegador no deja guardar, vale mientras la pestaña esté abierta.
 import { t } from './textos.js';
 import { aviso } from './flotantes.js';
 
 const CLAVE = 'quantum.acepto';
+// La fecha de los últimos Términos y Privacidad que hay que aceptar. Se cambia solo con un cambio
+// importante: quien aceptó otros (o el '1' de antes) los vuelve a aceptar.
+const TERMINOS_DEL = '2026-12-22';
 // Los atajos de la app: atrás del diálogo no se ve lo que hacen.
 const ATAJOS = new Set(['b', 'k', 'o', ',', '/']);
 
@@ -13,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 
 function yaAcepto() {
   try {
-    return Boolean(localStorage.getItem(CLAVE));
+    return localStorage.getItem(CLAVE) === TERMINOS_DEL;
   } catch {
     return false;
   }
@@ -38,7 +41,7 @@ export function iniciarBienvenida() {
   casilla.addEventListener('change', () => { empezar.disabled = !casilla.checked; }, { signal });
   empezar.addEventListener('click', (ev) => {
     if (!casilla.checked) return;
-    try { localStorage.setItem(CLAVE, '1'); } catch { /* vale para esta pestaña */ }
+    try { localStorage.setItem(CLAVE, TERMINOS_DEL); } catch { /* vale para esta pestaña */ }
     const conTeclado = ev.detail === 0;
     terminar();
     // Tocando no: en el celular abriría el teclado.
@@ -58,7 +61,7 @@ export function iniciarBienvenida() {
   }, { signal, capture: true });
   // Si se acepta en otra pestaña, acá también.
   window.addEventListener('storage', (ev) => {
-    if (ev.key === CLAVE && ev.newValue) terminar();
+    if (ev.key === CLAVE && ev.newValue === TERMINOS_DEL) terminar();
   }, { signal });
 
   dialogo.showModal();

@@ -31,18 +31,18 @@
 </header>
 <main id="texto" class="p-texto">
   <h1>Cómo funciona Quantum</h1>
-  <p class="p-entrada">Quantum es un chat que reúne varias inteligencias artificiales, elige una para cada pedido y te dice por qué. Es gratis y no hace falta cuenta. Sirve para el día a día: código, textos, ideas, estudio y planes.</p>
+  <p class="p-entrada">Quantum es un chat que reúne varias inteligencias artificiales, elige una para cada pedido y te dice por qué. Es gratis, no hace falta cuenta y es para personas de 18 años o más. Sirve para el día a día: código, textos, ideas, estudio y planes.</p>
 
   <h2>Qué pasa cuando mandás un mensaje</h2>
   <ol class="p-pasos">
-    <li><b>Viaja al servidor de Quantum.</b> Van tu mensaje, los anteriores de ese chat y las instrucciones del proyecto, si tiene. Si el chat es muy largo, van los mensajes más recientes, hasta 48.000 caracteres.</li>
+    <li><b>Viaja al servidor de Quantum.</b> Van tu mensaje, todos los anteriores de ese chat y las instrucciones del proyecto, si tiene.</li>
     <li><b>Se elige la IA.</b> La elige Auto, o es la que marcaste vos.</li>
-    <li><b>La IA responde.</b> El servidor le manda el pedido y te pasa la respuesta a medida que llega.</li>
+    <li><b>La IA responde.</b> El servidor le manda el pedido y te pasa la respuesta a medida que llega. La IA recibe hasta 48.000 caracteres de mensajes: si el chat es más largo, quedan afuera los más viejos. Y si tu último mensaje solo ya pasa ese límite, la IA no recibe el principio.</li>
     <li><b>Queda en tu navegador.</b> El servidor de Quantum no guarda la conversación.</li>
   </ol>
 
   <h2>Cómo elige Auto</h2>
-  <p>Auto mira tu mensaje y decide de qué tipo es. Primero usa reglas simples: palabras como “código” o “compará”, o el largo del texto. Si no le queda claro, le manda los primeros 2.000 caracteres de tu mensaje a un modelo chico de Groq para que lo clasifique.</p>
+  <p>Auto mira tu mensaje y decide de qué tipo es. Primero usa reglas simples: palabras como “código” o “compará”, o el largo del texto. Si no le queda claro, le manda tu mensaje a un modelo chico de Groq para que lo clasifique.</p>
   <p>Cada tipo tiene su lista. Si la primera IA no responde, prueba con la que sigue:</p>
   <div class="p-grilla">
     <section class="p-tarjeta">
@@ -112,7 +112,7 @@
   <ul>
     <li><b>40 mensajes por día</b> con las IAs gratis. De esos, hasta 5 pueden ser con los modelos pesados: Kimi K2.7 Code, Kimi K2.6 y GLM 5.3.</li>
     <li>Reintentar gasta un mensaje. Comparar gasta uno por cada IA que suma.</li>
-    <li>Si ninguna IA responde, el mensaje no se descuenta.</li>
+    <li>Si todas las IAs fallan antes de empezar a responder, el mensaje no se descuenta. Si una empieza y se corta, o termina sin escribir nada, sí.</li>
     <li>El cupo se renueva a las 21:00 de Argentina (medianoche UTC).</li>
     <li>Se cuenta por conexión a internet: si varias personas usan la misma, pueden compartir el cupo.</li>
     <li>Los modelos pesados también tienen un tope diario entre todas las personas que usan Quantum. Cuando se termina, dicen “Sin cupo hoy”.</li>

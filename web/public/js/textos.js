@@ -80,17 +80,17 @@ export const TEXTOS = {
     privacidad: 'Privacidad',
   },
   // La Bienvenida (Tarea 17): el diálogo de la primera vez. Los links van en medio de la frase:
-  // "Leí y acepto los <Términos> y la <Política>."
+  // "Tengo 18 años o más, y leí y acepto los <Términos> y la <Política>."
   bienvenida: {
     titulo: 'Te damos la bienvenida a Quantum',
     resumen: 'Un chat que elige una IA gratis para cada cosa que necesitás.',
     autoTitulo: 'Auto elige por vos.',
     auto: 'Prueba entre varias IAs gratis y te dice por qué usó cada una.',
     chatsTitulo: 'Tus chats quedan en tu navegador.',
-    chats: 'Para responderte, cada mensaje viaja a la IA que contesta. No hace falta cuenta.',
+    chats: 'Para responderte, cada mensaje pasa por Quantum y llega a una o más empresas de IA. No hace falta cuenta.',
     sumarTitulo: 'Sumá lo tuyo.',
     sumar: 'Tus claves de IA, gratis o pagas, y plugins.',
-    acepto: 'Leí y acepto los',
+    acepto: 'Tengo 18 años o más, y leí y acepto los',
     terminos: 'Términos y condiciones',
     y: 'y la',
     privacidad: 'Política de privacidad',
@@ -337,6 +337,8 @@ export const TEXTOS = {
     tiempo: (segundos) => `${segundos} s`,
     tuClave: 'tu clave',
     noDeshacer: 'No se pudo deshacer',
+    // Las imágenes de otros sitios se muestran como link; este es el texto si no traen descripción.
+    verImagen: 'Ver la imagen',
   },
   mensaje: {
     editar: 'Editar',

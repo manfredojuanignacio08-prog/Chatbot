@@ -38,7 +38,7 @@
     <ul>
       <li>No hay cuentas: Quantum no te pide nombre, mail ni teléfono.</li>
       <li>Tus chats se guardan en tu navegador, no en el servidor de Quantum.</li>
-      <li>Para responderte, tus mensajes pasan por el servidor de Quantum y llegan a una empresa de IA.</li>
+      <li>Para responderte, tus mensajes pasan por el servidor de Quantum y llegan a una o más empresas de IA.</li>
       <li>Quantum no usa cookies, publicidad ni herramientas que midan lo que hacés.</li>
       <li>No pegues contraseñas, datos de otras personas ni nada confidencial.</li>
     </ul>
@@ -48,17 +48,17 @@
   <p>Tus chats, proyectos, plugins, claves y preferencias, como el tema, y que aceptaste los términos. Si borrás los datos del navegador, se pierden. Y cualquiera que use este mismo navegador los puede ver.</p>
 
   <h2>A dónde van tus mensajes</h2>
-  <p>Cuando mandás un mensaje, van al servidor de Quantum ese texto, los mensajes anteriores del chat y las instrucciones del proyecto y de los plugins activos. El servidor los reenvía a la IA que responde y no los guarda. Después, cada empresa los trata según su propia política, y puede hacerlo en otros países:</p>
+  <p>Cuando mandás un mensaje, van al servidor de Quantum ese texto, los mensajes anteriores del chat y las instrucciones del proyecto y de los plugins activos. El servidor los reenvía a una o más empresas de IA y no los guarda. Después, cada empresa los trata según su propia política, y puede hacerlo en otros países:</p>
   <ul>
-    <li><b>Groq.</b> Su documentación dice que por defecto no guarda lo que mandás ni lo que responde, salvo registros de hasta 30 días para resolver fallas o investigar abusos. <a href="https://console.groq.com/docs/your-data" rel="noopener noreferrer">Datos en Groq</a> y <a href="https://groq.com/privacy-policy" rel="noopener noreferrer">su política</a>.</li>
+    <li><b>Groq.</b> Su documentación dice que por defecto no guarda lo que mandás ni lo que responde, salvo registros de hasta 30 días para resolver fallas o investigar abusos, o más tiempo si la ley lo exige. <a href="https://console.groq.com/docs/your-data" rel="noopener noreferrer">Datos en Groq</a> y <a href="https://groq.com/privacy-policy" rel="noopener noreferrer">su política</a>.</li>
     <li><b>Google (Gemini).</b> En el plan gratis puede usar tus mensajes: mirá <a href="#gemini">más abajo</a>. <a href="https://policies.google.com/privacy" rel="noopener noreferrer">Política de Google</a>.</li>
-    <li><b>Cloudflare Workers AI.</b> Su documentación dice que no usa ese contenido para entrenar IAs y que lo procesa solo el tiempo necesario para responder. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" rel="noopener noreferrer">Datos en Workers AI</a> y <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener noreferrer">su política</a>.</li>
+    <li><b>Cloudflare Workers AI.</b> Su documentación dice que no usa ese contenido para entrenar IAs y que lo procesa solo el tiempo necesario para responder, salvo lo que tenga que analizar o guardar por obligaciones legales o de seguridad. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" rel="noopener noreferrer">Datos en Workers AI</a> y <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener noreferrer">su política</a>.</li>
   </ul>
-  <p>Con <b>Auto</b>, un mensaje puede llegar a más de una empresa. Si no está claro de qué tipo es, los primeros 2.000 caracteres van a Groq para clasificarlo. Y si una IA falla, se prueba con la siguiente. <b>Comparar</b> también lo manda a otras IAs. Si elegís una a mano, va solo a esa.</p>
-  <p>Con una <b>clave propia</b>, tus mensajes van al proveedor de esa clave: OpenAI, Anthropic, Google, xAI, DeepSeek, Moonshot, Z.ai, Alibaba, MiniMax, Mistral, Cohere, Perplexity, OpenRouter, NVIDIA, Groq, Cerebras, Together AI, Fireworks AI o Hugging Face. Con OpenRouter y Hugging Face, además, puede responder otra empresa a la que ellos le pasan el pedido.</p>
+  <p>Con <b>Auto</b>, un mensaje puede llegar a más de una empresa. Si no está claro de qué tipo es, primero va a Groq para clasificarlo: solo ese mensaje, no el resto del chat. Y si una IA falla, se prueba con la siguiente. <b>Comparar</b> también lo manda a otras IAs. Si elegís una a mano, va solo a esa.</p>
+  <p>Con una <b>clave propia</b>, tus mensajes van al proveedor de esa clave: OpenAI, Anthropic, Google, xAI, DeepSeek, Moonshot, Z.ai, Alibaba, MiniMax, Mistral, Cohere, Perplexity, OpenRouter, NVIDIA, Groq, Cerebras, Together AI, Fireworks AI o Hugging Face. Algunos, como OpenRouter, Hugging Face o Perplexity, pueden pasarle tu pedido a otra empresa para que responda.</p>
 
   <h2 id="gemini">El plan gratis de Gemini</h2>
-  <p>Las IAs gratis de Google funcionan con el plan gratis de su API. Según las <a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer">condiciones de la API de Gemini</a>, en ese plan Google puede usar lo que escribís y lo que responde la IA para mejorar sus productos, y puede haber personas que lo lean. Google pide no mandar ahí información sensible, confidencial ni personal.</p>
+  <p>Las IAs gratis de Google funcionan con el plan gratis de su API. Según las <a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer">condiciones de la API de Gemini</a>, en ese plan Google puede usar lo que escribís y lo que responde la IA para mejorar sus productos, y puede haber personas que lo lean. Google pide no mandar ahí información sensible, confidencial ni personal. Lo mismo pasa con tu propia clave de Google si no tiene la facturación activada.</p>
   <p>Si no querés que tu mensaje pase por Google, elegí a mano una IA que no sea Gemini. Auto y Comparar pueden usarlo.</p>
 
   <h2>Qué guarda el servidor de Quantum</h2>
@@ -70,7 +70,7 @@
     </div>
     <div>
       <dt>Tus comentarios</dt>
-      <dd>Si mandás uno: la fecha, el tipo, el motivo que marcaste y el texto. No va el chat ni el código del contador, así que no queda anotado quién lo mandó. Se aceptan hasta 10 comentarios por día.</dd>
+      <dd>Si mandás uno: la fecha, el tipo, el motivo que marcaste y el texto. No va el chat ni el código del contador. Igual, las dos anotaciones llevan la fecha: si ese día comentó una sola persona, se puede deducir qué código es el suyo. Se aceptan hasta 10 comentarios por día.</dd>
     </div>
     <div>
       <dt>Un total general</dt>
@@ -103,15 +103,15 @@
   <p>Esto borra lo que está en tu navegador. Lo que ya les llegó a las empresas de IA depende de sus políticas.</p>
 
   <h2>Tus derechos</h2>
-  <p>En Argentina, la <a href="https://www.argentina.gob.ar/normativa/nacional/ley-25326-64790/actualizacion" rel="noopener noreferrer">Ley 25.326 de Protección de los Datos Personales</a> te da derecho a pedir acceso a tus datos personales, y a que se corrijan, se actualicen o, cuando corresponda, se borren. En Quantum, lo que está en tu navegador lo manejás vos. En el servidor no hay nada con tu nombre, y por eso puede no haber forma de saber qué anotación es tuya.</p>
-  <p>Si querés que se borre un comentario, pedilo desde <b>Enviar comentarios</b> con el día y el texto que mandaste, para poder encontrarlo. No pongas datos personales. Por esa vía no podemos responderte, porque no sabemos quién escribe.</p>
+  <p>En Argentina, la <a href="https://www.argentina.gob.ar/normativa/nacional/ley-25326-64790/actualizacion" rel="noopener noreferrer">Ley 25.326 de Protección de los Datos Personales</a> te da derecho a pedir acceso a tus datos personales, y a que se corrijan, se actualicen o, cuando corresponda, se borren. En Quantum, lo que está en tu navegador lo manejás vos. En el servidor no hay nada con tu nombre, salvo que lo hayas escrito en un comentario, y por eso puede no haber forma de saber qué anotación es tuya.</p>
+  <p>Si querés que se borre un comentario, pedilo desde <b>Enviar comentarios</b> con el día, el tipo (sobre una respuesta, sobre un chat o general) y unas pocas palabras que ayuden a encontrarlo. Que no sean datos personales. El comentario se borra a mano, y tu pedido también. Puede quedar una copia unos días más en el respaldo automático de la base de datos, que Cloudflare guarda 7 días en su plan gratis y 30 en el pago. Por esa vía no podemos responderte, porque no sabemos quién escribe.</p>
   <p>La <a href="https://www.argentina.gob.ar/aaip/datospersonales" rel="noopener noreferrer">Agencia de Acceso a la Información Pública</a> es el órgano de control de esa ley y atiende las denuncias y los reclamos de quienes crean que no se respetaron sus derechos.</p>
 
-  <h2>Menores</h2>
-  <p>Quantum no está pensado para menores de 13 años. Además, Google pide tener 18 años o más para usar Gemini: si sos menor, elegí a mano otra IA.</p>
+  <h2>Edad mínima</h2>
+  <p>Quantum no es para menores de 18 años. La primera vez te pide confirmar que tenés 18 o más, pero no comprueba tu edad.</p>
 
   <h2>Cambios y contacto</h2>
-  <p>Si esta política cambia, cambia la fecha de arriba y lo contamos en Novedades, en Configuración. Para escribir, usá <b>Enviar comentarios</b>: en el chat, tocá tu cupo, abajo en la barra. El responsable de Quantum es Juan Ignacio Manfredo. Es un proyecto personal, y esta página no es asesoramiento legal.</p>
+  <p>Si esta política cambia, cambia la fecha de arriba y lo contamos en Novedades, en Configuración. Si el cambio es importante, Quantum te vuelve a pedir que aceptes. Para escribir, usá <b>Enviar comentarios</b>: en el chat, tocá tu cupo, abajo en la barra. El responsable de Quantum es Juan Ignacio Manfredo. Es un proyecto personal, y esta página no es asesoramiento legal.</p>
 </main>
 <footer class="p-pie">
   <nav aria-label="Páginas de Quantum">

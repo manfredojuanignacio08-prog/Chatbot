@@ -8,7 +8,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 const { iniciarServidor } = require('./servidor.cjs');
-const { nuevoContexto } = require('./ayudas.cjs');
+const { nuevoContexto, TERMINOS_DEL } = require('./ayudas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const PUBLICO = path.join(RAIZ, 'public');
@@ -116,7 +116,7 @@ test('la bienvenida aparece la primera vez y Empezar se habilita con la casilla'
   await abrir('/', async (pagina, { errores }) => {
     const dialogo = pagina.getByRole('dialog', { name: 'Te damos la bienvenida a Quantum' });
     await dialogo.waitFor();
-    const casilla = dialogo.getByRole('checkbox', { name: /Leí y acepto los Términos y condiciones y la Política de privacidad/ });
+    const casilla = dialogo.getByRole('checkbox', { name: /^Tengo 18 años o más, y leí y acepto los Términos y condiciones y la Política de privacidad\.$/ });
     const empezar = dialogo.getByRole('button', { name: 'Empezar' });
     assert.equal(await casilla.isChecked(), false);
     assert.equal(await empezar.isDisabled(), true);
@@ -125,6 +125,8 @@ test('la bienvenida aparece la primera vez y Empezar se habilita con la casilla'
     await casilla.uncheck();
     assert.equal(await empezar.isDisabled(), true);
     assert.equal(await pagina.evaluate(() => localStorage.getItem('quantum.acepto')), null, 'nada se guarda antes de Empezar');
+    assert.match(await dialogo.textContent(), /una o más empresas de IA/);
+    assert.equal(await dialogo.getByRole('checkbox').count(), 1);
     assert.deepEqual(errores, []);
   }, { aceptado: false });
 });
@@ -134,13 +136,31 @@ test('después de aceptar no vuelve a aparecer', async () => {
     await pagina.locator('#acepto').check();
     await pagina.locator('#b-empezar').click();
     await pagina.waitForFunction(() => !document.getElementById('bienvenida').open);
-    assert.ok(await pagina.evaluate(() => localStorage.getItem('quantum.acepto')));
+    assert.equal(await pagina.evaluate(() => localStorage.getItem('quantum.acepto')), TERMINOS_DEL);
     await pagina.locator('#texto').fill('hola');
     assert.equal(await pagina.locator('#mandar').isDisabled(), false);
     await pagina.reload();
     await listo(pagina);
     assert.equal(await abierta(pagina), false);
   }, { aceptado: false });
+});
+
+test('quien aceptó otros términos los vuelve a aceptar', async () => {
+  for (const vieja of ['1', '2026-12-01']) {
+    await abrir('/', async (pagina) => {
+      assert.equal(await abierta(pagina), true, vieja);
+      await pagina.locator('#acepto').check();
+      await pagina.locator('#b-empezar').click();
+      assert.equal(await pagina.evaluate(() => localStorage.getItem('quantum.acepto')), TERMINOS_DEL);
+    }, { aceptado: false, guardado: { 'quantum.acepto': vieja } });
+  }
+  // La fecha que se acepta es la de las páginas o una anterior (un arreglo menor no vuelve a preguntar).
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  for (const ruta of ['/terminos/', '/privacidad/']) {
+    const [, d, mes, a] = /Última actualización: (\d+) de ([a-z]+) de (\d+)/.exec(textoDe(ruta));
+    const deLaPagina = `${a}-${String(MESES.indexOf(mes) + 1).padStart(2, '0')}-${d.padStart(2, '0')}`;
+    assert.ok(TERMINOS_DEL <= deLaPagina, `${ruta}: ${deLaPagina}`);
+  }
 });
 
 test('Escape, tocar afuera y pedir cerrar el diálogo no saltean la bienvenida', async () => {
@@ -482,8 +502,46 @@ test('los límites que dicen las páginas son los del código', () => {
   const chat = fs.readFileSync(path.join(RAIZ, 'src', 'chat.js'), 'utf8');
   assert.match(chat, /maxCaracteres = 48000/);
   assert.match(como, /48\.000 caracteres/);
-  assert.match(fs.readFileSync(path.join(RAIZ, 'src', 'auto.js'), 'utf8'), /slice\(0, 2000\)/);
-  for (const ruta of ['/como-funciona/', '/privacidad/']) assert.match(textoDe(ruta), /2\.000 caracteres/, ruta);
+  // El recorte es del Worker: al servidor llega todo el chat.
+  assert.match(como, /Van tu mensaje, todos los anteriores de ese chat/);
+  assert.match(como, /La IA recibe hasta 48\.000 caracteres/);
+  assert.match(como, /la IA no recibe el principio/);
+});
+
+test('lo que se manda a clasificar es el mensaje entero: el recorte de auto.js nunca lo toca', async () => {
+  const { detectarIntencion } = await importar('src/auto.js');
+  const corte = Number(/slice\(0, (\d+)\)/.exec(fs.readFileSync(path.join(RAIZ, 'src', 'auto.js'), 'utf8'))[1]);
+  for (let n = 0; n <= corte + 500; n += 1) {
+    if (detectarIntencion('a'.repeat(n)) === null) assert.ok(n <= corte, `${n} letras`);
+  }
+  for (const ruta of ['/como-funciona/', '/privacidad/']) assert.doesNotMatch(textoDe(ruta), /2\.000/, ruta);
+});
+
+test('las páginas cuentan lo incómodo: varias empresas, cortes, intermediarios, fechas y respaldos', () => {
+  const como = textoDe('/como-funciona/');
+  const privacidad = textoDe('/privacidad/');
+  assert.match(privacidad, /llegan a una o más empresas de IA/);
+  assert.doesNotMatch(privacidad, /a una empresa de IA/);
+  assert.match(como, /fallan antes de empezar a responder, el mensaje no se descuenta/);
+  assert.match(como, /empieza y se corta, o termina sin escribir nada, sí/);
+  assert.match(privacidad, /como OpenRouter, Hugging Face o Perplexity/);
+  assert.match(privacidad, /si ese día comentó una sola persona/);
+  assert.doesNotMatch(privacidad, /el texto que mandaste/);
+  assert.match(privacidad, /se borra a mano, y tu pedido también/);
+  assert.match(privacidad, /7 días en su plan gratis y 30 en el pago/);
+  assert.match(privacidad, /o más tiempo si la ley lo exige/);
+  assert.match(privacidad, /obligaciones legales o de seguridad/);
+  assert.match(privacidad, /tu propia clave de Google si no tiene la facturación activada/);
+});
+
+test('la edad mínima es 18 en todos lados', () => {
+  assert.match(textoDe('/terminos/'), /Tenés que tener 18 años o más para usar Quantum/);
+  assert.match(textoDe('/privacidad/'), /no es para menores de 18 años/);
+  assert.match(textoDe('/privacidad/'), /no comprueba tu edad/);
+  const textos = fs.readFileSync(path.join(PUBLICO, 'js', 'textos.js'), 'utf8');
+  for (const texto of [...PAGINAS.map((p) => textoDe(p.ruta)), textos]) {
+    assert.doesNotMatch(texto, /\b1[3-7] años|menores de 1[3-7]|entre 1[3-7] y/);
+  }
 });
 
 test('Cómo funciona nombra todas las IAs gratis, dónde corren, las pesadas y las listas de Auto', () => {
@@ -535,7 +593,7 @@ test('las páginas dicen lo que no puede faltar y no publican datos de contacto'
   for (const texto of [terminos, privacidad]) {
     assert.match(texto, /Juan Ignacio Manfredo/);
     assert.match(texto, /no es asesoramiento legal/);
-    assert.match(texto, /13 años/);
+    assert.match(texto, /18 años/);
     assert.match(texto, /[Pp]lugin/);
   }
   assert.match(privacidad, /Ley 25\.326/);
