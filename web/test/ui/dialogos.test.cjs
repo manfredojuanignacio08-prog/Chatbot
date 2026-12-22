@@ -12,8 +12,7 @@ const { nuevoContexto } = require('./ayudas.cjs');
 
 const GPT20 = 'groq:openai/gpt-oss-20b';
 const GPT120 = 'groq:openai/gpt-oss-120b';
-const KIMI = 'cloudflare:@cf/moonshotai/kimi-k2.7-code';
-const CUPO = { mensaje: { usados: 3, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true };
+const CUPO = { mensaje: { usados: 3, limite: 40 } };
 const CLAVE = 'prueba-123';
 
 let servidor;
@@ -249,11 +248,11 @@ test('el selector muestra Auto, los modelos gratis y los que necesitan clave', a
     const gratis = items.slice(2, 2 + CATALOGO.modelos.length);
     assert.deepEqual(gratis.map((i) => i.texto), CATALOGO.modelos.map((m) => m.nombre));
     assert.ok(gratis.every((i) => i.rol === 'menuitemradio' && i.marcado === 'false'));
-    // Sin presupuesto de pesados: los pesados dicen "Sin cupo hoy" y no se pueden elegir.
     for (const [i, m] of CATALOGO.modelos.entries()) {
-      assert.equal(gratis[i].deshabilitado, m.pesado, m.nombre);
-      assert.equal(gratis[i].detalle, m.pesado ? 'Sin cupo hoy' : m.para, m.nombre);
+      assert.equal(gratis[i].deshabilitado, false, m.nombre);
+      assert.equal(gratis[i].detalle, m.para, m.nombre);
     }
+    assert.equal(gratis.length, 7);
     const resto = items.slice(2 + CATALOGO.modelos.length);
     assert.deepEqual(resto.map((i) => i.texto), ['Con tu clave', 'Agregá tu clave']);
     assert.equal(resto[1].rol, 'menuitem');
@@ -267,7 +266,7 @@ test('el selector muestra Auto, los modelos gratis y los que necesitan clave', a
     await pagina.waitForFunction(() => document.querySelector('#ajustes').open);
     assert.equal(await ajustes(pagina).getByRole('tab', { selected: true }).textContent(), 'Modelos y claves');
     assert.deepEqual(errores, []);
-  }, { cupo: { ...CUPO, pesadosDisponibles: false } });
+  });
 });
 
 test('el selector se maneja con el teclado: flechas, Enter y Escape', async () => {
@@ -983,7 +982,7 @@ test('la marca está en la misma clave que elige el Worker, con cualquier combin
   await abrirApp(async (pagina) => {
     for (const ids of [['openrouter', 'zai'], ['google', 'nvidia'], ['google', 'mistral'], [...ORDEN()].reverse()]) {
       await pagina.evaluate((c) => localStorage.setItem('quantum.claves', JSON.stringify(c)), Object.fromEntries(ids.map((id) => [id, CLAVE])));
-      const primera = armarCadena({ intencion: 'codigo', clavesPropias: new Set(ids), pesadosDisponibles: true }).cadena[0];
+      const primera = armarCadena({ intencion: 'codigo', clavesPropias: new Set(ids) }).cadena[0];
       await abrirAjustes(pagina, 'Modelos y claves');
       assert.deepEqual(await marcadas(pagina), primera.casa ? [] : [primera.proveedor], ids.join());
       await pagina.keyboard.press('Escape');
@@ -1486,5 +1485,54 @@ test('una IA gratis elegida a mano y sin lugar dice cuál es y ofrece Probar con
     await esperarRespuesta(pagina);
     assert.deepEqual(pedidos.map((p) => p.modelo), [GPT120, GPT20]);
     assert.equal((await pagina.locator('#hilo .ia-msg .cuerpo').textContent()).trim(), 'Con otra.');
+  });
+});
+
+// ---- las IAs de la casa que se retiraron ----
+
+test('las respuestas viejas de Kimi, DeepSeek y GLM 5.3 conservan nombre, color y proveedor, y el chat sigue en Auto', async () => {
+  const COLORES = { Google: '--ia-google', DeepSeek: '--ia-deepseek', Moonshot: '--ia-moonshot', 'Z.ai': '--ia-zai' };
+  const viejas = CATALOGO.retirados;
+  assert.equal(viejas.length, 6);
+  const mensajes = viejas.flatMap((m, i) => [
+    { id: `u${i}`, rol: 'usuario', texto: 'hola', fecha: 1 },
+    { id: `a${i}`, rol: 'asistente', texto: 'vieja', modelo: m.id, pedido: m.id, origen: 'manual', motivo: 'elegido a mano', fecha: 2 },
+  ]);
+  await abrirApp(async (pagina) => {
+    await pagina.evaluate(() => { location.hash = '#/chat/v'; });
+    await pagina.waitForFunction((n) => document.querySelectorAll('#hilo .ia-msg').length === n, viejas.length);
+    const vistas = await pagina.locator('#hilo .ia-msg').evaluateAll((els) => els.map((a) => ({
+      nombre: a.querySelector('.n-ia').textContent, color: a.style.getPropertyValue('--c'), meta: a.querySelector('.meta').textContent,
+    })));
+    for (const [i, m] of viejas.entries()) {
+      assert.equal(vistas[i].nombre, m.nombre);
+      assert.equal(vistas[i].color, `var(${COLORES[m.empresa]})`, m.nombre);
+      assert.ok(vistas[i].meta.includes(m.proveedor), vistas[i].meta);
+      assert.doesNotMatch(vistas[i].meta, /tu clave/);
+    }
+    assert.equal(await pagina.textContent('#modelo-texto'), 'Auto');
+    // Las reconoce sin la lista, y no confunde con ellas a ninguna que esté.
+    const malas = await pagina.evaluate(async ({ si, no }) => {
+      const { YA_RETIRADAS } = await import('/js/app.js');
+      return [...si.filter((id) => !YA_RETIRADAS.test(id)), ...no.filter((id) => YA_RETIRADAS.test(id))];
+    }, {
+      si: viejas.map((m) => m.id),
+      no: [...CATALOGO.modelos.map((m) => m.id), ...CATALOGO.proveedores.filter((p) => !p.casa).map((p) => `${p.id}:${p.recomendado}`)],
+    });
+    assert.deepEqual(malas, []);
+  }, { datos: { chats: [chat('v', 'Viejo', { modelo: viejas.at(-1).id, mensajes })] }, ajustes: { 'quantum.vista': 'detallada' } });
+});
+
+test('una IA gratis que dejó de estar disponible lo dice y ofrece Probar con otro', async () => {
+  const GLM = 'cloudflare:@cf/zai-org/glm-4.7-flash';
+  await abrirApp(async (pagina) => {
+    await simularChat(pagina, [error(410, { error: 'retirada', mensaje: 'x', modelo: GLM })]);
+    await pagina.locator('#ias .ia', { hasText: nombreDe(GLM) }).click();
+    await mandar(pagina, 'hola');
+    const caja = pagina.locator('#hilo .error-msg');
+    await caja.waitFor();
+    assert.equal(await caja.locator('.error-tit').textContent(), 'GLM 4.7 Flash ya no está disponible gratis.');
+    assert.equal(await caja.locator('.error-det').textContent(), 'La retiraron o la pasaron a un plan pago. No es por algo que hiciste, y este mensaje no se descontó de tu cupo. Podés probar con otra IA.');
+    assert.deepEqual(await caja.getByRole('button').allTextContents(), ['Probar con otro']);
   });
 });

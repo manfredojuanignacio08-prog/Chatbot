@@ -177,7 +177,9 @@ function crearPiensa(ficha) {
 function crearMeta(m, ficha) {
   const d = el('div', 'meta');
   d.append(el('span', null, ficha.nombre));
-  if (ficha.proveedor) d.append(el('span', null, ficha.casa ? ficha.proveedor : `${ficha.proveedor} · ${t('chat.tuClave')}`));
+  // m.donde: una IA de la casa que esta vez respondió desde su respaldo.
+  const proveedor = m.donde ? nombreDeProveedor(m.donde) : ficha.proveedor;
+  if (proveedor) d.append(el('span', null, ficha.casa ? proveedor : `${proveedor} · ${t('chat.tuClave')}`));
   if (Number.isFinite(m.ms)) d.append(el('span', null, t('chat.tiempo', segundos.format(Math.max(0.1, m.ms / 1000)))));
   return d;
 }
@@ -209,6 +211,7 @@ function describirError(error) {
       return [...describirCapacidad(error), [otro, ...(error.hoy ? [] : [reintentar]), claves]];
     }
     case 'cupo': return [error.mensaje || t('errores.cupo'), '', [['claves', t('errores.agregarClave')], otro]];
+    case 'retirada': return [t('retirada.titulo', fichaDeModelo(error.modelo).nombre), t('retirada.detalle'), [otro]];
     case 'clave': return [t('errores.clave', nombreDeProveedor(error.proveedor)), '', [['claves', t('errores.tusClaves'), error.proveedor]]];
     case 'entrada': return [t('errores.entrada'), error.mensaje, [otro]];
     case 'red': return [t('errores.red'), '', [reintentar, otro]];

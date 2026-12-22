@@ -164,9 +164,6 @@ function elegir(id, { nombre = '' } = {}) {
 
 // ---- selector de IA ----
 
-const sinPesados = () => Boolean(cupo) && (cupo.pesadosDisponibles === false
-  || (Number.isFinite(cupo.pesado?.usados) && cupo.pesado.usados >= cupo.pesado.limite));
-
 function itemsDelSelector() {
   // Cada opción lleva una acción estable, con el id del modelo y no su lugar en la lista: si la lista
   // se rearma con el menú abierto (llegaron los modelos de una clave), el foco sigue en la misma IA.
@@ -179,12 +176,9 @@ function itemsDelSelector() {
     texto: t('caja.auto'), detalle: t('selector.autoDetalle'), q: true, marcado: estado.modelo === 'auto',
   }, { id: 'auto' })];
   items.push({ titulo: t('selector.gratis') });
-  const pesadosNo = sinPesados();
   for (const m of estado.modelos) {
-    const sinCupo = Boolean(m.pesado) && pesadosNo;
     items.push(sumar(`casa:${m.id}`, {
-      texto: m.nombre, detalle: sinCupo ? t('selector.sinCupo') : m.para, color: colorDeEmpresa(m.empresa),
-      marcado: estado.modelo === m.id, deshabilitado: sinCupo,
+      texto: m.nombre, detalle: m.para, color: colorDeEmpresa(m.empresa), marcado: estado.modelo === m.id,
     }, { id: m.id }));
   }
   items.push({ titulo: t('selector.conClave') });
@@ -252,7 +246,6 @@ async function abrirSelector() {
   if (que.agregar) abrirAjustes('modelos');
   else if (que.revisar) abrirAjustes('modelos', { proveedor: que.revisar });
   else elegir(que.id, { nombre: que.nombre });
-  actualizarCupo(); // para la próxima: "Sin cupo hoy" al día
 }
 
 // ---- cupo: el anillo, el menú de la persona y "Agregá tu clave" en la caja ----

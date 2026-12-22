@@ -132,7 +132,6 @@ export const TEXTOS = {
     autoDetalle: 'Elige la mejor IA para cada tarea y te dice por qué',
     gratis: 'Gratis, sin clave',
     conClave: 'Con tu clave',
-    sinCupo: 'Sin cupo hoy',
     agregar: 'Agregá tu clave',
     // "OpenAI, Anthropic, Google y 16 más"
     agregarDetalle: (nombres, mas) => (mas > 0 ? `${nombres.join(', ')} y ${mas} más` : nombres.join(', ')),
@@ -424,6 +423,11 @@ export const TEXTOS = {
     renueva: (hora) => `Vuelve a haber lugar a las ${hora}, o antes.`,
     enUnRato: 'Probá de nuevo en un rato.',
     propia: 'Con tu propia clave podés seguir ahora.',
+  },
+  // Una IA gratis elegida a mano que su empresa sacó o pasó a un plan pago.
+  retirada: {
+    titulo: (nombre) => `${nombre} ya no está disponible gratis.`,
+    detalle: 'La retiraron o la pasaron a un plan pago. No es por algo que hiciste, y este mensaje no se descontó de tu cupo. Podés probar con otra IA.',
   },
   codigo: {
     copiar: 'Copiar',

@@ -68,7 +68,7 @@ const FIJOS = new Set(['id', 'rol', 'versiones', 'version', 'archivado', 'pendie
 // Los que la app escribe en una versión. Al pasar a otra versión se copian solo estos: una versión
 // puede venir de un archivo importado y no se le copia nada más (ni una clave __proto__).
 const CAMPOS_DE_VERSION = [
-  'texto', 'fecha', 'pedido', 'modelo', 'motivo', 'intencion', 'origen', 'razonamiento', 'casa', 'recortado',
+  'texto', 'fecha', 'pedido', 'modelo', 'motivo', 'intencion', 'origen', 'razonamiento', 'donde', 'casa', 'recortado',
   'cortado', 'detenido', 'error', 'ms', 'valoracion',
 ];
 const versionDe = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => !FIJOS.has(k)));
@@ -503,6 +503,7 @@ async function recibir(chat, m, envio, { modelo, origen, momento = false, alMost
   m.motivo = origen === 'reintento' ? t('chat.motivoReintento') : datos.motivo;
   if (datos.intencion) m.intencion = datos.intencion;
   if (!datos.casa) m.casa = false;
+  if (datos.donde) m.donde = datos.donde;
   if (datos.recortado) m.recortado = true;
   m.origen = origen;
   const ficha = fichaDeModelo(m.modelo);
@@ -633,8 +634,8 @@ function reintentar(chat, m) {
 
 // ---- comparar ----
 
-// Dos IAs más para comparar: de la cadena de Auto de esa intención, sin la que respondió ni las
-// pesadas si no queda cupo de pesadas; si faltan, de las otras cadenas. null: no queda cupo.
+// Dos IAs más para comparar: de la cadena de Auto de esa intención, sin la que respondió; si faltan,
+// de las otras cadenas. null: no queda cupo.
 async function modelosParaComparar(m) {
   const cadenas = estado.cadenas ?? {};
   const intencion = m.intencion || Object.keys(cadenas).find((k) => cadenas[k].includes(m.modelo)) || 'charla';
@@ -643,12 +644,10 @@ async function modelosParaComparar(m) {
   try { cupo = await api.cupo(); } catch { /* sin datos del cupo: el Worker igual lo controla */ }
   const libres = cupo ? Math.max(0, cupo.mensaje.limite - cupo.mensaje.usados) : 2;
   if (libres === 0) return null;
-  const sinPesados = Boolean(cupo) && (!cupo.pesadosDisponibles || cupo.pesado.usados >= cupo.pesado.limite);
   const elegidos = [];
   for (const id of orden) {
     if (elegidos.length >= Math.min(2, libres)) break;
-    const ficha = estado.modelos.find((x) => x.id === id);
-    if (!ficha || id === m.modelo || elegidos.includes(id) || (sinPesados && ficha.pesado)) continue;
+    if (id === m.modelo || elegidos.includes(id) || !estado.modelos.some((x) => x.id === id)) continue;
     elegidos.push(id);
   }
   return elegidos;
@@ -668,6 +667,7 @@ async function pedirColumna(chat, m, col, { mensajes, instrucciones, signal }) {
     const datos = datosDeRespuesta(r);
     col.modelo = datos.modelo || col.modelo;
     if (!datos.casa) col.casa = false;
+    if (datos.donde) col.donde = datos.donde;
     for await (const ev of leerEventos(r.body)) {
       if (ev.tipo === 'texto') col.texto += ev.texto;
       else if (ev.tipo === 'razonamiento') col.razonamiento = (col.razonamiento || '') + ev.texto;
@@ -734,6 +734,7 @@ function quedarme(chat, m, colId) {
   };
   if (col.razonamiento) campos.razonamiento = col.razonamiento;
   if (col.casa === false) campos.casa = false;
+  if (col.donde) campos.donde = col.donde;
   if (col.cortado) campos.cortado = true;
   nuevaVersion(chat, i, campos);
   callarSiSeFue(chat);

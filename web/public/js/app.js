@@ -51,10 +51,11 @@ export const estado = {
   proyectoNuevo: null, // id del proyecto de "Nuevo chat en <proyecto>": el chat que se cree es suyo
 };
 
-// Una IA gratis que ya no está. Todas las de "gemini:" se retiraron juntas: se sabe aunque /api/modelos no
-// haya llegado (ningún proveedor de clave propia se llama así: el de Google es "google").
+// Una IA gratis que ya no está. Las que ya se sabe se reconocen aunque /api/modelos no haya llegado
+// (una prueba las compara con RETIRADOS de src/modelos.js); ningún id de clave propia empieza así.
+export const YA_RETIRADAS = /^(gemini:|cloudflare:@cf\/(moonshotai\/kimi-k2\.|deepseek-ai\/deepseek-v4\.1|zai-org\/glm-5))/;
 export const esRetirada = (id) => typeof id === 'string'
-  && (id.startsWith('gemini:') || estado.retirados.some((m) => m.id === id));
+  && (YA_RETIRADAS.test(id) || estado.retirados.some((m) => m.id === id));
 
 const $ = (id) => document.getElementById(id);
 const angosta = matchMedia('(max-width: 720px)');

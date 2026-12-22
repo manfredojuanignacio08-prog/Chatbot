@@ -33,51 +33,39 @@ test('texto largo (>1200) es razonar; corto es charla; medio sin palabras es nul
 });
 
 test('cadena de charla', () => {
-  const r = armarCadena({ intencion: 'charla', clavesPropias: sinClaves, pesadosDisponibles: true });
-  assert.deepEqual(ids(r), ['groq:openai/gpt-oss-20b', 'groq:qwen/qwen3.8-27b', 'cloudflare:@cf/google/gemma-4-26b-a4b-it']);
+  const r = armarCadena({ intencion: 'charla', clavesPropias: sinClaves });
+  assert.deepEqual(ids(r), ['groq:openai/gpt-oss-20b', 'cloudflare:@cf/google/gemma-4-26b-a4b-it', 'cloudflare:@cf/zai-org/glm-4.7-flash']);
   assert.equal(r.motivo, 'para responder rápido');
   assert.deepEqual(r.cadena[0], { id: 'groq:openai/gpt-oss-20b', proveedor: 'groq', modelo: 'openai/gpt-oss-20b', casa: true });
 });
 
 test('cadena de razonar', () => {
-  const r = armarCadena({ intencion: 'razonar', clavesPropias: sinClaves, pesadosDisponibles: true });
-  assert.deepEqual(ids(r), ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017']);
+  const r = armarCadena({ intencion: 'razonar', clavesPropias: sinClaves });
+  assert.deepEqual(ids(r), ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'cloudflare:@cf/zai-org/glm-4.7-flash']);
   assert.equal(r.motivo, 'porque pide pensar más');
 });
 
 test('cadena de código sin claves propias', () => {
-  const r = armarCadena({ intencion: 'codigo', clavesPropias: sinClaves, pesadosDisponibles: true });
-  assert.deepEqual(ids(r), ['cloudflare:@cf/moonshotai/kimi-k2.7-code', 'groq:openai/gpt-oss-120b', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017']);
+  const r = armarCadena({ intencion: 'codigo', clavesPropias: sinClaves });
+  assert.deepEqual(ids(r), ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b', 'cloudflare:@cf/zai-org/glm-4.7-flash']);
   assert.equal(r.motivo, 'porque es código');
 });
 
 test('con clave propia de deepseek, código empieza por deepseek', () => {
-  const r = armarCadena({ intencion: 'codigo', clavesPropias: new Set(['deepseek']), pesadosDisponibles: true });
+  const r = armarCadena({ intencion: 'codigo', clavesPropias: new Set(['deepseek']) });
   assert.deepEqual(r.cadena[0], { id: 'deepseek:deepseek-flash', proveedor: 'deepseek', modelo: 'deepseek-flash', casa: false });
   assert.equal(r.cadena.length, 4);
 });
 
 test('respeta el orden de prioridad de proveedores propios', () => {
-  const r = armarCadena({ intencion: 'codigo', clavesPropias: new Set(['nvidia', 'openai']), pesadosDisponibles: true });
+  const r = armarCadena({ intencion: 'codigo', clavesPropias: new Set(['nvidia', 'openai']) });
   assert.equal(r.cadena[0].proveedor, 'openai');
 });
 
-test('sin pesados disponibles, Kimi no aparece', () => {
-  const r = armarCadena({ intencion: 'codigo', clavesPropias: sinClaves, pesadosDisponibles: false });
-  assert.ok(!ids(r).some((i) => i.includes('kimi')));
-  assert.equal(r.cadena.length, 2);
-});
-
-test('nunca se cuela un pesado de la casa sin pesadosDisponibles ni un id fuera del catálogo', () => {
-  const casa = new Map(CATALOGO.map((m) => [m.id, m]));
+test('ninguna cadena tiene un id fuera del catálogo', () => {
+  const casa = new Set(CATALOGO.map((m) => m.id));
   for (const intencion of ['codigo', 'razonar', 'charla']) {
-    for (const pesados of [true, false]) {
-      const r = armarCadena({ intencion, clavesPropias: sinClaves, pesadosDisponibles: pesados });
-      for (const c of r.cadena) {
-        assert.ok(casa.has(c.id), c.id);
-        if (!pesados) assert.equal(casa.get(c.id).pesado, false, c.id);
-      }
-    }
+    for (const id of ids(armarCadena({ intencion, clavesPropias: sinClaves }))) assert.ok(casa.has(id), id);
   }
 });
 

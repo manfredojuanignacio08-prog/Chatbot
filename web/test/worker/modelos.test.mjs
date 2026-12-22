@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import worker from '../../src/index.js';
 import { crearEntorno } from '../ayudas/entorno.mjs';
-import { CADENAS_AUTO, CATALOGO, PROVEEDORES, RETIRADOS } from '../../src/modelos.js';
+import { CADENAS_AUTO, CATALOGO, PROVEEDORES, RESPALDOS, RETIRADOS } from '../../src/modelos.js';
 import { armarCadena } from '../../src/auto.js';
 
 test('los ids son únicos y tienen la forma proveedor:modelo', () => {
@@ -22,8 +22,36 @@ test('todo modelo apunta a un proveedor de la casa', () => {
   }
 });
 
-test('pesado es true solo con neuronas >= 250', () => {
-  for (const m of CATALOGO) assert.equal(m.pesado, m.neuronas >= 250, m.id);
+test('las neuronas de cada modelo de Cloudflare salen de su precio para 1.500 tokens de entrada y 700 de salida', () => {
+  // Neuronas por millón de tokens [entrada, salida], leídas el 2026-12-22 en
+  // https://developers.cloudflare.com/workers-ai/platform/pricing/
+  const PRECIOS = {
+    '@cf/google/gemma-4-26b-a4b-it': [9091, 27273],
+    '@cf/mistralai/mistral-small-3.1-24b-instruct': [31876, 50488],
+    '@cf/meta/llama-4-scout-17b-16e-instruct': [24545, 77273],
+    '@cf/zai-org/glm-4.7-flash': [5500, 36400],
+    '@cf/openai/gpt-oss-20b': [18182, 27273],
+    '@cf/openai/gpt-oss-120b': [31818, 68182],
+  };
+  const deCloudflare = [
+    ...CATALOGO.filter((m) => m.proveedor === 'cloudflare').map((m) => [m.modelo, m.neuronas]),
+    ...Object.values(RESPALDOS).map((r) => [r.modelo, r.neuronas]),
+  ];
+  assert.deepEqual(deCloudflare.map(([id]) => id).sort(), Object.keys(PRECIOS).sort());
+  for (const [id, neuronas] of deCloudflare) {
+    const [entrada, salida] = PRECIOS[id];
+    assert.equal(neuronas, Math.ceil((1500 * entrada + 700 * salida) / 1e6), id);
+  }
+  for (const m of CATALOGO) if (m.proveedor === 'groq') assert.equal(m.neuronas, 0, m.id);
+});
+
+test('los dos GPT-OSS tienen respaldo en Cloudflare, sin ser modelos aparte', async () => {
+  assert.deepEqual(Object.entries(RESPALDOS).map(([id, r]) => [id, r.proveedor, r.modelo]), [
+    ['groq:openai/gpt-oss-20b', 'cloudflare', '@cf/openai/gpt-oss-20b'],
+    ['groq:openai/gpt-oss-120b', 'cloudflare', '@cf/openai/gpt-oss-120b'],
+  ]);
+  for (const id of Object.keys(RESPALDOS)) assert.ok(CATALOGO.some((m) => m.id === id), id);
+  assert.ok(!CATALOGO.some((m) => /^cloudflare:.*gpt-oss/.test(m.id)));
 });
 
 test('todo proveedor con clave propia tiene base https, linkClave https, desbloquea y recomendado', () => {
@@ -54,7 +82,7 @@ test('GET /api/modelos trae cadenas: la lista de Auto para cada intención, igua
   for (const [intencion, lista] of Object.entries(cadenas)) {
     assert.ok(Array.isArray(lista) && lista.length > 0, intencion);
     for (const id of lista) assert.ok(ids.has(id), `${intencion}: ${id}`);
-    const { cadena } = armarCadena({ intencion, clavesPropias: new Set(), pesadosDisponibles: true });
+    const { cadena } = armarCadena({ intencion, clavesPropias: new Set() });
     assert.deepEqual(lista, cadena.map((p) => p.id), intencion);
   }
 });
@@ -66,23 +94,28 @@ test('GET /api/modelos dice con qué claves propias prueba Auto los pedidos de c
   for (const id of propiosParaCodigo) {
     assert.equal(PROVEEDORES[id]?.casa, false, id);
     // Con solo esa clave, la cadena de código empieza por su modelo recomendado.
-    const { cadena } = armarCadena({ intencion: 'codigo', clavesPropias: new Set([id]), pesadosDisponibles: true });
+    const { cadena } = armarCadena({ intencion: 'codigo', clavesPropias: new Set([id]) });
     assert.equal(cadena[0].id, `${id}:${PROVEEDORES[id].recomendado}`, id);
     // En las otras intenciones, nunca.
     for (const intencion of ['charla', 'razonar']) {
-      assert.ok(armarCadena({ intencion, clavesPropias: new Set([id]), pesadosDisponibles: true }).cadena.every((p) => p.casa), intencion);
+      assert.ok(armarCadena({ intencion, clavesPropias: new Set([id]) }).cadena.every((p) => p.casa), intencion);
     }
   }
   // Las demás claves no entran en Auto.
   for (const [id, p] of Object.entries(PROVEEDORES)) {
     if (p.casa || propiosParaCodigo.includes(id)) continue;
-    const { cadena } = armarCadena({ intencion: 'codigo', clavesPropias: new Set([id]), pesadosDisponibles: true });
+    const { cadena } = armarCadena({ intencion: 'codigo', clavesPropias: new Set([id]) });
     assert.ok(cadena.every((paso) => paso.casa), id);
   }
 });
 
-test('las 10 IAs gratis andan en Groq y en Cloudflare: Google responde solo con la clave propia', () => {
-  assert.equal(CATALOGO.length, 10);
+test('las 7 IAs gratis andan en Groq y en Cloudflare: Google responde solo con la clave propia', () => {
+  assert.deepEqual(CATALOGO.map((m) => m.nombre), [
+    'GPT-OSS 20B', 'GPT-OSS 120B', 'Qwen 3.8', 'Gemma 4', 'Mistral Small 3.1', 'Llama 4 Scout', 'GLM 4.7 Flash',
+  ]);
+  // Los que Cloudflare retiró o cobra (2026-12-22). DeepSeek, Moonshot y Z.ai siguen con clave propia.
+  for (const m of CATALOGO) assert.doesNotMatch(m.id, /kimi|deepseek|glm-5/);
+  for (const id of ['deepseek', 'moonshot', 'zai']) assert.equal(PROVEEDORES[id].casa, false, id);
   assert.deepEqual([...new Set(CATALOGO.map((m) => m.proveedor))].sort(), ['cloudflare', 'groq']);
   const casa = Object.entries(PROVEEDORES).filter(([, p]) => p.casa).map(([id]) => id);
   assert.deepEqual(casa.sort(), ['cloudflare', 'groq']);
@@ -96,7 +129,10 @@ test('las 10 IAs gratis andan en Groq y en Cloudflare: Google responde solo con 
   assert.deepEqual(Object.values(PROVEEDORES).map((p) => p.secreto).filter(Boolean), ['GROQ_API_KEY']);
 });
 
-test('cada lista de Auto tiene 3 IAs distintas y termina en Cloudflare, por si falla Groq', () => {
+test('cada lista de Auto tiene 3 IAs distintas, empieza por un modelo distinto de Groq y termina en Cloudflare', () => {
+  const primeros = Object.values(CADENAS_AUTO).map((ids) => ids[0]);
+  assert.equal(new Set(primeros).size, 3);
+  for (const id of primeros) assert.match(id, /^groq:/);
   for (const [intencion, ids] of Object.entries(CADENAS_AUTO)) {
     assert.equal(new Set(ids).size, 3, intencion);
     assert.match(ids.at(-1), /^cloudflare:/, intencion);
@@ -110,6 +146,10 @@ test('GET /api/modelos cuenta qué IAs se retiraron, para que las respuestas vie
   assert.deepEqual(retirados.map((m) => [m.id, m.nombre, m.empresa]), [
     ['gemini:gemini-3.8-flash', 'Gemini 3.8 Flash', 'Google'],
     ['gemini:gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 'Google'],
+    ['cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017', 'DeepSeek V4.1 Flash', 'DeepSeek'],
+    ['cloudflare:@cf/moonshotai/kimi-k2.7-code', 'Kimi K2.7 Code', 'Moonshot'],
+    ['cloudflare:@cf/moonshotai/kimi-k2.6', 'Kimi K2.6', 'Moonshot'],
+    ['cloudflare:@cf/zai-org/glm-5.3', 'GLM 5.3', 'Z.ai'],
   ]);
   for (const m of retirados) assert.ok(!modelos.some((x) => x.id === m.id), m.id);
 });

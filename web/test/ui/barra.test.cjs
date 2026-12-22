@@ -13,7 +13,7 @@ const { iniciarServidor } = require('./servidor.cjs');
 const { nuevoContexto } = require('./ayudas.cjs');
 
 const GPT20 = 'groq:openai/gpt-oss-20b';
-const CUPO = { mensaje: { usados: 3, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true };
+const CUPO = { mensaje: { usados: 3, limite: 40 } };
 
 let servidor;
 let navegador;

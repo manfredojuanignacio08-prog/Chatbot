@@ -10,7 +10,7 @@ const { nuevoContexto } = require('./ayudas.cjs');
 
 const m = (proveedor, modelo, nombre, empresa, para) => ({
   id: `${proveedor}:${modelo}`, proveedor, modelo, nombre, empresa, para,
-  acepta: ['texto'], pesado: false, neuronas: 0,
+  acepta: ['texto'], neuronas: 0,
 });
 const MODELOS = {
   proveedores: [],
@@ -19,11 +19,9 @@ const MODELOS = {
     m('groq', 'openai/gpt-oss-120b', 'GPT-OSS 120B', 'OpenAI', 'Pensar más: análisis, planes, código'),
     m('groq', 'qwen/qwen3.8-27b', 'Qwen 3.8', 'Alibaba', 'Texto e imágenes'),
     m('cloudflare', 'gemma', 'Gemma 4', 'Google', 'Google abierto, liviano'),
-    m('cloudflare', 'deepseek', 'DeepSeek V4.1 Flash', 'DeepSeek', 'Razonar y programar'),
     m('cloudflare', 'mistral', 'Mistral Small 3.1', 'Mistral', 'Europeo, prolijo para escribir'),
     m('cloudflare', 'llama', 'Llama 4 Scout', 'Meta', 'Meta, texto e imágenes'),
-    m('cloudflare', 'kimi', 'Kimi K2.6', 'Moonshot', 'Tareas largas y complejas'),
-    m('cloudflare', 'glm', 'GLM 5.3', 'Z.ai', 'Código y agentes'),
+    m('cloudflare', 'glm', 'GLM 4.7 Flash', 'Z.ai', 'Rápido, en muchos idiomas'),
     m('otra', 'rara', 'Modelo Raro', 'Rara', 'De una empresa sin color propio'),
   ],
 };
@@ -52,7 +50,7 @@ async function abrirApp(fn, { ancho = 1280, alto = 860, contexto: opciones = {},
     pagina.on('pageerror', (err) => errores.push(err.message));
     await pagina.route('**/api/modelos', (ruta) => ruta.fulfill({ json: MODELOS }));
     await pagina.route('**/api/cupo', (ruta) => ruta.fulfill({
-      json: { mensaje: { usados: 0, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true },
+      json: { mensaje: { usados: 0, limite: 40 } },
     }));
     if (antes) await antes(pagina);
     await pagina.goto(servidor.url + '/');
@@ -677,7 +675,7 @@ test('el globo del átomo no mide la página en cada cuadro', async () => {
       contar(document.querySelector('#globo'), 'offsetWidth', HTMLElement.prototype);
       contar(document.querySelector('#lienzo'), 'clientWidth', Element.prototype);
     });
-    await pagina.locator('#ias .ia', { hasText: 'Kimi K2.6' }).hover();
+    await pagina.locator('#ias .ia', { hasText: 'GLM 4.7 Flash' }).hover();
     await pagina.waitForFunction(() => document.querySelector('#globo').classList.contains('ver'));
     await pagina.waitForTimeout(600); // decenas de cuadros con la IA resaltada
     assert.ok(await pagina.evaluate(() => window.__lecturas) <= 2, 'a lo sumo una medida al cambiar de IA');

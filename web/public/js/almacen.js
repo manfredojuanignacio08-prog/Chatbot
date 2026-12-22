@@ -231,7 +231,7 @@ const opcional = (v, prueba) => v === undefined || v === null || prueba(v);
 const CAMPOS_MENSAJE = {
   modelo: esTexto, motivo: esTexto, razonamiento: esTexto, pedido: esTexto, origen: esTexto, intencion: esTexto,
   valoracion: esTexto, fecha: esNumero, ms: esNumero, cortado: esBool, detenido: esBool, archivado: esBool,
-  casa: esBool, recortado: esBool, error: esObjeto,
+  donde: esTexto, casa: esBool, recortado: esBool, error: esObjeto,
 };
 
 function camposBien(obj) {

@@ -80,8 +80,12 @@ export function datosDeRespuesta(r) {
     motivo = ''; // mal codificado: mejor sin motivo que con basura
   }
   const intencion = r.headers.get('x-quantum-intencion');
+  const modelo = r.headers.get('x-quantum-modelo') || '';
+  // Dónde anduvo una IA de la casa, solo si no fue donde siempre (los GPT-OSS tienen respaldo en Cloudflare).
+  const donde = r.headers.get('x-quantum-proveedor') || '';
   return {
-    modelo: r.headers.get('x-quantum-modelo') || '',
+    modelo,
+    donde: donde === modelo.slice(0, modelo.indexOf(':')) ? '' : donde,
     motivo,
     intencion: ['charla', 'razonar', 'codigo'].includes(intencion) ? intencion : null,
     casa: r.headers.get('x-quantum-casa') !== '0',
@@ -90,12 +94,13 @@ export function datosDeRespuesta(r) {
 }
 
 // El error de una respuesta que no salió bien: { tipo, mensaje, proveedor?, limite?, usados?, estado }.
-// tipo: 'cupo' | 'capacidad' | 'clave' | 'proveedor' | 'entrada' | 'red' (lo demás cuenta como 'proveedor').
+// tipo: 'cupo' | 'capacidad' | 'retirada' | 'clave' | 'proveedor' | 'entrada' | 'red' (lo demás cuenta como 'proveedor').
 // Con 'capacidad' (las IAs gratis sin lugar): hoy, renueva? (fecha ISO), modelo? (el elegido a mano) y propiaFallo?.
+// Con 'retirada' (esa IA ya no está gratis): modelo.
 export async function leerError(r) {
   let datos = {};
   try { datos = await r.json(); } catch { /* el cuerpo no es JSON */ }
-  const tipos = ['cupo', 'capacidad', 'clave', 'proveedor', 'entrada'];
+  const tipos = ['cupo', 'capacidad', 'retirada', 'clave', 'proveedor', 'entrada'];
   const error = {
     tipo: tipos.includes(datos?.error) ? datos.error : 'proveedor',
     mensaje: typeof datos?.mensaje === 'string' ? datos.mensaje : '',
@@ -104,10 +109,10 @@ export async function leerError(r) {
   if (typeof datos?.proveedor === 'string') error.proveedor = datos.proveedor;
   if (Number.isFinite(datos?.limite)) error.limite = datos.limite;
   if (Number.isFinite(datos?.usados)) error.usados = datos.usados;
+  if (typeof datos?.modelo === 'string') error.modelo = datos.modelo;
   if (error.tipo === 'capacidad') {
     error.hoy = datos.hoy === true;
     if (typeof datos.renueva === 'string' && !Number.isNaN(Date.parse(datos.renueva))) error.renueva = datos.renueva;
-    if (typeof datos.modelo === 'string') error.modelo = datos.modelo;
     if (datos.propiaFallo === true) error.propiaFallo = true;
   }
   return error;

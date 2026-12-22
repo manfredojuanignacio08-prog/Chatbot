@@ -172,7 +172,7 @@ test('Workers AI: un error con status 404 y code 5007 igual da estado 0', async 
   );
 });
 
-test('cada error dice si es por falta de lugar (por hoy o por el momento), si no cuenta o si es una falla', async () => {
+test('cada error dice si es por falta de lugar (por hoy o por el momento), si la IA ya no está gratis, si no cuenta o si es una falla', async () => {
   const limiteDe = async (proveedor, estado, texto) => {
     const env = crearEntorno({ ai: { run: async () => { throw new Error(texto); } } });
     const fetchImpl = async () => new Response(texto, { status: estado });
@@ -188,10 +188,30 @@ test('cada error dice si es por falta de lugar (por hoy o por el momento), si no
   assert.equal(await limiteDe('cloudflare', 0, '3036: You have used up your daily free allocation of 10,000 neurons.'), 'dia');
   assert.equal(await limiteDe('cloudflare', 0, 'AiError: 3040: Capacity temporarily exceeded, please try again.'), 'momento');
   // No es falta de lugar, pero tampoco una IA caída: no entra en la cuenta.
-  assert.equal(await limiteDe('cloudflare', 0, '5035: This model requires a Workers Paid plan.'), 'no-cuenta');
-  assert.equal(await limiteDe('cloudflare', 0, '5028: x was deprecated on 2026-11-20.'), 'no-cuenta');
   assert.equal(await limiteDe('groq', 413, 'Request too large'), 'no-cuenta');
+  assert.equal(await limiteDe('cloudflare', 0, '3006: Request is too large'), 'no-cuenta');
+  // Ya no está gratis: la retiraron o la pasaron al plan pago.
+  assert.equal(await limiteDe('cloudflare', 0, '5035: This model requires a Workers Paid plan.'), 'retirada');
+  assert.equal(await limiteDe('cloudflare', 0, 'AiError: 5028: x was deprecated on 2026-11-20.'), 'retirada');
+  assert.equal(await limiteDe('groq', 404, 'The model `x` does not exist or you do not have access to it.'), 'retirada');
+  assert.equal(await limiteDe('groq', 400, 'The model `x` has been decommissioned'), 'retirada');
+  assert.equal(await limiteDe('groq', 400, 'otra cosa'), null);
   for (const [p, e, x] of [['groq', 500, 'x'], ['groq', 503, 'over capacity'], ['groq', 401, 'x'], ['cloudflare', 0, 'caído']]) {
     assert.equal(await limiteDe(p, e, x), null, `${p} ${e} ${x}`);
+  }
+});
+
+test('GLM 4.7 Flash va sin pensar: no puede mezclarlo con el texto ni gastar en eso el tope de la respuesta; los demás de Cloudflare no llevan nada extra', async () => {
+  const opcionesDe = async (modelo) => {
+    let opciones;
+    const env = crearEntorno({ ai: { run: async (_, o) => { opciones = o; return sse().body; } } });
+    await pedir({ proveedor: 'cloudflare', modelo, sistema: 's', mensajes, maxTokens: 2048, env });
+    return opciones;
+  };
+  const glm = await opcionesDe('@cf/zai-org/glm-4.7-flash');
+  assert.deepEqual(glm.chat_template_kwargs, { enable_thinking: false });
+  assert.equal(glm.max_tokens, 2048);
+  for (const modelo of ['@cf/google/gemma-4-26b-a4b-it', '@cf/openai/gpt-oss-20b', '@cf/openai/gpt-oss-120b', '@cf/mistralai/mistral-small-3.1-24b-instruct']) {
+    assert.deepEqual(Object.keys(await opcionesDe(modelo)).sort(), ['max_tokens', 'messages', 'stream'], modelo);
   }
 });

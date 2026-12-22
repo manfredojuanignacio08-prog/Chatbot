@@ -14,9 +14,8 @@ const GPT20 = 'groq:openai/gpt-oss-20b';
 const GPT120 = 'groq:openai/gpt-oss-120b';
 const QWEN = 'groq:qwen/qwen3.8-27b';
 const GEMMA = 'cloudflare:@cf/google/gemma-4-26b-a4b-it';
-const DEEPSEEK = 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017';
-const KIMI = 'cloudflare:@cf/moonshotai/kimi-k2.7-code';
-const CUPO = { mensaje: { usados: 3, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true };
+const GLM = 'cloudflare:@cf/zai-org/glm-4.7-flash';
+const CUPO = { mensaje: { usados: 3, limite: 40 } };
 
 let servidor;
 let navegador;
@@ -272,12 +271,12 @@ test('con reducir movimiento no hay momento Quantum, ni rayo, ni desenfoque: el 
 test('el motivo abre la cadena con la IA marcada', async () => {
   await abrirApp(async (pagina) => {
     await simularChat(pagina, [sse('Fijate la línea 4.', {
-      modelo: GPT120, motivo: 'porque es código · Kimi K2.7 Code no respondió', intencion: 'codigo',
+      modelo: GPT120, motivo: 'porque es código · Qwen 3.8 no respondió', intencion: 'codigo',
     })]);
     await mandar(pagina, 'tengo un error en mi código');
     await esperarRespuesta(pagina);
     const motivo = pagina.locator('#hilo .ia-msg .chip .motivo');
-    assert.equal(await motivo.textContent(), 'porque es código · Kimi K2.7 Code no respondió');
+    assert.equal(await motivo.textContent(), 'porque es código · Qwen 3.8 no respondió');
     await motivo.click();
     const flota = pagina.locator('#flota');
     await flota.waitFor();
@@ -287,7 +286,7 @@ test('el motivo abre la cadena con la IA marcada', async () => {
     assert.deepEqual(await flota.locator('.intenciones li').allTextContents(), ['Charla', 'Razonar', 'Código']);
     const eslabones = flota.locator('.cadena li');
     assert.equal(await eslabones.count(), 3);
-    assert.deepEqual(await flota.locator('.cadena li b').allTextContents(), ['Kimi K2.7 Code', 'GPT-OSS 120B', 'DeepSeek V4.1 Flash']);
+    assert.deepEqual(await flota.locator('.cadena li b').allTextContents(), ['Qwen 3.8', 'GPT-OSS 120B', 'GLM 4.7 Flash']);
     assert.equal(await flota.locator('.cadena li.elegida b').textContent(), 'GPT-OSS 120B');
     assert.match(await flota.locator('.cadena li.elegida').textContent(), /respondió esta/);
     assert.match(await eslabones.nth(0).textContent(), /no respondió/);
@@ -535,7 +534,7 @@ test('comparar muestra dos columnas y Quedarme con esta la guarda', async () => 
   await abrirApp(async (pagina, errores) => {
     const pedidos = await simularChat(pagina, (cuerpo) => {
       if (cuerpo.modelo === 'auto') return sse('La de Auto.', { modelo: GPT120, motivo: 'porque pide pensar más', intencion: 'razonar' });
-      const nombre = { [QWEN]: 'Qwen', [DEEPSEEK]: 'DeepSeek' }[cuerpo.modelo] || cuerpo.modelo;
+      const nombre = { [QWEN]: 'Qwen', [GLM]: 'GLM' }[cuerpo.modelo] || cuerpo.modelo;
       return sse(`Respuesta de ${nombre}.`, { modelo: cuerpo.modelo, motivo: 'elegido a mano', intencion: null });
     });
     await mandar(pagina, 'armame un plan para estudiar');
@@ -545,22 +544,22 @@ test('comparar muestra dos columnas y Quedarme con esta la guarda', async () => 
     await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col [data-accion="quedarme"]:not([hidden])').length === 2);
     assert.equal(await columnas.count(), 2);
     // Dos IAs más de la cadena de la intención, sin la que respondió; cada una es un pedido real.
-    assert.deepEqual(pedidos.slice(1).map((p) => p.modelo).sort(), [DEEPSEEK, QWEN].sort());
+    assert.deepEqual(pedidos.slice(1).map((p) => p.modelo).sort(), [GLM, QWEN].sort());
     for (const p of pedidos.slice(1)) assert.deepEqual(p.mensajes, [{ rol: 'usuario', texto: 'armame un plan para estudiar' }]);
-    assert.deepEqual((await columnas.locator('.n-ia').allTextContents()).sort(), ['DeepSeek V4.1 Flash', 'Qwen 3.8']);
-    await columnas.filter({ hasText: 'DeepSeek' }).getByRole('button', { name: 'Quedarme con esta' }).click();
+    assert.deepEqual((await columnas.locator('.n-ia').allTextContents()).sort(), ['GLM 4.7 Flash', 'Qwen 3.8']);
+    await columnas.filter({ hasText: 'GLM' }).getByRole('button', { name: 'Quedarme con esta' }).click();
     await pagina.waitForFunction(() => !document.querySelector('#hilo .comparar'));
-    assert.equal(await textoDe(pagina, '#hilo .ia-msg .cuerpo'), 'Respuesta de DeepSeek.');
-    assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'DeepSeek V4.1 Flash');
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .cuerpo'), 'Respuesta de GLM.');
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'GLM 4.7 Flash');
     assert.equal(await textoDe(pagina, '#hilo .ia-msg .ramas .n'), '2/2');
     const [chat] = await esperarGuardado(pagina, (c) => c[0]?.mensajes[1]?.versiones?.length === 2);
-    assert.equal(chat.mensajes[1].modelo, DEEPSEEK);
+    assert.equal(chat.mensajes[1].modelo, GLM);
     assert.equal(chat.mensajes[1].versiones[0].texto, 'La de Auto.');
     assert.deepEqual(errores, []);
   });
 });
 
-test('comparar completa con Qwen y lo que piensa queda aparte, nunca en el texto', async () => {
+test('comparar completa con las otras de la lista y lo que piensan queda aparte, nunca en el texto', async () => {
   await abrirApp(async (pagina) => {
     await simularChat(pagina, (cuerpo) => (cuerpo.modelo === 'auto'
       ? sse('Hola.')
@@ -569,23 +568,48 @@ test('comparar completa con Qwen y lo que piensa queda aparte, nunca en el texto
     await esperarRespuesta(pagina);
     await herramienta(pagina, 'Comparar con otras IAs').click();
     await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col [data-accion="quedarme"]:not([hidden])').length === 2);
-    assert.deepEqual((await textosDe(pagina, '#hilo .comparar .n-ia')).sort(), ['Gemma 4', 'Qwen 3.8']);
+    assert.deepEqual((await textosDe(pagina, '#hilo .comparar .n-ia')).sort(), ['GLM 4.7 Flash', 'Gemma 4']);
     for (const texto of await textosDe(pagina, '#hilo .comparar .cuerpo')) assert.equal(texto, 'Buenas.');
   });
 });
 
-test('comparar se saltea los modelos pesados sin cupo y completa con otra cadena', async () => {
+test('un GPT-OSS que respondió desde Cloudflare lo dice donde se ve el proveedor, y queda guardado', async () => {
+  const conDonde = (modelo, donde, extra = {}) => {
+    const r = sse('Hola.', { modelo, ...extra });
+    r.headers['x-quantum-proveedor'] = donde;
+    return r;
+  };
   await abrirApp(async (pagina) => {
-    const pedidos = await simularChat(pagina, (cuerpo) => (cuerpo.modelo === 'auto'
-      ? sse('Mirá.', { modelo: GPT120, motivo: 'porque es código', intencion: 'codigo' })
-      : sse('Otra.', { modelo: cuerpo.modelo, motivo: 'elegido a mano', intencion: null })));
-    await mandar(pagina, 'tengo un error en mi código');
+    await simularChat(pagina, (cuerpo, n) => [
+      conDonde(GPT20, 'cloudflare', { motivo: 'para responder rápido · desde Cloudflare, porque Groq no respondió' }),
+      conDonde(GPT20, 'groq'),
+    ][n] ?? conDonde(cuerpo.modelo, 'cloudflare', { motivo: 'elegido a mano', intencion: null }));
+    await pagina.getByRole('tab', { name: 'Detallada' }).click();
+    await mandar(pagina, 'hola');
     await esperarRespuesta(pagina);
-    await herramienta(pagina, 'Comparar con otras IAs').click();
-    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col [data-accion="quedarme"]:not([hidden])').length === 2);
-    assert.deepEqual(pedidos.slice(1).map((p) => p.modelo), [DEEPSEEK, QWEN]);
-    assert.ok(!pedidos.some((p) => p.modelo === KIMI));
-  }, { cupo: { ...CUPO, pesadosDisponibles: false } });
+    const meta = (n) => pagina.locator('#hilo .ia-msg').nth(n).locator('.meta').textContent();
+    // La misma IA, con el proveedor de verdad.
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'GPT-OSS 20B');
+    assert.match(await textoDe(pagina, '#hilo .ia-msg .chip .motivo'), /desde Cloudflare, porque Groq no respondió/);
+    assert.match(await meta(0), /Cloudflare Workers AI/);
+    assert.doesNotMatch(await meta(0), /Groq|tu clave/);
+    await mandar(pagina, 'otra');
+    await esperarRespuesta(pagina, 2);
+    assert.match(await meta(1), /Groq/);
+    const [chat] = await esperarGuardado(pagina, (c) => c[0]?.mensajes?.length === 4 && c[0].mensajes[3].texto);
+    assert.equal(chat.mensajes[1].donde, 'cloudflare');
+    assert.equal('donde' in chat.mensajes[3], false);
+    // Al reintentar, cada versión conserva dónde anduvo; al comparar, también.
+    await herramienta(pagina, 'Reintentar con otra IA', 1).click();
+    await pagina.locator('#flota').getByRole('menuitem', { name: 'GPT-OSS 120B' }).click();
+    await esperarRespuesta(pagina, 2);
+    assert.match(await meta(1), /Cloudflare Workers AI/);
+    await pagina.locator('#hilo .ia-msg').nth(1).getByRole('button', { name: 'Versión anterior' }).click();
+    assert.match(await meta(1), /Groq/);
+    await pagina.reload();
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .ia-msg .meta').length === 2 && document.querySelectorAll('#ias .ia').length > 0);
+    assert.match(await meta(0), /Cloudflare Workers AI/);
+  });
 });
 
 test('eliminar y Deshacer la devuelve', async () => {
@@ -909,7 +933,7 @@ test('doble clic en Comparar manda solo dos pedidos y Detener corta los dos', as
     await herramienta(pagina, 'Comparar con otras IAs').dblclick();
     await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col .cuerpo').length === 2);
     await pagina.waitForTimeout(400);
-    assert.deepEqual(columnas.map((c) => c.modelo).sort(), [DEEPSEEK, QWEN].sort());
+    assert.deepEqual(columnas.map((c) => c.modelo).sort(), [GLM, QWEN].sort());
     assert.equal(await pagina.getAttribute('#mandar', 'aria-label'), 'Detener');
     await pagina.getByRole('button', { name: 'Detener' }).click();
     await esperarRespuesta(pagina);

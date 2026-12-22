@@ -12,7 +12,7 @@ const { nuevoContexto, TERMINOS_DEL } = require('./ayudas.cjs');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
 const PUBLICO = path.join(RAIZ, 'public');
-const CUPO = { mensaje: { usados: 3, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true };
+const CUPO = { mensaje: { usados: 3, limite: 40 } };
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
   + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
@@ -491,13 +491,11 @@ const textoDe = (ruta) => archivoDe(ruta).replace(/<head>[\s\S]*?<\/head>/, '').
 const corto = (nombre) => nombre.replace(/\s*\(.*\)$/, '');
 
 test('los límites que dicen las páginas son los del código', () => {
-  const { mensaje, pesado, comentario } = cupo.LIMITES;
+  const { mensaje, comentario } = cupo.LIMITES;
   const como = textoDe('/como-funciona/');
   const terminos = textoDe('/terminos/');
   assert.match(como, new RegExp(`${mensaje} mensajes por día`));
   assert.match(terminos, new RegExp(`${mensaje} mensajes por día`));
-  assert.match(como, new RegExp(`hasta ${pesado} `));
-  assert.match(terminos, new RegExp(`hasta ${pesado} `));
   assert.match(textoDe('/privacidad/'), new RegExp(`${comentario} comentarios por día`));
   const chat = fs.readFileSync(path.join(RAIZ, 'src', 'chat.js'), 'utf8');
   assert.match(chat, /maxCaracteres = 48000/);
@@ -543,7 +541,7 @@ test('la edad mínima es 18 en todos lados', () => {
   }
 });
 
-test('Cómo funciona nombra todas las IAs gratis, dónde corren, las pesadas y las listas de Auto', () => {
+test('Cómo funciona nombra todas las IAs gratis, dónde corren y las listas de Auto', () => {
   const html = archivoDe('/como-funciona/');
   const texto = textoDe('/como-funciona/');
   assert.match(texto, new RegExp(`${modelos.CATALOGO.length} IAs gratis`));
@@ -557,8 +555,6 @@ test('Cómo funciona nombra todas las IAs gratis, dónde corren, las pesadas y l
   for (const [intencion, ids] of Object.entries(modelos.CADENAS_AUTO)) {
     assert.deepEqual(nombres(bloque(`auto-${intencion}`)), ids.map((id) => modelos.CATALOGO.find((m) => m.id === id).nombre), intencion);
   }
-  const pesados = modelos.CATALOGO.filter((m) => m.pesado).map((m) => m.nombre);
-  assert.ok(texto.includes(`${pesados.slice(0, -1).join(', ')} y ${pesados.at(-1)}`), pesados.join());
 });
 
 test('Privacidad nombra a todos los proveedores: los de la casa y los de clave propia', () => {
@@ -624,7 +620,23 @@ test('nada dice que Auto elige entre todas las IAs gratis: sus listas usan menos
 });
 
 test('las páginas cuentan que la capacidad gratis es de todas las personas juntas', () => {
-  assert.match(textoDe('/como-funciona/'), /límites, y son los mismos para todas las personas juntas\. Si se llenan, Quantum te avisa y ese mensaje no se descuenta\./);
+  assert.match(textoDe('/como-funciona/'), /Groq y Cloudflare ponen límites a las IAs gratis, y son los mismos para todas las personas juntas\. Si se llenan, Quantum te avisa y ese mensaje no se descuenta\./);
+  assert.match(textoDe('/terminos/'), /una capacidad que es una sola para todas las personas que usan Quantum: si se llena, puede que no respondan/);
+});
+
+test('no queda nada de los modelos pesados ni de las IAs que se retiraron', () => {
+  const textos = fs.readFileSync(path.join(PUBLICO, 'js', 'textos.js'), 'utf8');
+  for (const texto of [textos, ...PAGINAS.map((p) => textoDe(p.ruta))]) {
+    assert.doesNotMatch(texto, /pesad[oa]s?\b|Sin cupo hoy/);
+    for (const m of modelos.RETIRADOS) assert.ok(!texto.includes(m.nombre), m.nombre);
+  }
+});
+
+test('las páginas cuentan que los GPT-OSS pueden responder desde Cloudflare', () => {
+  const conRespaldo = Object.keys(modelos.RESPALDOS).map((id) => modelos.CATALOGO.find((m) => m.id === id).nombre).join(' y ');
+  assert.ok(textoDe('/como-funciona/').includes(`${conRespaldo} también funcionan en Cloudflare: si en Groq no hay lugar o falla, la misma IA te responde desde ahí`));
+  assert.ok(textoDe('/privacidad/').includes(`${conRespaldo} funcionan en las dos empresas: el mensaje va primero a Groq y, si ahí no hay lugar o falla, a Cloudflare`));
+  for (const ruta of ['/como-funciona/', '/privacidad/']) assert.doesNotMatch(textoDe(ruta), /va solo a esa/, ruta);
 });
 
 test('las dos tarjetas de IAs gratis ocupan todo el ancho en la compu y van una abajo de la otra en el celular', async () => {

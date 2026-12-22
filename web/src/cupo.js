@@ -1,9 +1,8 @@
 // Cupo diario por persona y presupuesto global de neuronas de Workers AI.
 // "comentario" cuenta los comentarios del día (POST /api/comentario) con el mismo código anónimo:
 // la fila del contador vive en cupos y el comentario, en su propia tabla, sin ese código.
-export const LIMITES = { mensaje: 40, pesado: 5, comentario: 10 };
+export const LIMITES = { mensaje: 40, comentario: 10 };
 export const PRESUPUESTO_NEURONAS = 9000;
-const NEURONAS_PESADO = 470;
 
 export function diaUTC(fecha = new Date()) {
   return fecha.toISOString().slice(0, 10);
@@ -61,16 +60,9 @@ export async function devolverNeuronas(db, { dia, neuronas }) {
 }
 
 export async function estadoCupo(db, { dia, quien }) {
-  const usadosDe = async (tipo) =>
-    (await db
-      .prepare('SELECT usados FROM cupos WHERE dia = ? AND quien = ? AND tipo = ?')
-      .bind(dia, quien, tipo)
-      .first('usados')) ?? 0;
-  const usadas =
-    (await db.prepare('SELECT neuronas FROM presupuesto WHERE dia = ?').bind(dia).first('neuronas')) ?? 0;
-  return {
-    mensaje: { usados: await usadosDe('mensaje'), limite: LIMITES.mensaje },
-    pesado: { usados: await usadosDe('pesado'), limite: LIMITES.pesado },
-    pesadosDisponibles: PRESUPUESTO_NEURONAS - usadas >= NEURONAS_PESADO,
-  };
+  const usados = (await db
+    .prepare('SELECT usados FROM cupos WHERE dia = ? AND quien = ? AND tipo = ?')
+    .bind(dia, quien, 'mensaje')
+    .first('usados')) ?? 0;
+  return { mensaje: { usados, limite: LIMITES.mensaje } };
 }

@@ -62,7 +62,7 @@ const MOTIVOS = {
   charla: 'para responder rápido',
 };
 
-export function armarCadena({ intencion, clavesPropias, pesadosDisponibles }) {
+export function armarCadena({ intencion, clavesPropias }) {
   const clave = Object.hasOwn(CADENAS_AUTO, intencion) ? intencion : 'charla';
   const ids = CADENAS_AUTO[clave];
   const motivo = MOTIVOS[clave];
@@ -76,7 +76,7 @@ export function armarCadena({ intencion, clavesPropias, pesadosDisponibles }) {
   }
   for (const id of ids) {
     const m = CATALOGO.find((x) => x.id === id);
-    if (!m || (m.pesado && !pesadosDisponibles)) continue;
+    if (!m) continue;
     cadena.push({ id: m.id, proveedor: m.proveedor, modelo: m.modelo, casa: true });
   }
   return { cadena, motivo };
