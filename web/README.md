@@ -111,7 +111,7 @@ Viven solo en Cloudflare. Nunca van en el código, en un commit ni en un chat. `
 |---|---|---|
 | `GROQ_API_KEY` | las IAs gratis de Groq | `npx wrangler secret put GROQ_API_KEY` |
 | `SAL` | convertir la dirección IP en un código que no se pueda revertir | el comando de abajo, que inventa uno y no lo muestra |
-| `GITHUB_TOKEN` (opcional) | revisar más repositorios de plugins por hora | `npx wrangler secret put GITHUB_TOKEN` |
+| `GITHUB_TOKEN` | agregar plugins desde GitHub. Sin él casi siempre falla: el límite de GitHub para pedidos sin identificar se comparte con otros sitios de Cloudflare | `npx wrangler secret put GITHUB_TOKEN` |
 
 ```bash
 node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))" | npx wrangler secret put SAL
