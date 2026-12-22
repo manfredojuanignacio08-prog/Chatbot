@@ -498,21 +498,43 @@ test('los límites que dicen las páginas son los del código', () => {
   assert.match(terminos, new RegExp(`${mensaje} mensajes por día`));
   assert.match(textoDe('/privacidad/'), new RegExp(`${comentario} comentarios por día`));
   const chat = fs.readFileSync(path.join(RAIZ, 'src', 'chat.js'), 'utf8');
-  assert.match(chat, /maxCaracteres = 48000/);
+  assert.match(chat, /MAX_CARACTERES = 48000/);
+  assert.match(chat, /MAX_MENSAJES = 200/);
   assert.match(como, /48\.000 caracteres/);
-  // El recorte es del Worker: al servidor llega todo el chat.
-  assert.match(como, /Van tu mensaje, todos los anteriores de ese chat/);
+  // El navegador manda el final del chat; el Worker usa hasta 200 mensajes y le pasa a la IA hasta 48.000 caracteres.
+  const viaja = /como mucho, los últimos 200 mensajes o 60\.000 caracteres/;
+  assert.match(como, viaja);
+  assert.match(textoDe('/privacidad/'), viaja);
+  assert.match(textoDe('/privacidad/'), /la IA recibe hasta 48\.000 caracteres/);
+  for (const ruta of ['/como-funciona/', '/privacidad/']) assert.doesNotMatch(textoDe(ruta), /todos los anteriores/, ruta);
   assert.match(como, /La IA recibe hasta 48\.000 caracteres/);
   assert.match(como, /la IA no recibe el principio/);
 });
 
-test('lo que se manda a clasificar es el mensaje entero: el recorte de auto.js nunca lo toca', async () => {
-  const { detectarIntencion } = await importar('src/auto.js');
-  const corte = Number(/slice\(0, (\d+)\)/.exec(fs.readFileSync(path.join(RAIZ, 'src', 'auto.js'), 'utf8'))[1]);
-  for (let n = 0; n <= corte + 500; n += 1) {
-    if (detectarIntencion('a'.repeat(n)) === null) assert.ok(n <= corte, `${n} letras`);
+test('Auto decide solo con reglas, y las páginas no hablan de otra IA que lea el mensaje', () => {
+  const auto = fs.readFileSync(path.join(RAIZ, 'src', 'auto.js'), 'utf8');
+  assert.doesNotMatch(auto, /fetch|await|https?:/, 'auto.js no le pide nada a nadie');
+  assert.match(textoDe('/como-funciona/'), /con reglas simples.*No le pregunta a ninguna IA/);
+  for (const ruta of ['/como-funciona/', '/privacidad/', '/terminos/']) assert.doesNotMatch(textoDe(ruta), /clasific|modelo chico/, ruta);
+});
+
+test('los topes que cuidan la capacidad de todas las personas están contados, con los números del código', () => {
+  const [como, terminos, privacidad] = PAGINAS.map((p) => textoDe(p.ruta));
+  const { simple } = JSON.parse(fs.readFileSync(path.join(RAIZ, 'wrangler.jsonc'), 'utf8')).ratelimits[0];
+  assert.equal(simple.period, 60);
+  assert.equal(cupo.PRESUPUESTO_NEURONAS / cupo.NEURONAS_POR_PERSONA, 6);
+  for (const texto of [como, terminos]) {
+    assert.ok(texto.includes(`${cupo.LIMITES.intento} pedidos por día a las IAs gratis`));
+    assert.ok(texto.includes(`${simple.limit} pedidos por minuto`));
+    assert.match(texto, /una sexta parte/);
   }
-  for (const ruta of ['/como-funciona/', '/privacidad/']) assert.doesNotMatch(textoDe(ruta), /2\.000/, ruta);
+  assert.match(como, /si tocás Detener antes de que empiece la respuesta/);
+  assert.ok(privacidad.includes(`más de ${simple.limit} pedidos por minuto`));
+  assert.match(privacidad, /le pasa ese mismo código al limitador de Cloudflare/);
+  // IPv6: la red, no la dirección entera.
+  assert.match(privacidad, /Si tu conexión usa IPv6, toma solo la primera mitad de la dirección, que identifica a tu red/);
+  assert.equal(cupo.redDe('2001:db8:1:2:3:4:5:6'), '2001:db8:1:2::/64');
+  assert.match(terminos, /las IAs gratis se pueden apagar por un tiempo/);
 });
 
 test('las páginas cuentan lo incómodo: varias empresas, cortes, intermediarios, fechas y respaldos', () => {
@@ -682,8 +704,8 @@ test('lo que dicen las páginas de los plugins es lo que hace el código', async
   assert.ok(terminos.includes(`hasta ${cupo.LIMITES.github} repositorios de GitHub por día`));
   assert.ok(privacidad.includes(`tu contador del día, que llega hasta ${cupo.LIMITES.github}`));
   // Los tres contadores de la base, ni más ni menos.
-  assert.deepEqual(Object.keys(cupo.LIMITES), ['mensaje', 'comentario', 'github']);
-  assert.match(privacidad, /qué se cuenta \(mensajes, comentarios o revisiones de repositorios de GitHub\)/);
+  assert.deepEqual(Object.keys(cupo.LIMITES), ['mensaje', 'intento', 'comentario', 'github']);
+  assert.match(privacidad, /qué se cuenta \(mensajes, pedidos a las IAs gratis, comentarios o revisiones de repositorios de GitHub\)/);
   // Lo que viaja, a quién le llega y lo que no.
   for (const texto of [como, privacidad]) assert.match(texto, /todos tus chats: su texto va (a la IA )?con cada mensaje/);
   assert.match(privacidad, /GitHub recibe el pedido del servidor de Quantum, no de vos/);
@@ -698,19 +720,26 @@ test('lo que dicen las páginas de los plugins es lo que hace el código', async
   assert.match(privacidad, /exportala antes: trae los chats, los proyectos y los plugins, pero no las claves/);
 });
 
-test('Privacidad dice todo lo que guarda el servidor, y que no se borra solo', () => {
+test('Privacidad dice todo lo que guarda el servidor, qué se borra solo y qué no', () => {
   // Si aparece otra tabla u otra columna, o una limpieza programada, hay que contarlo en la página.
   const esquema = fs.readFileSync(path.join(RAIZ, 'schema.sql'), 'utf8').replace(/--.*$/gm, '');
   const tablas = [...esquema.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\);/g)]
     .map(([, nombre, cuerpo]) => [nombre, [...cuerpo.matchAll(/(?:^|,)\s*([a-z]\w*) (?:TEXT|INTEGER)/g)].map(([, c]) => c)]);
   assert.deepEqual(tablas, [
     ['cupos', ['dia', 'quien', 'tipo', 'usados']],
-    ['presupuesto', ['dia', 'neuronas']],
+    ['presupuesto', ['dia', 'quien', 'neuronas']],
     ['comentarios', ['id', 'fecha', 'tipo', 'motivo', 'texto']],
   ]);
   const codigo = fs.readdirSync(path.join(RAIZ, 'src')).map((f) => fs.readFileSync(path.join(RAIZ, 'src', f), 'utf8')).join('\n');
-  assert.doesNotMatch(codigo, /DELETE FROM|scheduled|console\.(log|error|warn|info|debug)/);
-  assert.match(textoDe('/privacidad/'), /no se borran? sol[oa]s?/);
+  assert.doesNotMatch(codigo, /console\.(log|error|warn|info|debug)/);
+  const privacidad = textoDe('/privacidad/');
+  // La limpieza diaria: solo los contadores, después de los días que dice la página.
+  assert.deepEqual([...codigo.matchAll(/DELETE FROM (\S+)/g)].map(([, tabla]) => tabla), ['${tabla}']);
+  assert.match(codigo, /\['cupos', 'presupuesto'\]\.map\(\(tabla\) => db\.prepare\(`DELETE FROM/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(RAIZ, 'wrangler.jsonc'), 'utf8')).triggers.crons.length, 1);
+  assert.ok(privacidad.includes(`Los contadores se borran solos: una limpieza diaria saca los que tienen más de ${cupo.DIAS_DE_CONTADORES} días.`));
+  assert.match(privacidad, /Los comentarios no se borran solos/);
+  assert.match(privacidad, /con el mismo código, cuánto usaste de la capacidad de Cloudflare/);
 });
 
 test('las páginas dicen lo que no puede faltar y no publican datos de contacto', () => {
