@@ -1322,7 +1322,7 @@ test('una clave que se agrega o se borra en otra pestaña cambia las marcas, las
     await fila(pagina, 'xai').getByRole('button', { name: 'Agregar clave' }).click();
     await fila(pagina, 'xai').getByLabel('Clave de xAI').fill('a-medias');
     await poner({ deepseek: CLAVE, openai: 'prueba-456' });
-    await fila(pagina, 'openai').getByText('Guardada · anda, con 1 modelo').waitFor();
+    await fila(pagina, 'openai').getByText('Guardada · la clave es válida, con 1 modelo').waitFor();
     assert.deepEqual(await marcadas(pagina), ['openai']);
     assert.equal(await fila(pagina, 'xai').getByLabel('Clave de xAI').inputValue(), 'a-medias');
     await pagina.keyboard.press('Escape');

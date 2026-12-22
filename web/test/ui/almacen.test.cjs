@@ -156,6 +156,9 @@ test('exportar e importar devuelve lo mismo', async () => {
   assert.equal(r.tipo, 'application/json');
   assert.equal(r.version, 1);
   assert.deepEqual(sinPlugins(r.contados), { proyectos: 1, chats: 1, repetidos: { proyectos: 0, chats: 0 }, duplicados: { proyectos: 0, chats: 0 } });
+  // Lo importado es un guardado nuevo: cambia su rev y nada más.
+  assert.notEqual(r.despues.chats[0].rev, r.antes.chats[0].rev);
+  for (const x of [r.antes, r.despues]) delete x.chats[0].rev;
   assert.deepEqual(r.despues, r.antes);
 });
 
@@ -237,7 +240,8 @@ test('guarda versiones por mensaje, archivado y anclado tal cual, y obtener los 
     return { obtenido: await a.chats.obtener('r'), listado: (await a.chats.listar())[0], falta: await a.chats.obtener('no-existe') };
   }, { arg: conRamas() });
   // Al leer se completan los campos de la barra (Tarea 14) que este chat no tenía.
-  const esperado = { ...conRamas(), noLeido: false, archivado: false };
+  const esperado = { ...conRamas(), noLeido: false, archivado: false, rev: r.obtenido.rev };
+  assert.ok(Number.isSafeInteger(r.obtenido.rev));
   assert.deepEqual(r.obtenido, esperado);
   assert.deepEqual(r.listado, esperado);
   assert.equal(r.falta, null);
@@ -631,7 +635,7 @@ test('importar rechaza plugins con un formato inesperado y saca los campos que n
     [plugin('a b')], [plugin('mio-a', { ejemplos: 'x'.repeat(12001) })],
     // Un id que no es de Quantum no puede pasar por uno del paquete, ni uno propio por uno de GitHub.
     [plugin('tutor')], [plugin('gh-a')], [plugin('mio-a', { origen: 'github', repo: 'ana/skills' })],
-    [plugin('mio-a', { nombre: '\u200b\u3164' })], [plugin('mio-a', { instrucciones: '\u200b\u{e0041}' })], Array.from({ length: 501 }, (_, i) => plugin(`mio-${i}`)),
+    [plugin('mio-a', { nombre: '\u200b\u3164' })], [plugin('mio-a', { instrucciones: '\u200b\u{e0041}' })], Array.from({ length: 5001 }, (_, i) => plugin(`mio-${i}`)),
   ];
   const r = await enPagina(async ({ lista, bueno }) => {
     const { abrirAlmacen, ErrorDeImportacion } = await import('/js/almacen.js');

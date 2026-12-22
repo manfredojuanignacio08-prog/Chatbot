@@ -229,6 +229,10 @@ svg.i{width:18px;height:18px;flex:none}
 .error-det{font-size:var(--t-2);color:var(--texto-2)}
 .error-msg .acc{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 .error-col{font-size:var(--t-2);color:var(--peligro)}
+/* un chat que no se pudo guardar: queda arriba de la caja hasta que entre o se cierre */
+.sin-guardar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;max-width:72ch;margin:0 auto 10px;border-radius:var(--r-3);padding:10px 8px 10px 14px;font-size:var(--t-2);background:color-mix(in oklab,var(--peligro) 6%,var(--fondo));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--peligro) 32%,transparent)}
+.sin-guardar[hidden]{display:none}
+.sin-guardar p{flex:1 1 260px}
 
 /* archivado y anclado */
 .archivado{display:flex;align-items:center;gap:8px;font-size:var(--t-2);color:var(--texto-2);padding:6px 0 6px 18px}
@@ -249,7 +253,7 @@ svg.i{width:18px;height:18px;flex:none}
 .tarjeta .abrir svg.i{width:16px;height:16px}
 
 /* comparar: dos IAs más, lado a lado (una debajo de la otra en el celular) */
-.comparar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:6px 0 10px}
+.comparar{scroll-margin-top:60px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:6px 0 10px}
 .col{border-radius:16px;padding:12px 14px;background:var(--fondo);box-shadow:inset 0 0 0 1px var(--linea);display:grid;gap:8px;align-content:start}
 .col .chip,.col .piensa{margin:0}
 .col .cuerpo{font-size:14.5px}
@@ -602,7 +606,7 @@ a.boton{text-decoration:none}
 .flota .comentario :is(button,textarea):focus-visible{outline:2px solid var(--accion);outline-offset:2px}
 .flota .comentario .opciones-m button[aria-pressed="true"]:focus-visible{background:var(--accion)}
 
-/* ---- plugins (Tarea 16): tienda, diálogo, + con interruptores, comandos con /, pastillas y sugerencia ---- */
+/* ---- plugins: tienda, diálogo, + con interruptores, comandos con /, pastillas y sugerencia ---- */
 .plugs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
 .plug{display:grid;grid-template-rows:auto 1fr auto;gap:8px;border-radius:18px;padding:14px;background:var(--fondo);box-shadow:inset 0 0 0 1px var(--linea)}
 .plug:hover{box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--texto) 30%,var(--linea)),var(--sombra)}
@@ -619,7 +623,7 @@ a.boton{text-decoration:none}
 .instalar{margin-left:auto;display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border-radius:var(--r-pastilla);font-size:13.5px;font-weight:600;white-space:nowrap;box-shadow:inset 0 0 0 1px var(--linea);transition:background var(--d-1)}
 .instalar:hover{background:var(--superficie)}
 .instalar svg.i{width:14px;height:14px}
-.instalar.instalado{color:var(--exito);box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--exito) 40%,transparent)}
+.instalar.instalado{color:color-mix(in oklab,var(--exito) 84%,var(--texto));box-shadow:inset 0 0 0 1px color-mix(in oklab,var(--exito) 40%,transparent)}
 .plugs-vacio:not(:empty){padding:12px 2px}
 .terceros{margin-top:28px}
 .terceros h2{font-size:var(--t-4);font-weight:800}
@@ -757,7 +761,7 @@ a.boton{text-decoration:none}
   .pastilla-clave span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
 
-/* ---- Bienvenida (Tarea 17) ---- */
+/* ---- Bienvenida ---- */
 .bienvenida{width:min(500px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:hidden auto;overscroll-behavior:contain}
 .bv-luz{position:relative;height:112px;display:grid;place-items:center;overflow:hidden;border-bottom:1px solid var(--linea)}
 .bv-luz::before{content:"";position:absolute;width:240px;height:240px;border-radius:50%;background:var(--espectro);filter:blur(46px);opacity:.38;animation:orbita 9s linear infinite}

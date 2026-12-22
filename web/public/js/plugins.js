@@ -118,6 +118,28 @@ async function guardar(registro) {
   }
 }
 
+// Cambia si está instalado o prendido, sin pisar lo que dice: otra pestaña pudo editarlo. Si lo borró, no
+// vuelve (los del paquete no tienen registro hasta que se los toca).
+async function guardarEstado(p, cambios) {
+  guardados.set(p.id, registroDe(p, cambios));
+  try {
+    const quedo = await (await almacenDeLaApp()).plugins.cambiar(p.id, cambios, p.origen === 'quantum' ? registroDe(p, {}) : null);
+    if (quedo) {
+      const conOtroTexto = quedo.actualizado !== guardados.get(p.id)?.actualizado;
+      guardados.set(p.id, quedo);
+      if (conOtroTexto) armar();
+      return;
+    }
+    guardados.delete(p.id);
+    armar();
+    cambio();
+    aviso(t('plugins.borradoAfuera', p.nombre));
+  } catch (error) {
+    reportError(error);
+    aviso(t('plugins.noGuardado'));
+  }
+}
+
 // Lo que se guarda de un plugin de la lista: de los del paquete, solo su estado.
 function registroDe(p, cambios) {
   const base = p.origen === 'quantum' ? { id: p.id, origen: 'quantum', instalado: p.instalado, activo: p.activo } : guardados.get(p.id);
@@ -150,6 +172,18 @@ export function avisarJuntos(clave, lista) {
   if (porMotivo.size) aviso([...porMotivo].map(([motivo, nombres]) => t(`plugins.${clave}`, nombres, textoDelMotivo(motivo, nombres.length))).join(' '));
 }
 
+// Si otra pestaña tocó un plugin propio desde que se abrió para editar: 'cambio', 'borrado' o null.
+export async function cambioAfuera(p) {
+  let hay;
+  try {
+    hay = (await (await almacenDeLaApp()).plugins.listar()).find((x) => x.id === p.id);
+  } catch {
+    return null; // no se pudo leer: guardar lo va a decir
+  }
+  if (!hay) return 'borrado';
+  return ['nombre', 'descripcion', 'instrucciones', 'ejemplos'].some((k) => (hay[k] ?? '') !== (p[k] ?? '')) ? 'cambio' : null;
+}
+
 // Prende o apaga un plugin (sin decir cuál, lo contrario de como está). Devuelve cómo quedó.
 // avisar(texto, motivo): dónde se cuenta por qué no se pudo prender.
 export function alternar(id, prender, { avisar = (texto) => aviso(texto) } = {}) {
@@ -165,7 +199,7 @@ export function alternar(id, prender, { avisar = (texto) => aviso(texto) } = {})
       return false;
     }
     p.activo = si;
-    const guardado = guardar(registroDe(p, { activo: si }));
+    const guardado = guardarEstado(p, { activo: si });
     cambio({ soloActivos: true });
     await guardado;
     return si;
@@ -194,7 +228,7 @@ export function instalar(id) {
   return enCola(async () => {
     const p = pluginPorId(id);
     if (!p) return;
-    const guardado = guardar(registroDe(p, { instalado: true, activo: false }));
+    const guardado = guardarEstado(p, { instalado: true, activo: false });
     armar();
     cambio();
     await guardado;
@@ -212,7 +246,7 @@ export async function desinstalar(id) {
     nombre = p.nombre;
     antes = registroDe(p, {});
     if (p.origen === 'quantum') {
-      const guardado = guardar(registroDe(p, { instalado: false, activo: false }));
+      const guardado = guardarEstado(p, { instalado: false, activo: false });
       armar();
       cambio();
       await guardado;
@@ -259,7 +293,7 @@ function apagarSobrantes() {
       p.activo = false;
       cambio({ soloActivos: true });
       apagados.push([p.nombre, motivo]);
-      await guardar(registroDe(p, { activo: false }));
+      await guardarEstado(p, { activo: false });
     }
     avisarJuntos('quedoApagado', apagados);
   });
@@ -318,5 +352,6 @@ let listos = Promise.resolve();
 
 export function iniciarPlugins() {
   listos = enCola(cargar);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recargarPlugins(); });
+  // Otra pestaña cambió los plugins o borró todo (también llega al volver a esta).
+  window.addEventListener('quantum:pestana', ({ detail: { que } }) => { if (que === 'plugins' || que === 'todo') recargarPlugins(); });
 }

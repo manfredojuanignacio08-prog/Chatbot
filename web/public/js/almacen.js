@@ -10,23 +10,30 @@
 // estos campos se leen igual: listar y obtener completan modelo, anclado, artefactos, fijado,
 // noLeido y archivado.
 //
+// rev: cambia en cada guardado de un chat (los de antes no lo traen: vale 0). Quien guarda dice de qué
+// copia partió; si otra pestaña lo cambió en el medio, se unen las dos (unir.js), y si lo borró no se lo
+// vuelve a crear. Todo en una sola transacción. Después de cada cambio se avisa a las otras pestañas.
+//
 // Plugin (desde la versión 2 de la base): los de GitHub y los propios se guardan enteros, { id, origen:
 // 'github' | 'propio', nombre, descripcion, instrucciones, ejemplos?, repo?, ruta?, licencia?, tipo?,
 // recortado?, instalado, activo, creado, actualizado }. De los del paquete solo se guarda si la persona
 // los desinstaló o los prendió: { id, origen: 'quantum', instalado, activo }.
 import { t } from './textos.js';
+import { avisarPestanas } from './pestanas.js';
+import { unirChats } from './unir.js';
 import { enUnaLinea, limpiarTexto, MAX_DESCRIPCION, MAX_INSTRUCCIONES_PLUGIN, MAX_NOMBRE_PLUGIN, textoCompleto } from './skill.js';
 
 const NOMBRE_BD = 'quantum';
 const VERSION_BD = 2; // la 2 suma los plugins
 
 // Importar: tope de tamaño (se mira antes de leer el archivo) y de cantidad.
-export const MAX_BYTES_IMPORTAR = 20 * 1024 * 1024;
-const MAX_PROYECTOS = 1000;
-const MAX_CHATS = 20000;
-const MAX_PLUGINS_GUARDADOS = 500;
+// Exportar avisa si la copia lo pasa: así nadie borra todo confiando en un archivo que no va a entrar.
+export const MAX_BYTES_IMPORTAR = 200 * 1024 * 1024;
+const MAX_PROYECTOS = 20000;
+const MAX_CHATS = 200000;
+const MAX_PLUGINS_GUARDADOS = 5000;
 const TIENDAS = ['proyectos', 'chats', 'plugins'];
-const MAX_PROFUNDIDAD = 64; // versiones dentro de versiones
+const MAX_PROFUNDIDAD = 400; // versiones dentro de versiones
 // Las instrucciones de un proyecto: el mismo tope que acepta el Worker (src/chat.js). La página del
 // proyecto lo usa también como maxlength de lo que se escribe.
 export const MAX_INSTRUCCIONES = 4000;
@@ -82,6 +89,10 @@ function completarChat(chat) {
   };
 }
 
+const revDe = (chat) => (Number.isSafeInteger(chat?.rev) ? chat.rev : 0);
+// Con la hora, un mismo número es siempre el mismo guardado, también si en el medio se borró e importó.
+const revNuevo = (...copias) => Math.max(Date.now(), ...copias.map((c) => revDe(c) + 1));
+
 function ordenar(chats) {
   return chats.sort(
     (a, b) => Number(Boolean(b.fijado)) - Number(Boolean(a.fijado)) || (b.actualizado || 0) - (a.actualizado || 0),
@@ -114,21 +125,27 @@ function sinHuerfanos(chats, proyectosValidos) {
 }
 
 // ---------- Soportes: IndexedDB y memoria ----------
-// Cada soporte ofrece: todos(tienda), uno(tienda, id), poner(tienda, obj), quitar(tienda, id),
-// vaciar() (todo), quitarProyecto(id) y sumar({ proyectos, chats, plugins }) ->
-// conteos de lo añadido.
+// Cada soporte ofrece: todos(tienda), uno(tienda, id), poner(tienda, obj),
+// modificar(tienda, id, fn) (lee, y guarda lo que devuelva fn(lo que hay o null); undefined no toca nada y
+// null lo borra: nadie se mete en el medio), vaciar() (todo), quitarProyecto(id) y
+// sumar({ proyectos, chats, plugins }) -> conteos de lo añadido.
 
 function soporteIndexedDB(bd) {
   return {
     todos: (tienda) => transaccion(bd, tienda, 'readonly', (tx) => pedir(tx.objectStore(tienda).getAll())),
     uno: (tienda, id) => transaccion(bd, tienda, 'readonly', (tx) => pedir(tx.objectStore(tienda).get(id))),
     poner: (tienda, obj) => transaccion(bd, tienda, 'readwrite', (tx) => pedir(tx.objectStore(tienda).put(obj))),
-    quitar: (tienda, id) => transaccion(bd, tienda, 'readwrite', (tx) => pedir(tx.objectStore(tienda).delete(id))),
+    modificar: (tienda, id, fn) => transaccion(bd, tienda, 'readwrite', async (tx) => {
+      const lugar = tx.objectStore(tienda);
+      const nuevo = fn((await pedir(lugar.get(id))) ?? null);
+      if (nuevo === null) await pedir(lugar.delete(id));
+      else if (nuevo !== undefined) await pedir(lugar.put(nuevo));
+    }),
     vaciar: () => transaccion(bd, TIENDAS, 'readwrite', (tx) => Promise.all(TIENDAS.map((x) => pedir(tx.objectStore(x).clear())))),
     quitarProyecto: (id) => transaccion(bd, ['proyectos', 'chats'], 'readwrite', async (tx) => {
       tx.objectStore('proyectos').delete(id);
       const chats = await pedir(tx.objectStore('chats').index('proyectoId').getAll(id));
-      for (const c of chats) tx.objectStore('chats').put({ ...c, proyectoId: null });
+      for (const c of chats) tx.objectStore('chats').put({ ...c, proyectoId: null, rev: revNuevo(c) });
     }),
     // Todo en una transacción: o entra lo nuevo entero o no entra nada.
     sumar: ({ proyectos, chats, plugins }) => transaccion(bd, TIENDAS, 'readwrite', async (tx) => {
@@ -163,13 +180,17 @@ function soporteMemoria() {
     todos: async (tienda) => [...tiendas[tienda].values()].map((o) => structuredClone(o)),
     uno: async (tienda, id) => (tiendas[tienda].has(id) ? structuredClone(tiendas[tienda].get(id)) : undefined),
     poner: async (tienda, obj) => { tiendas[tienda].set(obj.id, structuredClone(obj)); },
-    quitar: async (tienda, id) => { tiendas[tienda].delete(id); },
+    modificar: async (tienda, id, fn) => {
+      const nuevo = fn(tiendas[tienda].has(id) ? structuredClone(tiendas[tienda].get(id)) : null);
+      if (nuevo === null) tiendas[tienda].delete(id);
+      else if (nuevo !== undefined) tiendas[tienda].set(id, structuredClone(nuevo));
+    },
     vaciar: async () => {
       for (const tienda of TIENDAS) tiendas[tienda].clear();
     },
     quitarProyecto: async (id) => {
       tiendas.proyectos.delete(id);
-      for (const c of tiendas.chats.values()) if (c.proyectoId === id) c.proyectoId = null;
+      for (const c of tiendas.chats.values()) if (c.proyectoId === id) Object.assign(c, { proyectoId: null, rev: revNuevo(c) });
     },
     sumar: async ({ proyectos, chats, plugins }) => {
       const conteo = { proyectos: 0, chats: 0, plugins: 0, repetidos: { proyectos: 0, chats: 0, plugins: 0 } };
@@ -237,7 +258,12 @@ const opcional = (v, prueba) => v === undefined || v === null || prueba(v);
 const CAMPOS_MENSAJE = {
   modelo: esTexto, motivo: esTexto, razonamiento: esTexto, pedido: esTexto, origen: esTexto, intencion: esTexto,
   valoracion: esTexto, fecha: esNumero, ms: esNumero, cortado: esBool, detenido: esBool, archivado: esBool,
-  donde: esTexto, casa: esBool, recortado: esBool, error: esObjeto,
+  donde: esTexto, casa: esBool, recortado: esBool, propiaFallo: esTexto, error: esObjeto,
+};
+// Los de error: uno que no es de su tipo se saca, no hace rechazar el archivo.
+const CAMPOS_ERROR = {
+  tipo: esTexto, mensaje: esTexto, estado: esNumero, proveedor: esTexto, limite: esNumero, usados: esNumero, modelo: esTexto,
+  hoy: esBool, renueva: esTexto, esperaMin: esNumero, propiaFallo: esBool, tuParte: esBool, motivo: esTexto,
 };
 
 function camposBien(obj) {
@@ -255,6 +281,19 @@ function mensajeBien(m, profundidad = 0) {
   if (m.versiones === undefined) return true;
   return Array.isArray(m.versiones) && m.versiones.every((v) => versionBien(v, profundidad))
     && opcional(m.version, Number.isInteger);
+}
+
+// Deja en error solo los campos que la app conoce y con su tipo, también en las otras versiones.
+export function limpiarErrores(m) {
+  if (esObjeto(m.error)) {
+    m.error = Object.fromEntries(Object.entries(CAMPOS_ERROR).filter(([k, prueba]) => prueba(m.error[k])).map(([k]) => [k, m.error[k]]));
+    m.error.tipo ??= 'proveedor';
+  } else delete m.error;
+  for (const v of Array.isArray(m.versiones) ? m.versiones : []) {
+    if (!esObjeto(v)) continue;
+    limpiarErrores(v);
+    if (Array.isArray(v.siguientes)) v.siguientes.filter(esObjeto).forEach(limpiarErrores);
+  }
 }
 
 const artefactoBien = (a) => esObjeto(a) && esId(a.id) && esTexto(a.nombre) && esTexto(a.codigo)
@@ -351,8 +390,10 @@ async function leerImportacion(archivo) {
   if (!proyectos.every(proyectoBien) || !chats.every(chatBien) || !plugins.every(pluginBien)) fallar('formato');
   const [proyectosUnicos, proyectosDuplicados] = sinDuplicados(proyectos.map((p) => (
     p.nombre.length > MAX_NOMBRE ? { ...p, nombre: acortar(p.nombre) } : p)));
-  const [chatsUnicos, chatsDuplicados] = sinDuplicados(chats.map((c) => (
-    c.titulo.length > MAX_NOMBRE ? { ...c, titulo: acortar(c.titulo) } : c)));
+  for (const c of chats) c.mensajes.forEach(limpiarErrores);
+  // El rev del archivo no sirve: esta copia es un guardado nuevo de ese chat.
+  const rev = Date.now();
+  const [chatsUnicos, chatsDuplicados] = sinDuplicados(chats.map((c) => ({ ...c, rev, titulo: acortar(c.titulo) })));
   const [pluginsUnicos, pluginsDuplicados] = sinDuplicados(plugins.map(limpiarPlugin));
   return {
     proyectos: proyectosUnicos, chats: chatsUnicos, plugins: pluginsUnicos,
@@ -361,12 +402,32 @@ async function leerImportacion(archivo) {
 }
 
 function crearAlmacen(soporte, persistente) {
+  // Solo si se guarda de verdad: lo que está en la memoria de una pestaña no lo ven las otras.
+  const avisar = (mensaje) => { if (persistente) avisarPestanas(mensaje); };
+  const conAviso = async (trabajo, mensaje) => {
+    const r = await trabajo;
+    avisar(mensaje);
+    return r;
+  };
+  // Cambia campos de lo que hay ahora, sin pisar los demás. Devuelve cómo quedó, o null si ya no está
+  // (otra pestaña lo borró) y no vino siFalta.
+  const cambiarEn = async (tienda, id, cambios, siFalta = null) => {
+    let quedo = null;
+    await soporte.modificar(tienda, id, (hay) => {
+      const antes = hay ?? siFalta;
+      quedo = antes ? { ...antes, ...cambios } : null;
+      return quedo ?? undefined;
+    });
+    if (quedo) avisar({ que: tienda });
+    return quedo;
+  };
   return {
     persistente,
     proyectos: {
       listar: async () => (await soporte.todos('proyectos')).sort((a, b) => (b.actualizado || 0) - (a.actualizado || 0)),
-      guardar: (proyecto) => soporte.poner('proyectos', proyecto),
-      borrar: (id) => soporte.quitarProyecto(id),
+      guardar: (proyecto) => conAviso(soporte.poner('proyectos', proyecto), { que: 'proyectos' }),
+      cambiar: (id, cambios) => cambiarEn('proyectos', id, cambios),
+      borrar: (id) => conAviso(soporte.quitarProyecto(id), { que: 'proyectos' }),
     },
     chats: {
       // proyectoId: undefined todos, null sin proyecto, o ese proyecto. archivados: undefined
@@ -384,26 +445,66 @@ function crearAlmacen(soporte, persistente) {
         const chat = await soporte.uno('chats', id);
         return chat ? completarChat(chat) : null;
       },
-      guardar: (chat) => soporte.poner('chats', chat),
-      borrar: (id) => soporte.quitar('chats', id),
+      // base: la copia de la que partió quien guarda (lo último que leyó o guardó); sin base es un chat
+      // nuevo, o uno que se devuelve. Devuelve { chat, unido }: lo que quedó guardado y si hubo que unirlo
+      // con lo de otra pestaña. chat: null si ya no está (lo borraron): no se lo vuelve a crear.
+      // fijos: ver unirChats(). alUnir(chat): completa lo que sale de los mensajes, si cambiaron.
+      async guardar(chat, { base = null, fijos = [], alUnir = null } = {}) {
+        let guardado = null;
+        let unido = false;
+        await soporte.modificar('chats', chat.id, (hay) => {
+          if (base && !hay) return undefined;
+          let nuevo = chat;
+          if (hay && !(base && revDe(base) === revDe(hay))) {
+            nuevo = unirChats(base, completarChat(chat), completarChat(hay), { fijos });
+            alUnir?.(nuevo);
+            unido = true;
+          }
+          guardado = { ...nuevo, rev: revNuevo(hay, base) };
+          return guardado;
+        });
+        if (guardado) avisar({ que: 'chats', id: chat.id });
+        return { chat: guardado, unido };
+      },
+      // Devuelve lo que había, para poder deshacer: también lo último que guardó otra pestaña.
+      async borrar(id) {
+        let habia = null;
+        await soporte.modificar('chats', id, (hay) => {
+          habia = hay && completarChat(hay);
+          return null;
+        });
+        if (habia) avisar({ que: 'chats', id });
+        return habia;
+      },
     },
     plugins: {
       listar: async () => (await soporte.todos('plugins')).sort((a, b) => (a.creado || 0) - (b.creado || 0)),
-      guardar: (plugin) => soporte.poner('plugins', plugin),
-      borrar: (id) => soporte.quitar('plugins', id),
+      guardar: (plugin) => conAviso(soporte.poner('plugins', plugin), { que: 'plugins' }),
+      cambiar: (id, cambios, siFalta) => cambiarEn('plugins', id, cambios, siFalta),
+      borrar: (id) => conAviso(soporte.modificar('plugins', id, () => null), { que: 'plugins' }),
     },
     // "Borrar todo" de Configuración: chats, proyectos y plugins, en una sola transacción.
-    borrarTodo: () => soporte.vaciar(),
-    async exportar() {
+    borrarTodo: () => conAviso(soporte.vaciar(), { que: 'todo' }),
+    // enMemoria: [{ chat, base }] de los chats abiertos. Lo que no se pudo guardar también va en la copia.
+    async exportar({ enMemoria = [] } = {}) {
       const [proyectos, chats, plugins] = await Promise.all(TIENDAS.map((x) => soporte.todos(x)));
-      return new Blob([JSON.stringify({ version: 1, proyectos, chats, plugins })], { type: 'application/json' });
+      const todos = new Map(chats.map((c) => [c.id, c]));
+      for (const { chat, base } of enMemoria) {
+        const hay = todos.get(chat.id);
+        if (base && !hay) continue; // lo borraron
+        todos.set(chat.id, hay && !(base && revDe(base) === revDe(hay)) ? unirChats(base, completarChat(chat), completarChat(hay)) : chat);
+      }
+      // De a un chat por vez: un solo texto con todo puede pasar el largo máximo del navegador.
+      const partes = [`{"version":1,"proyectos":${JSON.stringify(proyectos)},"plugins":${JSON.stringify(plugins)},"chats":[`];
+      for (const c of todos.values()) partes.push(partes.length > 1 ? ',' : '', JSON.stringify(c));
+      return new Blob([...partes, ']}'], { type: 'application/json' });
     },
     // Suma lo del archivo sin pisar nada. Devuelve { proyectos, chats, plugins, repetidos, duplicados }:
     // lo que se sumó, lo que ya estaba (un id que ya existe se deja como está) y lo que venía más
     // de una vez en el mismo archivo (entra la primera), estos dos como { proyectos, chats, plugins }.
     async importar(archivo) {
       const { duplicados, ...nuevo } = await leerImportacion(archivo);
-      return { ...(await soporte.sumar(nuevo)), duplicados };
+      return { ...(await conAviso(soporte.sumar(nuevo), { que: 'todo' })), duplicados };
     },
   };
 }

@@ -18,7 +18,8 @@ const segundos = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 1, maxi
 export const nombreDeProveedor = (id) => estado.proveedores.find((p) => p.id === id)?.nombre ?? id ?? '';
 
 // Nombre, color, proveedor y si es de la casa, para cualquier id ('groq:...' o '<proveedor-propio>:<modelo>').
-export function fichaDeModelo(id = '') {
+export function fichaDeModelo(crudo = '') {
+  const id = typeof crudo === 'string' ? crudo : ''; // de un archivo importado puede venir cualquier cosa
   const m = estado.modelos.find((x) => x.id === id);
   if (m) return { nombre: m.nombre, color: colorDeEmpresa(m.empresa), proveedor: nombreDeProveedor(m.proveedor), casa: true };
   // Una IA gratis que ya no está: la respuesta vieja sigue diciendo quién la hizo, con su color.
@@ -184,33 +185,69 @@ function crearMeta(m, ficha) {
   return d;
 }
 
-// Las IAs gratis sin lugar: es de todas las personas juntas, no de quien escribió. La hora de la
-// renovación va solo si el Worker la sabe, en la hora de la persona.
+// La hora de la persona en que se renueva algo, o '' si no se sabe.
+function horaDe(iso) {
+  const cuando = new Date(iso ?? NaN);
+  return Number.isNaN(cuando.getTime()) ? '' : cuando.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+}
+
+// Las IAs gratis sin lugar. Hay dos casos distintos: la capacidad de todas las personas juntas, o (tuParte)
+// lo que le toca por día a cada una de las que funcionan en Cloudflare. La hora de la renovación va solo
+// si el Worker la sabe, en la hora de la persona.
 export function describirCapacidad(error) {
-  const { hoy, renueva, esperaMin, modelo, propiaFallo } = error;
+  const { hoy, renueva, esperaMin, modelo, propiaFallo, tuParte } = error;
+  const hora = horaDe(renueva);
+  if (tuParte) {
+    const partes = [t('capacidad.tuParteDetalle'), hora ? t('capacidad.tuParteRenueva', hora) : t('capacidad.tuParteManana')];
+    if (!propiaFallo) partes.push(t('capacidad.propia'));
+    return [t(modelo ? 'capacidad.tuParteUna' : 'capacidad.tuParte', fichaDeModelo(modelo).nombre), partes.join(' ')];
+  }
   const titulo = modelo
     ? t(hoy ? 'capacidad.unaHoy' : 'capacidad.unaAhora', fichaDeModelo(modelo).nombre)
     : t(hoy ? 'capacidad.autoHoy' : 'capacidad.autoAhora');
   const partes = [t(modelo ? 'capacidad.compartidaUna' : 'capacidad.compartida')];
-  if (renueva) {
-    const hora = new Date(renueva).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-    partes.push(t('capacidad.renueva', hora));
-  } else if (!hoy) partes.push(esperaMin ? t('capacidad.espera', esperaMin) : t('capacidad.enUnRato'));
+  if (hora) partes.push(t('capacidad.renueva', hora));
+  else if (!hoy) partes.push(esperaMin ? t('capacidad.espera', esperaMin) : t('capacidad.enUnRato'));
   if (!propiaFallo) partes.push(t('capacidad.propia'));
   return [titulo, partes.join(' ')];
 }
 
-// [título, detalle, [[accion, texto, proveedor?], ...]] según el tipo de error.
-function describirError(error) {
+// Lo que falló con una clave propia: qué pasó y un paso para seguir.
+const MOTIVOS_PROPIA = ['sinCredito', 'limite', 'modeloNoDisponible'];
+
+// [título, detalle, [[accion, texto, proveedor?], ...]] según el tipo de error. El detalle nunca manda a
+// agregar una clave a quien ya tiene una.
+export function describirError(error) {
   const reintentar = ['reintentar', t('chat.reintentar')];
   const otro = ['otro', t('chat.probarOtro')];
+  const elegir = ['elegir', t('errores.elegirModelo')];
+  const conClave = tieneClaves();
+  const claves = ['claves', t(conClave ? 'errores.tusClaves' : 'errores.agregarClave')];
+  const hora = horaDe(error.renueva);
   switch (error.tipo) {
-    case 'capacidad': {
-      const claves = ['claves', t(tieneClaves() ? 'errores.tusClaves' : 'errores.agregarClave')];
+    case 'capacidad':
       // Por hoy no hay lugar: reintentar lo mismo no sirve.
-      return [...describirCapacidad(error), [otro, ...(error.hoy ? [] : [reintentar]), claves]];
+      return [...describirCapacidad(error), [otro, ...(error.hoy || error.tuParte ? [] : [reintentar]), claves]];
+    case 'cupo': {
+      const partes = [t('errores.cupoRenueva', hora)];
+      if (error.propiaFallo) partes.push(t('errores.cupoPropiaFallo'));
+      else partes.push(t(conClave ? 'errores.cupoConClave' : 'errores.cupoSinClave'));
+      return [t('errores.cupo'), partes.join(' '), conClave && !error.propiaFallo ? [elegir, reintentar] : [claves, reintentar]];
     }
-    case 'cupo': return [error.mensaje || t('errores.cupo'), '', [['claves', t('errores.agregarClave')], otro]];
+    case 'intentos': return [t('errores.intentos'), t('errores.intentosDetalle', hora), [reintentar]];
+    case 'ritmo': return [t('errores.ritmo'), t('errores.ritmoDetalle'), [reintentar]];
+    case 'apagadas':
+      return [t('errores.apagadas'), t(conClave ? 'errores.apagadasConClave' : 'errores.apagadasSinClave'), [conClave ? elegir : claves, reintentar]];
+    case 'propia': {
+      const nombre = nombreDeProveedor(error.proveedor);
+      const motivo = MOTIVOS_PROPIA.includes(error.motivo) ? error.motivo : 'otro';
+      const pasos = {
+        sinCredito: [otro, reintentar], limite: [reintentar, otro], modeloNoDisponible: [elegir, otro], otro: [reintentar, otro],
+      };
+      return [t(`errores.propia.${motivo}`, nombre), t(`errores.propia.${motivo}Detalle`, nombre), pasos[motivo]];
+    }
+    case 'origen': return [t('errores.origen'), t('errores.origenDetalle'), [reintentar]];
+    case 'tamano': return [t('errores.tamano'), t('errores.tamanoDetalle'), []];
     case 'retirada': return [t('retirada.titulo', fichaDeModelo(error.modelo).nombre), t('retirada.detalle'), [otro]];
     case 'clave': return [t('errores.clave', nombreDeProveedor(error.proveedor)), '', [['claves', t('errores.tusClaves'), error.proveedor]]];
     case 'entrada': return [t('errores.entrada'), error.mensaje, [otro]];
@@ -233,7 +270,7 @@ function crearError(error) {
     if (accion === 'otro') marcarMenu(b);
     fila.append(b);
   });
-  caja.append(fila);
+  if (acciones.length) caja.append(fila);
   return caja;
 }
 
@@ -302,6 +339,7 @@ function crearColumna(col) {
   }
   if (col.error) c.append(el('p', 'error-col', describirError(col.error)[0]));
   else if (!col.pendiente && col.cortado) c.append(el('p', 'cortado', col.detenido ? t('chat.detenido') : t('chat.cortado')));
+  if (!col.pendiente && !col.texto) c.append(boton('reintentar-columna', 'boton borde chico', t('chat.reintentar')));
   const quedarme = boton('quedarme', 'boton borde chico', t('comparar.quedarme'));
   quedarme.dataset.col = col.id;
   quedarme.hidden = Boolean(col.pendiente || col.error || !col.texto);
@@ -348,7 +386,7 @@ export function crearPropio(m) {
   return d;
 }
 
-export function crearRespuesta(m, { comparacion = null, leyendo = false } = {}) {
+export function crearRespuesta(m, { comparacion = null, leyendo = false, enOtraPestana = false } = {}) {
   const a = el('article', 'msg ia-msg');
   a.dataset.id = m.id;
   const ficha = m.modelo ? fichaDeModelo(m.modelo) : null;
@@ -366,7 +404,11 @@ export function crearRespuesta(m, { comparacion = null, leyendo = false } = {}) 
     a.append(cuerpo);
   }
   if (m.error) a.append(crearError(m.error));
-  else if (!m.pendiente && m.cortado) a.append(crearCortado(m));
+  else if (enOtraPestana && m.cortado) {
+    // Está llegando en otra pestaña: cuando termine se ve acá. Ni cortada ni con Reintentar.
+    a.append(el('p', 'cortado', t('chat.enOtraPestana')));
+    return a;
+  } else if (!m.pendiente && m.cortado) a.append(crearCortado(m));
   if (comparacion) a.append(crearComparacion(comparacion));
   if (ficha && !m.pendiente && !m.error) a.append(crearMeta(m, ficha));
   if (!m.pendiente) {
@@ -397,6 +439,14 @@ export function pintarVivo(a, m) {
   pintarCuerpo(cuerpo, m, { vivo: true });
 }
 
+// Un mensaje que no se pudo mostrar: el resto del chat se ve igual.
+export function crearRoto(m) {
+  const d = el('div', 'archivado');
+  if (typeof m?.id === 'string') d.dataset.id = m.id;
+  d.append(el('span', null, t('chat.roto')));
+  return d;
+}
+
 export function crearArchivado(m) {
   const d = el('div', 'archivado');
   d.dataset.id = m.id;
@@ -419,6 +469,8 @@ export function crearEditor(texto) {
 
 // ---- "por qué" ----
 
+const crearPropiaFallo = (m) => el('p', null, t('porque.propiaFallo', nombreDeProveedor(m.propiaFallo)));
+
 // El contenido del cartel que abre el motivo del chip.
 export function contenidoPorque(m) {
   const ficha = fichaDeModelo(m.modelo);
@@ -429,10 +481,12 @@ export function contenidoPorque(m) {
     }[m.origen] ?? [t('porque.manualTitulo'), t('porque.manual', ficha.nombre)];
     const pad = el('div', 'm-pad');
     pad.append(el('b', null, titulo), el('p', null, texto));
+    if (m.propiaFallo) pad.append(crearPropiaFallo(m));
     return [pad];
   }
   const cabeza = el('div', 'm-pad');
   cabeza.append(el('b', null, t('porque.titulo', ficha.nombre)), el('p', null, t('porque.clasifico')));
+  if (m.propiaFallo) cabeza.append(crearPropiaFallo(m));
   const tipos = el('ul', 'intenciones');
   tipos.setAttribute('aria-label', t('porque.tipos'));
   for (const i of INTENCIONES) {

@@ -88,7 +88,7 @@ export const TEXTOS = {
     terminos: 'Términos',
     privacidad: 'Privacidad',
   },
-  // La Bienvenida (Tarea 17): el diálogo de la primera vez. Los links van en medio de la frase:
+  // La Bienvenida: el diálogo de la primera vez. Los links van en medio de la frase:
   // "Tengo 18 años o más, y leí y acepto los <Términos> y la <Política>."
   bienvenida: {
     titulo: 'Te damos la bienvenida a Quantum',
@@ -223,7 +223,8 @@ export const TEXTOS = {
     sacar: (proveedor) => `Sacá tu clave en ${proveedor}`,
     guardada: 'Guardada',
     probando: 'Guardada · probándola…',
-    funciona: (n) => (n === 1 ? 'Guardada · anda, con 1 modelo' : `Guardada · anda, con ${n} modelos`),
+    // Pedir la lista de modelos prueba la clave, no que un mensaje salga (puede faltar crédito, por ejemplo).
+    funciona: (n) => (n === 1 ? 'Guardada · la clave es válida, con 1 modelo' : `Guardada · la clave es válida, con ${n} modelos`),
     noFunciona: 'Guardada, pero el proveedor no la aceptó: revisala',
     sinProbar: 'Guardada · no pude probarla ahora',
     vacia: 'Pegá una clave.',
@@ -276,8 +277,8 @@ export const TEXTOS = {
   // Configuración > Novedades: el registro de cambios real. Cada etapa suma sus líneas.
   novedades: [
     {
-      titulo: 'Quantum 2 · etapa 1',
-      cuando: 'En preparación · diciembre de 2026',
+      titulo: 'Quantum 2',
+      cuando: 'Publicada en diciembre de 2026',
       puntos: [
         'Una app nueva, hecha desde cero para celular y compu, con modo claro y oscuro.',
         'IAs gratis que funcionan en Groq y en Cloudflare. Auto elige por vos y te dice por qué, o elegís una a mano.',
@@ -335,6 +336,16 @@ export const TEXTOS = {
     reintentar: 'Reintentar',
     probarOtro: 'Probar con otro',
     noEncontrado: 'No encontré ese chat.',
+    // Dos pestañas con el mismo chat.
+    enOtraPestana: 'Está llegando en otra pestaña…',
+    borradoAfuera: 'Ese chat se borró en otra pestaña.',
+    borradoConTexto: 'Ese chat se borró en otra pestaña. Tu mensaje sigue en la caja.',
+    yaCambio: 'Ese mensaje cambió en otra pestaña.',
+    roto: 'No pude mostrar este mensaje.',
+    // El cartel de que un chat no se pudo guardar, con el botón Exportar.
+    sinLugar: 'No queda lugar en este navegador: este chat no se guardó. Exportá una copia para no perderlo y después borrá chats que no uses.',
+    noGuardado: 'No pude guardar este chat en este navegador. Exportá una copia para no perderlo.',
+    cerrarSinGuardar: 'Cerrar el aviso',
     sinGuardar: 'Esta conversación no se va a guardar: este navegador no deja guardar datos.',
     tituloRama: (titulo) => `Rama: ${titulo}`,
     ramificado: 'Se creó un chat nuevo desde este mensaje',
@@ -363,6 +374,8 @@ export const TEXTOS = {
     editarEtiqueta: 'Editar mensaje',
     cancelar: 'Cancelar',
     guardar: 'Guardar y responder',
+    esperaParaGuardar: 'Esperá a que termine la respuesta. Tu edición sigue abierta.',
+    edicionALaCaja: 'El mensaje que editabas cambió en otra pestaña: tu texto quedó en la caja.',
     copiar: 'Copiar',
     anterior: 'Versión anterior',
     siguiente: 'Versión siguiente',
@@ -383,10 +396,11 @@ export const TEXTOS = {
   porque: {
     etiqueta: 'Por qué esta IA',
     titulo: (nombre) => `Por qué ${nombre}`,
-    clasifico: 'Auto leyó tu mensaje y lo clasificó así:',
+    clasifico: 'Por las palabras de tu mensaje, Auto lo tomó como:',
     tipos: 'Tipo de pedido',
     intenciones: { charla: 'Charla', razonar: 'Razonar', codigo: 'Código' },
     cadena: (intencion) => `Cadena para ${intencion.toLowerCase()}`,
+    propiaFallo: (proveedor) => `Primero probé tu clave de ${proveedor}, pero falló: respondió una IA gratis.`,
     respondio: 'respondió esta',
     fallo: 'no respondió o no tenía cupo',
     respaldo: 'de respaldo si la anterior falla o se queda sin cupo',
@@ -411,15 +425,48 @@ export const TEXTOS = {
     proveedor: 'No pude responder.',
     red: 'No pude conectarme. Revisá tu conexión y reintentá.',
     cupo: 'Se terminó tu cupo gratis de hoy.',
+    // hora: '21:00', en la hora de la persona, o '' si no se sabe.
+    cupoRenueva: (hora) => (hora ? `Se renueva a las ${hora}.` : 'Se renueva mañana.'),
+    cupoSinClave: 'Con tu propia clave podés seguir ahora.',
+    cupoConClave: 'Para seguir ahora, elegí un modelo de tu clave.',
+    cupoPropiaFallo: 'Tu clave también falló: revisala para seguir ahora.',
+    intentos: 'Llegaste al máximo de intentos de hoy.',
+    intentosDetalle: (hora) => `También cuentan los que detuviste. ${hora ? `Podés seguir a las ${hora}.` : 'Podés seguir mañana.'}`,
+    ritmo: 'Vas muy rápido.',
+    ritmoDetalle: 'Esperá un minuto y reintentá.',
+    apagadas: 'Las IAs gratis están apagadas por ahora.',
+    apagadasSinClave: 'Con una clave propia podés seguir.',
+    apagadasConClave: 'Tu clave sigue andando: elegí uno de sus modelos.',
+    // Falló con una clave propia. El detalle es un paso para seguir.
+    propia: {
+      sinCredito: (proveedor) => `Tu cuenta de ${proveedor} no tiene crédito.`,
+      sinCreditoDetalle: (proveedor) => `Cargá saldo en ${proveedor} o seguí con otra IA.`,
+      limite: (proveedor) => `Tu clave de ${proveedor} llegó a su límite.`,
+      limiteDetalle: () => 'Esperá un rato y reintentá, o seguí con otra IA.',
+      modeloNoDisponible: (proveedor) => `Tu clave de ${proveedor} no puede usar ese modelo.`,
+      modeloNoDisponibleDetalle: (proveedor) => `Elegí otro modelo de ${proveedor}.`,
+      otro: (proveedor) => `${proveedor} no pudo responder con tu clave.`,
+      otroDetalle: () => 'Reintentá en un rato o seguí con otra IA.',
+    },
+    origen: 'Este pedido no salió de la página de Quantum.',
+    origenDetalle: 'Recargá la página y reintentá.',
+    tamano: 'Ese mensaje es demasiado largo.',
+    tamanoDetalle: 'Acortalo con Editar o partilo en varios.',
     clave: (proveedor) => `Tu clave de ${proveedor} no funciona.`,
     entrada: 'No pude mandar ese pedido.',
     vacia: 'La IA terminó sin escribir una respuesta.',
     agregarClave: 'Agregá tu clave',
     tusClaves: 'Tus claves',
-    sinConfiguracion: 'Todavía no se pueden cargar claves en esta versión.',
+    elegirModelo: 'Elegir modelo',
   },
-  // Las IAs gratis sin lugar: hoy (se terminó lo del día) o ahora (muchas personas a la vez).
+  // Las IAs gratis sin lugar: hoy (se terminó lo del día) o ahora (muchas personas a la vez). tuParte: lo
+  // que se terminó es lo de esta persona, no lo de todas.
   capacidad: {
+    tuParte: 'Ya usaste tu parte de hoy de las IAs que funcionan en Cloudflare.',
+    tuParteUna: (nombre) => `Ya usaste tu parte de hoy de ${nombre} y las otras IAs que funcionan en Cloudflare.`,
+    tuParteDetalle: 'A cada persona le toca una parte por día, para que alcance para todas. Este mensaje no se descontó de tu cupo.',
+    tuParteRenueva: (hora) => `La tuya se renueva a las ${hora}. Mientras tanto, podés probar con otra IA.`,
+    tuParteManana: 'La tuya se renueva mañana. Mientras tanto, podés probar con otra IA.',
     autoHoy: 'Por hoy se llenaron las IAs gratis que usa Auto.',
     autoAhora: 'Las IAs gratis que usa Auto están llenas en este momento.',
     unaHoy: (nombre) => `Por hoy, ${nombre} ya no tiene lugar gratis.`,
@@ -475,7 +522,7 @@ export const TEXTOS = {
     sinProyecto: 'Sin proyecto',
     archivado: 'Archivado',
     artefactos: 'Artefactos',
-    artefactosDescripcion: 'Todo el código y los archivos que las IAs armaron en tus chats.',
+    artefactosDescripcion: 'El código y los archivos de tus chats, de la versión que se ve de cada mensaje. No están los de chats archivados.',
     artefactosVacio: 'Cuando una IA escriba código largo o un archivo, lo vas a encontrar acá.',
     // "Python · Receta de empanadas"
     artefactoDe: (lenguaje, chat) => `${lenguaje} · ${chat}`,
@@ -507,6 +554,9 @@ export const TEXTOS = {
     borrar: 'Borrar proyecto',
     borrado: (nombre) => `Borraste ${nombre}`,
     guardado: 'Instrucciones guardadas',
+    juntadas: 'Las instrucciones cambiaron en otra pestaña: junté las dos. Revisalas y guardá de nuevo.',
+    largas: (max) => `Las instrucciones pueden tener hasta ${max.toLocaleString('es-AR')} caracteres.`,
+    borradoAfuera: 'Ese proyecto se borró en otra pestaña.',
     noEncontrado: 'No encontré ese proyecto.',
     sinNombre: 'Poné un nombre para el proyecto.',
     quitarDelNuevo: 'Empezar sin proyecto',
@@ -549,6 +599,9 @@ export const TEXTOS = {
     guardasteApagado: (nombre) => `Guardaste ${nombre}. Está apagado.`,
     guardasteNoEntra: (nombre, motivo) => `Guardaste ${nombre}, pero quedó apagado: ${motivo}.`,
     noGuardado: 'No pude guardar el plugin en este navegador.',
+    borradoAfuera: (nombre) => `${nombre} se borró en otra pestaña.`,
+    guardasteAparte: (nombre) => `Ese plugin cambió en otra pestaña: guardé lo tuyo aparte, como ${nombre}.`,
+    nombreAparte: (nombre) => `${nombre} (2)`,
     sinPaquete: 'No pude cargar los plugins de Quantum. Recargá la página para probar de nuevo.',
     prendido: (nombre) => `${nombre}: activado. Queda así en todos tus chats.`,
     seApago: (nombre) => `${nombre}: apagado`,
@@ -699,6 +752,8 @@ export const TEXTOS = {
     importar: 'Importar',
     archivo: (fecha) => `quantum-${fecha}.json`,
     exportado: 'Copia descargada',
+    exportadoGrande: (mb, max) => `Copia descargada, pero pesa ${mb} MB y se pueden importar hasta ${max} MB. No borres tus chats: esa copia no va a entrar.`,
+    noExportado: 'No pude armar la copia.',
     // chats y proyectos: los que se sumaron; yaEstaban: los que ya había (no se tocan); enArchivo:
     // los que venían más de una vez en el mismo archivo (entra el primero).
     importados: (chats, proyectos, yaEstaban, enArchivo, plugins = 0) => {

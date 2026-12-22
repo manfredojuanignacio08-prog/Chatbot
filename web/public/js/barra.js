@@ -231,7 +231,7 @@ async function moverAProyecto(boton, id, proyectoId) {
   const destino = elegido === 'sacar' ? null : elegido.slice(2);
   const proyecto = proyectos.find((p) => p.id === destino);
   if (destino && !proyecto) return;
-  await cambiarChat(id, (c) => { c.proyectoId = destino; });
+  if (!(await cambiarChat(id, (c) => { c.proyectoId = destino; }))) return;
   aviso(proyecto ? t('barra.movido', proyecto.nombre) : t('barra.sacado'));
 }
 
@@ -250,10 +250,11 @@ async function continuarComoProyecto(id) {
   }
   avisarProyectos();
   // Se desfija para que se vea dentro de su proyecto nuevo.
-  await cambiarChat(id, (c) => {
+  const movido = await cambiarChat(id, (c) => {
     c.proyectoId = proyecto.id;
     c.fijado = false;
   });
+  if (!movido) return;
   aviso(t('barra.proyectoNuevo', nombre));
 }
 
@@ -290,22 +291,17 @@ async function eliminar(id) {
   await detener(id);
   let a;
   let copia;
-  try {
-    a = await almacenDeLaApp();
-    copia = await a.chats.obtener(id);
-  } catch (error) {
-    reportError(error);
-    return;
-  }
-  if (!copia) return;
   if (abierto) irAlInicio();
   try {
-    await a.chats.borrar(id);
+    a = await almacenDeLaApp();
+    copia = await a.chats.borrar(id); // lo que había en ese momento, también lo que sumó otra pestaña
   } catch (error) {
     reportError(error);
     return;
   }
   avisarChats(id);
+  window.dispatchEvent(new CustomEvent('quantum:lugar')); // quizás ahora entra lo que no se pudo guardar
+  if (!copia) return;
   aviso(t('barra.eliminado'), {
     deshacer: async () => {
       try {

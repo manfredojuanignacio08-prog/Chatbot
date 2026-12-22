@@ -642,7 +642,7 @@ test('un chat nuevo se titula con las primeras 6 palabras y queda marcado con la
     await esperarRespuesta(pagina);
     const id = await pagina.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
     await pagina.waitForFunction((i) => document.querySelector(`#lista .chat[data-id="${i}"]`), id);
-    assert.equal(await textoDe(pagina, `#lista .chat[data-id="${id}"] .chat-t`), 'uno dos tres cuatro cinco seis');
+    assert.equal(await textoDe(pagina, `#lista .chat[data-id="${id}"] .chat-t`), 'uno dos tres cuatro cinco seis…');
     assert.equal(await fila(pagina, id).evaluate((e) => e.classList.contains('act')), true);
     assert.equal(await fila(pagina, id).getByRole('link').getAttribute('aria-current'), 'page');
     const barraDeLuz = await fila(pagina, id).evaluate((e) => getComputedStyle(e, '::after').backgroundImage);

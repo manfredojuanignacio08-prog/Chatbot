@@ -3,8 +3,8 @@
 // persona, abajo en la barra), "Agregá tu clave" en la caja y la caja de comentarios ("No me gusta"
 // y "Enviar comentarios").
 //
-// Atiende en window: quantum:abrir-claves { proveedor } (lo cancela y abre Modelos y claves en ese
-// proveedor), quantum:valoracion (con "mal" lo cancela y abre la caja de comentarios),
+// Atiende en window: quantum:abrir-claves { proveedor } (abre Modelos y claves en ese proveedor),
+// quantum:elegir-modelo (abre el selector), quantum:valoracion (con "mal" lo cancela y abre la caja de comentarios),
 // quantum:respuesta (vuelve a leer el cupo) y quantum:modelos (pide los modelos de las claves).
 // Las claves nunca se escriben en la página: solo viven en el campo de contraseña mientras se pegan.
 import { t, TEXTOS } from './textos.js';
@@ -1055,6 +1055,7 @@ async function borrarTodo(boton) {
   window.dispatchEvent(new CustomEvent('quantum:proyectos'));
   recargarPlugins();
   window.dispatchEvent(new CustomEvent('quantum:borrado')); // lo que quedó a medio escribir
+  window.dispatchEvent(new CustomEvent('quantum:lugar'));
   pintarPastillaClave(restoDelCupo()?.resto === 0);
   aviso(t('privacidad.borrado'));
 }
@@ -1150,9 +1151,9 @@ export function iniciarDialogos() {
   window.speechSynthesis?.addEventListener?.('voiceschanged', alCambiarVoces);
 
   window.addEventListener('quantum:abrir-claves', (ev) => {
-    ev.preventDefault(); // atendido: chat.js no muestra su aviso de respaldo
     abrirAjustes('modelos', { proveedor: ev.detail?.proveedor ?? null });
   });
+  window.addEventListener('quantum:elegir-modelo', abrirSelector);
   window.addEventListener('storage', alCambiarClavesAfuera);
   window.addEventListener('quantum:valoracion', alValorar);
   window.addEventListener('quantum:respuesta', actualizarCupo);
