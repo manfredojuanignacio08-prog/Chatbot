@@ -50,19 +50,22 @@ test('OpenAI compatible: URL, Bearer, stream true y max_tokens', async () => {
   assert.equal(cuerpo.messages.length, 4);
 });
 
-test('Qwen en Groq pide lo que piensa aparte (por defecto llega entre etiquetas en el texto); los demás no llevan nada extra', async () => {
+test('los modelos que piensan en Groq piden el razonamiento aparte, nunca entre etiquetas en el texto; GPT-OSS y los demás no llevan nada extra', async () => {
   const cuerpoDe = async (proveedor, modelo) => {
     const { llamadas, fetchImpl } = fetchQueGuarda(sse());
     await pedir({ proveedor, clave: 'k', modelo, sistema: 's', mensajes, maxTokens: 2048, env: crearEntorno(), fetchImpl });
     return JSON.parse(llamadas[0].init.body);
   };
-  for (const proveedor of ['groq', 'groq-propia']) {
-    const cuerpo = await cuerpoDe(proveedor, 'qwen/qwen3.8-27b');
-    assert.equal(cuerpo.reasoning_format, 'parsed', proveedor);
+  for (const [proveedor, modelo] of [
+    ['groq', 'qwen/qwen3.8-27b'], ['groq-propia', 'qwen/qwen3.8-27b'],
+    ['groq-propia', 'minimaxai/minimax-m2.7'], ['groq-propia', 'meta-models/muse-spark-open'],
+  ]) {
+    const cuerpo = await cuerpoDe(proveedor, modelo);
+    assert.equal(cuerpo.reasoning_format, 'parsed', `${proveedor} ${modelo}`);
     assert.equal(cuerpo.stream, true);
     assert.equal(cuerpo.max_tokens, 2048);
   }
-  for (const [proveedor, modelo] of [['groq', 'openai/gpt-oss-20b'], ['openrouter', 'qwen/qwen3.8-27b'], ['google', 'gemini-3.8-flash']]) {
+  for (const [proveedor, modelo] of [['groq', 'openai/gpt-oss-20b'], ['groq-propia', 'openai/gpt-oss-120b'], ['groq-propia', 'openai/gpt-oss-safeguard-20b'], ['openrouter', 'qwen/qwen3.8-27b'], ['google', 'gemini-3.8-flash']]) {
     assert.deepEqual(Object.keys(await cuerpoDe(proveedor, modelo)).sort(), ['max_tokens', 'messages', 'model', 'stream'], modelo);
   }
 });
@@ -167,4 +170,28 @@ test('Workers AI: un error con status 404 y code 5007 igual da estado 0', async 
     pedir({ proveedor: 'cloudflare', modelo: '@cf/x', sistema: '', mensajes, maxTokens: 1, env }),
     (e) => e instanceof ErrorProveedor && e.proveedor === 'cloudflare' && e.estado === 0,
   );
+});
+
+test('cada error dice si es por falta de lugar (por hoy o por el momento), si no cuenta o si es una falla', async () => {
+  const limiteDe = async (proveedor, estado, texto) => {
+    const env = crearEntorno({ ai: { run: async () => { throw new Error(texto); } } });
+    const fetchImpl = async () => new Response(texto, { status: estado });
+    const e = await pedir({ proveedor, clave: 'k', modelo: 'm', sistema: '', mensajes, maxTokens: 1, env, fetchImpl }).catch((x) => x);
+    assert.ok(e instanceof ErrorProveedor);
+    return e.limite;
+  };
+  // Groq: 429, por minuto o por día.
+  assert.equal(await limiteDe('groq', 429, 'Rate limit reached for model `x` on requests per minute (RPM): Limit 10'), 'momento');
+  assert.equal(await limiteDe('groq', 429, 'Rate limit reached for model `x` on tokens per day (TPD): Limit 200000'), 'dia');
+  assert.equal(await limiteDe('groq', 429, ''), 'momento');
+  // Workers AI no trae estado: el código está en el texto. https://developers.cloudflare.com/workers-ai/platform/errors/
+  assert.equal(await limiteDe('cloudflare', 0, '3036: You have used up your daily free allocation of 10,000 neurons.'), 'dia');
+  assert.equal(await limiteDe('cloudflare', 0, 'AiError: 3040: Capacity temporarily exceeded, please try again.'), 'momento');
+  // No es falta de lugar, pero tampoco una IA caída: no entra en la cuenta.
+  assert.equal(await limiteDe('cloudflare', 0, '5035: This model requires a Workers Paid plan.'), 'no-cuenta');
+  assert.equal(await limiteDe('cloudflare', 0, '5028: x was deprecated on 2026-11-20.'), 'no-cuenta');
+  assert.equal(await limiteDe('groq', 413, 'Request too large'), 'no-cuenta');
+  for (const [p, e, x] of [['groq', 500, 'x'], ['groq', 503, 'over capacity'], ['groq', 401, 'x'], ['cloudflare', 0, 'caído']]) {
+    assert.equal(await limiteDe(p, e, x), null, `${p} ${e} ${x}`);
+  }
 });

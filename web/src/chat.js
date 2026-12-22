@@ -95,6 +95,22 @@ const errorCupoPesados = (estado) => errorJson(
   { limite: estado.pesado.limite, usados: estado.pesado.usados },
 );
 
+// Las IAs de la casa que se probaron no tienen lugar: su capacidad gratis es una sola para todas las personas.
+// fallas: el límite de cada una (ErrorProveedor.limite). Devuelve null si no fue por eso.
+function errorCapacidad({ fallas, dia, elegido, propiaFallo }) {
+  const llenas = fallas.filter((f) => f.limite === 'dia' || f.limite === 'momento');
+  if (!llenas.length || fallas.some((f) => f.limite === null)) return null;
+  const hoy = llenas.every((f) => f.limite === 'dia');
+  const extra = { hoy };
+  // De Groq no se sabe cuándo vuelve a haber lugar; lo de Workers AI se renueva a la medianoche UTC.
+  if (hoy && llenas.some((f) => f.proveedor === 'cloudflare')) {
+    extra.renueva = new Date(Date.parse(`${dia}T00:00:00Z`) + 24 * 60 * 60 * 1000).toISOString();
+  }
+  if (elegido) extra.modelo = elegido;
+  if (propiaFallo) extra.propiaFallo = true;
+  return errorJson('capacidad', 'Las IAs gratis no tienen lugar: su capacidad es una sola para todas las personas.', 503, extra);
+}
+
 function claveDe(paso, claves, env) {
   if (!paso.casa) return claves.get(paso.proveedor);
   const { secreto } = PROVEEDORES[paso.proveedor];
@@ -145,6 +161,8 @@ export async function manejarChat(request, env) {
   let faltoLugarPesado = false;
   let intentos = 0;
   let primeroQueFallo = null;
+  let propiaFallo = false;
+  const fallas = []; // de las IAs de la casa que se probaron: { proveedor, limite }
   const devolverMensaje = async () => {
     if (mensajeConsumido) await devolver(db, { dia, quien, tipo: 'mensaje' });
   };
@@ -217,6 +235,8 @@ export async function manejarChat(request, env) {
         return errorJson('clave', `Tu clave de ${nombre} no funciona.`, 401, { proveedor: paso.proveedor });
       }
       primeroQueFallo ??= paso;
+      if (paso.casa) fallas.push({ proveedor: paso.proveedor, limite: e instanceof ErrorProveedor ? e.limite : null });
+      else propiaFallo = true;
       // Si la persona cortó el pedido, no se sigue probando.
       if (request.signal?.aborted) break;
     }
@@ -225,5 +245,8 @@ export async function manejarChat(request, env) {
   // 3. Nadie respondió: se devuelve lo consumido.
   await devolverMensaje();
   if (intentos === 0 && faltoLugarPesado) return errorCupoPesados(await estadoCupo(db, { dia, quien }));
+  const elegido = pedido.modelo === 'auto' ? null : pedido.modelo;
+  const lleno = errorCapacidad({ fallas, dia, elegido, propiaFallo });
+  if (lleno) return lleno;
   return errorJson('proveedor', 'Ningún modelo respondió. Reintentá o probá con otro modelo.', 502);
 }

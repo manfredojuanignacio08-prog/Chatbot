@@ -2,11 +2,30 @@
 import { PROVEEDORES } from './modelos.js';
 
 const MAX_DETALLE = 300;
-// En Groq, si no se pide otra cosa, lo que piensa Qwen llega entre etiquetas <think> dentro del texto.
-// 'parsed' lo manda aparte (delta.reasoning), como GPT-OSS. https://console.groq.com/docs/reasoning
-const EXTRAS_GROQ = { 'qwen/qwen3.8-27b': { reasoning_format: 'parsed' } };
+// Los modelos de Groq que piensan, salvo GPT-OSS (que no acepta reasoning_format y ya lo manda aparte):
+// si no se pide 'parsed', lo que piensan llega entre etiquetas <think> dentro del texto. Según Groq, Qwen
+// con el esfuerzo por defecto no devuelve lo que piensa; se pide igual, por si lo hace.
+// https://console.groq.com/docs/reasoning
+const APARTE = { reasoning_format: 'parsed' };
+const EXTRAS_GROQ = {
+  'qwen/qwen3.8-27b': APARTE, 'minimaxai/minimax-m2.7': APARTE, 'meta-models/muse-spark-open': APARTE,
+};
 const ES_GROQ = new Set(['groq', 'groq-propia']);
 const ROLES = { usuario: 'user', asistente: 'assistant' };
+
+// Si un error es por falta de lugar en el proveedor: 'dia' (se terminó lo de hoy) o 'momento'. 'no-cuenta':
+// esa IA no puede con este pedido o no está en el plan (muy largo, retirada, solo del plan pago). null: falló.
+// Groq avisa con un 429. Workers AI no trae estado: el código viene en el texto, "3036: ...".
+// https://developers.cloudflare.com/workers-ai/platform/errors/
+function limiteDe(proveedor, estado, detalle) {
+  if (proveedor === 'cloudflare') {
+    const codigo = /(?:^|\s)(\d{4}):/.exec(detalle)?.[1];
+    return { 3036: 'dia', 3040: 'momento', 3006: 'no-cuenta', 5028: 'no-cuenta', 5035: 'no-cuenta' }[codigo] ?? null;
+  }
+  if (estado === 413) return 'no-cuenta';
+  if (estado !== 429) return null;
+  return /\bper day\b/i.test(detalle) ? 'dia' : 'momento';
+}
 
 export class ErrorProveedor extends Error {
   constructor(proveedor, estado, detalle) {
@@ -15,6 +34,7 @@ export class ErrorProveedor extends Error {
     this.proveedor = proveedor;
     this.estado = estado;
     this.detalle = detalle;
+    this.limite = limiteDe(proveedor, estado, String(detalle));
   }
 }
 

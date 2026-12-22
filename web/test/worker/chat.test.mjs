@@ -507,3 +507,99 @@ test('ninguna respuesta de error contiene la clave propia enviada', async () => 
   assert.ok(!(await sinCupo.text()).includes(CLAVE_PROPIA));
   assert.deepEqual(estados, [401, 502, 401, 400, 400, 400, 429]);
 });
+
+// ---- cuando se llena la capacidad gratis, que es de todas las personas juntas ----
+
+const POR_MINUTO = 'Rate limit reached for model `x` on requests per minute (RPM): Limit 10';
+const POR_DIA = 'Rate limit reached for model `x` on requests per day (RPD): Limit 100';
+const SIN_NEURONAS = '3036: You have used up your daily free allocation of 10,000 neurons.';
+const razonar = { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'armame un plan para estudiar' }] };
+const aiQueFalla = (texto, modelos = []) => ({ run: async (modelo) => { modelos.push(modelo); throw new Error(typeof texto === 'function' ? texto(modelo) : texto); } });
+const medianocheUTC = () => `${new Date(Date.parse(diaUTC()) + 86400000).toISOString().slice(0, 10)}T00:00:00.000Z`;
+
+test('ante un 429, Auto pasa a la siguiente en el momento, sin esperar lo que pide retry-after ni repetir', async () => {
+  const lleno = () => new Response(POR_MINUTO, { status: 429, headers: { 'retry-after': '3600' } });
+  const { llamadas, fetchSimulado } = groqPorModelo({ [GPT20]: lleno, [QWEN]: lleno });
+  const { modelos, ai } = simularAI({ [GEMMA_CF]: new Response(SSE).body });
+  const env = crearEntorno({ fetchSimulado, ai });
+  const inicio = Date.now();
+  const r = await enviar(env, hola);
+  assert.ok(Date.now() - inicio < 1000);
+  assert.equal(r.headers.get('x-quantum-modelo'), `cloudflare:${GEMMA_CF}`);
+  assert.deepEqual(llamadas.map((l) => l.modelo), [GPT20, QWEN]);
+  assert.deepEqual(modelos, [GEMMA_CF]);
+  await r.text();
+});
+
+test('todas sin lugar por hoy: capacidad, con la renovación de Cloudflare, sin descontar nada', async () => {
+  const { llamadas, fetchSimulado } = groqPorModelo({ [GPT20]: falla(429, POR_DIA), [QWEN]: falla(429, POR_DIA) });
+  const env = crearEntorno({ fetchSimulado, ai: aiQueFalla(SIN_NEURONAS) });
+  const r = await enviar(env, hola);
+  assert.equal(r.status, 503);
+  const cuerpo = await r.json();
+  assert.equal(cuerpo.error, 'capacidad');
+  assert.equal(cuerpo.hoy, true);
+  assert.equal(cuerpo.renueva, medianocheUTC());
+  assert.equal('modelo' in cuerpo, false);
+  assert.match(cuerpo.mensaje, /todas las personas/);
+  // Nada de lo que dijo el proveedor llega a la persona.
+  assert.doesNotMatch(JSON.stringify(cuerpo), /Rate limit|neurons|RPD/);
+  assert.equal(llamadas.length, 2);
+  assert.deepEqual((await cupoDe(env)).mensaje.usados, 0);
+});
+
+test('si a alguna le falta lugar solo por el momento, no dice que se terminó por hoy ni promete una hora', async () => {
+  const { fetchSimulado } = groqPorModelo({ [GPT20]: falla(429, POR_MINUTO), [QWEN]: falla(429, POR_DIA) });
+  const r = await enviar(crearEntorno({ fetchSimulado, ai: aiQueFalla(SIN_NEURONAS) }), hola);
+  const cuerpo = await r.json();
+  assert.equal(cuerpo.error, 'capacidad');
+  assert.equal(cuerpo.hoy, false);
+  assert.equal('renueva' in cuerpo, false);
+});
+
+test('una IA que Cloudflare no ofrece en el plan gratis o que retiró no tapa que falta lugar, y se devuelve el pesado', async () => {
+  const { fetchSimulado } = groqPorModelo({ [GPT120]: falla(429, POR_DIA), [QWEN]: falla(429, POR_DIA) });
+  const ai = aiQueFalla((modelo) => (modelo === KIMI_CODE ? '5028: was deprecated' : '5035: This model requires a Workers Paid plan.'));
+  const env = crearEntorno({ fetchSimulado, ai });
+  for (const pedidoDe of [codigo, razonar]) {
+    const cuerpo = await (await enviar(env, pedidoDe)).json();
+    assert.equal(cuerpo.error, 'capacidad');
+    assert.equal(cuerpo.hoy, true);
+    assert.equal('renueva' in cuerpo, false, 'de Groq no se sabe cuándo');
+  }
+  const cupo = await cupoDe(env);
+  assert.equal(cupo.mensaje.usados, 0);
+  assert.equal(cupo.pesado.usados, 0);
+  assert.equal(await env.DB.prepare('SELECT neuronas FROM presupuesto WHERE dia = ?').bind(diaUTC()).first('neuronas'), 0);
+});
+
+test('si una falla de verdad, no es falta de lugar: sigue siendo proveedor', async () => {
+  const { fetchSimulado } = groqPorModelo({ [GPT20]: falla(429, POR_DIA), [QWEN]: falla(500) });
+  const r = await enviar(crearEntorno({ fetchSimulado, ai: aiQueFalla(SIN_NEURONAS) }), hola);
+  assert.equal(r.status, 502);
+  assert.equal((await r.json()).error, 'proveedor');
+});
+
+test('una de la casa elegida a mano y sin lugar dice cuál es, no prueba otras y no se descuenta', async () => {
+  const { llamadas, fetchSimulado } = groqPorModelo({ [GPT120]: falla(429, POR_MINUTO) });
+  const env = crearEntorno({ fetchSimulado, ai: aiQueFalla(SIN_NEURONAS) });
+  const groq = await enviar(env, { ...hola, modelo: `groq:${GPT120}` });
+  assert.equal(groq.status, 503);
+  const g = await groq.json();
+  assert.deepEqual([g.error, g.hoy, g.modelo, 'renueva' in g], ['capacidad', false, `groq:${GPT120}`, false]);
+  assert.equal(llamadas.length, 1);
+  const c = await (await enviar(env, { ...hola, modelo: `cloudflare:${GEMMA_CF}` })).json();
+  assert.deepEqual([c.error, c.hoy, c.modelo, c.renueva], ['capacidad', true, `cloudflare:${GEMMA_CF}`, medianocheUTC()]);
+  assert.equal((await cupoDe(env)).mensaje.usados, 0);
+});
+
+test('si la clave propia que probó Auto también falló, el aviso lo cuenta; una propia elegida a mano no es capacidad de la casa', async () => {
+  const tabla = { [URL_DEEPSEEK]: falla(429, POR_MINUTO), [URL_GROQ]: falla(429, POR_DIA) };
+  const env = crearEntorno({ fetchSimulado: simular(tabla).fetchSimulado, ai: aiQueFalla(SIN_NEURONAS) });
+  const conClave = { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) };
+  const auto = await (await enviar(env, codigo, conClave)).json();
+  assert.deepEqual([auto.error, auto.hoy, auto.propiaFallo], ['capacidad', true, true]);
+  const aMano = await enviar(env, { ...hola, modelo: 'deepseek:deepseek-flash' }, conClave);
+  assert.equal(aMano.status, 502);
+  assert.equal((await aMano.json()).error, 'proveedor');
+});
