@@ -25,7 +25,7 @@ let turno = 0;
 let busqueda = Promise.resolve(); // la última búsqueda pedida: Enter la espera para no elegir de una lista vieja
 const fuentes = []; // (consulta) => Promise<[titulo, items]> | [titulo, items]
 
-// Para la Tarea 16: fn(consulta) devuelve [titulo de la sección, items].
+// fn(consulta) devuelve [titulo de la sección, items].
 export function sumarALaPaleta(fn) {
   fuentes.push(fn);
 }

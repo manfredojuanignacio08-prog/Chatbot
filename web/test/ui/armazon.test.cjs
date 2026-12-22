@@ -329,6 +329,34 @@ test('con reducedMotion el átomo dibuja un cuadro y no sigue animando', async (
   }, { contexto: { reducedMotion: 'reduce' }, antes: contarCuadros });
 });
 
+test('el átomo se duerme a los 30 s sin actividad y vuelve a girar con cualquier movimiento', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.clock.runFor(20000);
+    const cuadros = () => pagina.evaluate(() => window.__cuadros);
+    const avanza = async (ms) => {
+      const antes = await cuadros();
+      await pagina.clock.runFor(ms);
+      return (await cuadros()) - antes;
+    };
+    assert.ok(await avanza(1000) > 10, 'a los 20 s sigue');
+    await pagina.clock.runFor(16000); // pasa los 30 s y se frena de a poco
+    assert.equal(await avanza(3000), 0);
+    await pagina.mouse.move(300, 300);
+    assert.ok(await avanza(1000) > 10, 'despierta con el puntero');
+    await pagina.clock.runFor(36000);
+    assert.equal(await avanza(1000), 0);
+    await pagina.keyboard.press('Shift');
+    assert.ok(await avanza(1000) > 10, 'despierta con el teclado');
+    // Con la pestaña oculta también se frena.
+    await pagina.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await pagina.clock.runFor(100);
+    assert.equal(await avanza(1000), 0);
+  }, { antes: async (pagina) => { await pagina.clock.install(); await contarCuadros(pagina); } });
+});
+
 test('sin reducir movimiento el átomo sigue animando, y se detiene con el reducir movimiento de la app', async () => {
   await abrirApp(async (pagina) => {
     await pagina.waitForFunction(() => window.__cuadros >= 1);

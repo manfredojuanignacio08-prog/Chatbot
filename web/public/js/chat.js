@@ -3,37 +3,52 @@
 // Todo se guarda en el almacén del navegador. Otros módulos cambian un chat con cambiarChat() y,
 // antes de borrarlo o archivarlo, esperan a detener(id).
 //
+// Dos pestañas en el mismo chat: cada una recuerda la última copia guardada que conoce (bases). Al guardar,
+// el almacén la compara con lo que hay y, si otra pestaña escribió en el medio, une las dos: acá se pone
+// lo que faltaba. Lo mismo al enterarse de un cambio (quantum:pestana) y antes de mandar.
+//
 // Eventos que manda en window:
 //   quantum:chats       { id }                        se guardó, creó o cambió un chat
 //   quantum:respuesta   { chatId, mensajeId }         terminó una respuesta (aunque el chat no se vea;
 //                                                     entonces el chat ya quedó con noLeido: true)
 //   quantum:valoracion  { chatId, mensajeId, valor }  "me gusta" o "no me gusta" (cancelable: quien lo
 //                                                     atiende, como la caja de comentarios, da las gracias)
-//   quantum:abrir-claves { proveedor }                pidió "Tus claves" o "Agregá tu clave" (cancelable)
+//   quantum:abrir-claves { proveedor }                pidió "Tus claves" o "Agregá tu clave"
+//   quantum:elegir-modelo                             pidió elegir otra IA en el selector
 import { t } from './textos.js';
 import { icono } from './marca.js';
 import { estado, actualizarCaja, esRetirada, mostrarRuta } from './app.js';
+import { avisarPestanas } from './pestanas.js';
+import { iguales, unirChats } from './unir.js';
 import { api, datosDeRespuesta, leerError } from './api.js';
 import { leerEventos } from './sse.js';
-import { acortar, almacenDeLaApp } from './almacen.js';
+import { acortar, almacenDeLaApp, limpiarErrores } from './almacen.js';
 import { ambiente, movimientoReducido } from './luz.js';
 import { abrirInfo, abrirMenu, aviso, conTransicion } from './flotantes.js';
 import {
-  contenidoPorque, crearArchivado, crearEditor, crearPropio, crearRespuesta, fichaDeModelo, pintarColumna,
+  contenidoPorque, crearArchivado, crearEditor, crearPropio, crearRespuesta, crearRoto, fichaDeModelo, pintarColumna,
   pintarVivo, textoPlano,
 } from './mensajes.js';
 import { abrirPanel, artefactosDe, cerrarPanel } from './artefactos.js';
 import { mandarConEnter, vozParaLeer } from './ajustes.js';
 import { pluginsParaPedir } from './plugins.js';
-// dialogos.js también importa de este módulo: solo se usa adentro de funciones, después del arranque.
+// dialogos.js y paginas.js también importan de este módulo: solo se usan adentro de funciones, después del arranque.
 import { ponerModelo, ponerModeloDelChat } from './dialogos.js';
+import { exportarTodo } from './paginas.js';
 
 const MS_ENTRE_PINTADOS = 50; // el texto en vivo se repinta como mucho unas 20 veces por segundo
 const CERCA_DEL_FINAL = 120; // px: si la persona está leyendo más arriba, no se la arrastra hacia abajo
 const LARGO_ANUNCIO = 500;
 const LARGO_TITULO = 60;
+const PALABRAS_TITULO = 6;
+const MS_QUIEN = 400; // lo que se espera a que otra pestaña diga que sigue respondiendo
+// Lo que viaja de la conversación: lo último, hasta acá. El último mensaje va siempre entero.
+const MAX_CARACTERES = 60000;
+const MAX_MENSAJES = 200;
 
 const $ = (id) => document.getElementById(id);
+
+const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
 let almacen = null; // Promise<Almacen>
 let actual = null; // el chat que se ve; null en el inicio
@@ -41,17 +56,26 @@ let naciente = null; // el chat que se está creando desde el inicio y todavía 
 const vivos = new Map(); // id -> chat en memoria: el que se ve y los que tienen una respuesta en curso
 const enCurso = new Map(); // chatId -> envío en curso { control: AbortController } (uno por chat)
 const comparaciones = new Map(); // mensajeId -> { columnas }
+const comparando = new Set(); // chatIds con columnas que están llegando
+let alineando = null; // id del mensaje cuya comparación se lleva al comienzo de la vista, hasta que la persona se mueva
 let hablando = null; // { mensajeId, voz }
 let avisoSinGuardar = false;
+const bases = new WeakMap(); // chat en memoria -> la última copia guardada que se conoce (sin entrada: nunca se guardó)
+const colas = new Map(); // chatId -> lo último que se está leyendo o guardando de ese chat
+const sinGuardar = new Map(); // chatId -> chat que no se pudo guardar: sigue en memoria hasta que entre
+let avisoSinLugar = false; // ya se mostró el cartel de esta vez
+const YO = nuevoId(); // esta pestaña
+const enOtra = new Map(); // 'pestaña chat' -> Set con los mensajes que esa pestaña está respondiendo ahora
+const ediciones = new Map(); // id de un mensaje propio -> { chatId, turno, area, original }: lo que se está editando
 
 // ---- datos ----
 
-const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
-
-// Las primeras 6 palabras del primer mensaje.
+// Las primeras 6 palabras del primer mensaje, con "…" si seguía.
 export function tituloDe(texto) {
-  const palabras = String(texto).replace(/[#*_`>~[\]]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 6).join(' ');
-  return acortar(palabras, LARGO_TITULO);
+  const palabras = String(texto).replace(/[#*_`>~[\]]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  const titulo = palabras.slice(0, PALABRAS_TITULO).join(' ');
+  const corto = acortar(titulo, LARGO_TITULO);
+  return palabras.length > PALABRAS_TITULO && corto === titulo ? `${titulo.replace(/[\s.,;:…]+$/, '')}…` : corto;
 }
 
 // Un chat nuevo es del proyecto de "Nuevo chat en <proyecto>" (estado.proyectoNuevo), si lo hay.
@@ -70,7 +94,7 @@ const FIJOS = new Set(['id', 'rol', 'versiones', 'version', 'archivado', 'pendie
 // puede venir de un archivo importado y no se le copia nada más (ni una clave __proto__).
 const CAMPOS_DE_VERSION = [
   'texto', 'fecha', 'pedido', 'modelo', 'motivo', 'intencion', 'origen', 'razonamiento', 'donde', 'casa', 'recortado',
-  'cortado', 'detenido', 'error', 'ms', 'valoracion',
+  'propiaFallo', 'cortado', 'detenido', 'error', 'ms', 'valoracion',
 ];
 const versionDe = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => !FIJOS.has(k)));
 function ponerVersion(m, v) {
@@ -121,22 +145,188 @@ function paraGuardar(m) {
   return copia;
 }
 
-async function guardar(chat, { tocar = false } = {}) {
-  if (tocar) chat.actualizado = Date.now();
-  const mensajes = chat.mensajes.map(paraGuardar);
-  chat.artefactos = mensajes.flatMap(artefactosDe);
-  try {
-    const a = await almacen;
-    await a.chats.guardar({ ...chat, mensajes });
-    if (!a.persistente && !avisoSinGuardar) {
-      avisoSinGuardar = true;
-      aviso(t('chat.sinGuardar'));
-    }
-  } catch (error) {
-    reportError(error);
-  }
-  window.dispatchEvent(new CustomEvent('quantum:chats', { detail: { id: chat.id } }));
+// La copia de un chat que se guarda: aparte de lo que está en memoria, que puede seguir cambiando.
+const copiaDe = (chat) => ({ ...chat, mensajes: structuredClone(chat.mensajes.map(paraGuardar)) });
+const ponerArtefactos = (chat) => { chat.artefactos = chat.mensajes.flatMap(artefactosDe); };
+const llegando = (chat) => chat.mensajes.filter((m) => m.pendiente).map((m) => m.id);
+
+// Lo que se lee y se guarda de un chat va de a uno: cada guardado parte del anterior.
+function enCola(chatId, tarea) {
+  const turno = (colas.get(chatId) ?? Promise.resolve()).then(tarea);
+  const fin = turno.catch(() => {}).then(() => { if (colas.get(chatId) === fin) colas.delete(chatId); });
+  colas.set(chatId, fin);
+  return turno;
 }
+
+// Deja de tener en memoria un chat que no se ve, no responde y ya está guardado.
+function soltar(chat) {
+  if (vivos.get(chat.id) !== chat || mostrando(chat) || naciente === chat || enCurso.has(chat.id) || sinGuardar.has(chat.id)) return;
+  vivos.delete(chat.id);
+}
+
+// Guarda el chat, unido con lo que haya escrito otra pestaña. Devuelve false si ya no está (lo borraron).
+function guardar(chat, { tocar = false } = {}) {
+  if (tocar) chat.actualizado = Date.now();
+  return enCola(chat.id, async () => {
+    const copia = copiaDe(chat);
+    ponerArtefactos(copia);
+    chat.artefactos = copia.artefactos;
+    let sigue = true;
+    try {
+      const a = await almacen;
+      const { chat: guardado, unido } = await a.chats.guardar(copia, { base: bases.get(chat), fijos: llegando(chat), alUnir: ponerArtefactos });
+      if (!guardado) {
+        sigue = false;
+        seBorro(chat);
+      } else {
+        yaEntro(chat);
+        bases.set(chat, guardado);
+        if (unido) ponerDeAfuera(chat, copia, guardado);
+      }
+      if (!a.persistente && !avisoSinGuardar) {
+        avisoSinGuardar = true;
+        aviso(t('chat.sinGuardar'));
+      }
+    } catch (error) {
+      noEntro(chat, error);
+    }
+    window.dispatchEvent(new CustomEvent('quantum:chats', { detail: { id: chat.id } }));
+    return sigue;
+  });
+}
+
+// ---- lo que hacen las otras pestañas ----
+
+// Pone en el chat de memoria lo que cambió otra pestaña. antes: la copia de la que se parte; guardado: lo
+// que hay ahora. Lo que cambió acá en el medio (una respuesta que llega) se conserva, y el chat y sus
+// mensajes siguen siendo los mismos objetos: hay funciones esperando que los tienen en la mano.
+function ponerDeAfuera(chat, antes, guardado) {
+  const ahora = copiaDe(chat);
+  const unido = unirChats(antes, ahora, structuredClone(guardado), { fijos: llegando(chat) });
+  const cambio = !iguales(unido.mensajes, ahora.mensajes) || ['titulo', 'anclado', 'modelo', 'noLeido', 'archivado']
+    .some((k) => (unido[k] ?? null) !== (ahora[k] ?? null));
+  const otroModelo = unido.modelo !== ahora.modelo;
+  const deAca = new Map(chat.mensajes.map((m) => [m.id, m]));
+  unido.mensajes = unido.mensajes.map((nuevo) => {
+    const m = deAca.get(nuevo.id);
+    if (!m) return nuevo;
+    const { pendiente, cortado } = m;
+    for (const k of Object.keys(m)) delete m[k];
+    Object.assign(m, nuevo);
+    if (pendiente) {
+      m.pendiente = true;
+      if (cortado) m.cortado = true; else delete m.cortado; // copiaDe() lo da por cortado mientras llega
+    }
+    return m;
+  });
+  for (const k of Object.keys(chat)) if (!(k in unido)) delete chat[k];
+  Object.assign(chat, unido);
+  if (!cambio || !mostrando(chat)) return;
+  rescatarEdiciones(chat);
+  callarSiSeFue(chat);
+  if (otroModelo) ponerModeloDelChat(chat.modelo || 'auto', { avisar: false });
+  const seguir = cercaDelFinal();
+  pintarHilo(chat);
+  ambiente(colorDelChat(chat));
+  if (seguir && !comparando.has(chat.id)) irAlFinal();
+  leido(chat);
+}
+
+// Vuelve a leer el chat por si otra pestaña lo cambió. Devuelve false si ya no está.
+function ponerAlDia(chat) {
+  if (!bases.has(chat)) return Promise.resolve(true); // nunca se guardó: es solo de esta pestaña
+  return enCola(chat.id, async () => {
+    let guardado;
+    try {
+      guardado = await (await almacen).chats.obtener(chat.id);
+    } catch {
+      return true; // no se pudo leer: al guardar se compara igual
+    }
+    if (!guardado) return false;
+    const base = bases.get(chat);
+    if ((guardado.rev ?? 0) !== (base.rev ?? 0)) {
+      bases.set(chat, guardado);
+      ponerDeAfuera(chat, base, guardado);
+    }
+    return true;
+  });
+}
+
+// El chat se borró en otra pestaña (o desde la lista): se deja de responder y, si se estaba viendo, se va
+// al inicio. No se lo vuelve a crear. conTexto: lo que se iba a mandar quedó en la caja.
+function seBorro(chat, { conTexto = false } = {}) {
+  enCurso.get(chat.id)?.control.abort();
+  sinGuardar.delete(chat.id);
+  if (vivos.get(chat.id) === chat) vivos.delete(chat.id);
+  if (naciente === chat) naciente = null;
+  if (!mostrando(chat)) return;
+  rescatarEdiciones(chat, { todas: true });
+  history.replaceState(null, '', '#/');
+  mostrarRuta();
+  aviso(t(conTexto ? 'chat.borradoConTexto' : 'chat.borradoAfuera'));
+}
+
+const respondeOtra = (id) => [...enOtra.values()].some((ids) => ids.has(id));
+
+// Cuenta a las otras pestañas qué respuestas están llegando acá: allá no se ofrecen como cortadas.
+const contarVivo = (chatId, mensajes) => avisarPestanas({ que: 'vivo', id: chatId, de: YO, mensajes });
+
+function repintarLosQueCambian(antes, ahora) {
+  for (const m of actual?.mensajes ?? []) if (antes.has(m.id) !== ahora.has(m.id)) repintar(actual, m);
+}
+
+async function alAvisarOtraPestana({ detail: { que, id, de, mensajes } }) {
+  if (que === 'quien') {
+    if (enCurso.has(id)) contarVivo(id, llegando(vivos.get(id)));
+    return;
+  }
+  if (que === 'vivo') {
+    const clave = `${de} ${id}`;
+    const antes = enOtra.get(clave) ?? new Set();
+    const ahora = new Set(Array.isArray(mensajes) ? mensajes : []);
+    if (ahora.size) enOtra.set(clave, ahora); else enOtra.delete(clave);
+    if (actual?.id === id) repintarLosQueCambian(antes, ahora);
+    return;
+  }
+  if (que === 'plugins') return;
+  if (que === 'todo' && enOtra.size) {
+    // Una pestaña pudo cerrarse de golpe sin contar que dejó de responder: se vuelve a preguntar.
+    const antes = new Set([...enOtra.values()].flatMap((ids) => [...ids]));
+    enOtra.clear();
+    if (actual) avisarPestanas({ que: 'quien', id: actual.id });
+    setTimeout(() => repintarLosQueCambian(antes, new Set([...antes].filter(respondeOtra))), MS_QUIEN);
+  }
+  for (const chat of [...sinGuardar.values()]) guardar(chat);
+  for (const chat of [...vivos.values()]) {
+    if (que === 'chats' && id !== chat.id) continue;
+    if (!(await ponerAlDia(chat))) seBorro(chat);
+  }
+}
+
+// ---- cuando no entra en el navegador ----
+
+function noEntro(chat, error) {
+  sinGuardar.set(chat.id, chat);
+  vivos.set(chat.id, chat);
+  if (error?.name !== 'QuotaExceededError') reportError(error);
+  if (avisoSinLugar) return; // una vez: no en cada intento
+  avisoSinLugar = true;
+  $('sin-guardar-texto').textContent = t(error?.name === 'QuotaExceededError' ? 'chat.sinLugar' : 'chat.noGuardado');
+  $('sin-guardar').hidden = false;
+}
+
+function yaEntro(chat) {
+  if (!sinGuardar.delete(chat.id) || sinGuardar.size) return;
+  avisoSinLugar = false;
+  $('sin-guardar').hidden = true;
+}
+
+// Los chats abiertos, para que una copia lleve también lo que no se pudo guardar.
+export const chatsEnMemoria = () => [...vivos.values()].map((chat) => {
+  const copia = copiaDe(chat);
+  ponerArtefactos(copia);
+  return { chat: copia, base: bases.get(chat) ?? null };
+});
 
 // Firma de un mensaje: su id y la versión que se ve. Si las firmas de los mensajes de antes
 // cambiaron, la conversación es otra rama.
@@ -144,20 +334,40 @@ const firmaDe = (m) => `${m.id}:${Number.isInteger(m.version) ? m.version : 0}`;
 
 async function cargarChat(id) {
   if (vivos.has(id)) return vivos.get(id);
-  try {
-    return await (await almacen).chats.obtener(id);
-  } catch {
-    return null;
+  return enCola(id, async () => {
+    try {
+      const guardado = await (await almacen).chats.obtener(id);
+      if (!guardado) return null;
+      const chat = structuredClone(guardado);
+      bases.set(chat, guardado);
+      reparar(chat);
+      return chat;
+    } catch {
+      return null;
+    }
+  });
+}
+
+// Un mensaje guardado con algo que no va (de un archivo importado antes) no puede impedir abrir el chat.
+function reparar(chat) {
+  chat.mensajes = chat.mensajes.filter((m) => m && typeof m === 'object');
+  for (const m of chat.mensajes) {
+    if (typeof m.id !== 'string' || !m.id) m.id = nuevoId();
+    if (typeof m.texto !== 'string') m.texto = m.texto == null ? '' : String(m.texto);
+    limpiarErrores(m);
   }
 }
 
 // Para que otros módulos (barra, páginas) cambien un chat sin pisar lo que tiene en memoria:
 // cambiarChat(id, (chat) => { chat.titulo = 'Nuevo' }). Si es el que se ve, se repinta el título.
+// Devuelve null, y lo avisa, si ese chat ya no está.
 export async function cambiarChat(id, cambio) {
   const chat = await cargarChat(id);
-  if (!chat) return null;
-  await cambio(chat);
-  await guardar(chat);
+  if (chat) await cambio(chat);
+  if (!chat || !(await guardar(chat))) {
+    aviso(t('chat.borradoAfuera'));
+    return null;
+  }
   if (chat === actual) pintarTitulo(chat);
   return chat;
 }
@@ -197,7 +407,7 @@ function ocupar(chatId) {
 function liberar(chatId, envio, guardado) {
   if (enCurso.get(chatId) === envio) enCurso.delete(chatId);
   actualizarEstadoCaja();
-  Promise.resolve(guardado).then(envio.soltar, envio.soltar);
+  Promise.resolve(guardado).then(envio.soltar, envio.soltar).then(() => contarVivo(chatId, []));
 }
 
 // Si algo falla entre ocupar() y responder() (pintar, armar la versión), el lugar se libera igual y
@@ -216,11 +426,22 @@ function soltarPorError(chat, m, envio, error) {
   }
 }
 
-// Los mensajes que viajan para responder al mensaje i: los de antes que tienen texto.
+// Los mensajes que viajan para responder al mensaje i: los de antes que tienen texto, desde el más nuevo
+// hasta los topes. El último va siempre entero. recortado: quedaron afuera los más viejos.
 function mensajesParaPedir(chat, i) {
-  return chat.mensajes.slice(0, i)
-    .filter((m) => !m.pendiente && !m.error && m.texto && (m.rol === 'usuario' || m.rol === 'asistente'))
-    .map(({ rol, texto }) => ({ rol, texto }));
+  const todos = chat.mensajes.slice(0, i)
+    .filter((m) => !m.pendiente && !m.error && m.texto && (m.rol === 'usuario' || m.rol === 'asistente'));
+  const ultimo = todos.length - 1;
+  let desde = Math.max(0, ultimo);
+  let total = todos[ultimo]?.texto.length ?? 0;
+  while (desde > 0 && todos.length - desde < MAX_MENSAJES && total + todos[desde - 1].texto.length <= MAX_CARACTERES) {
+    desde -= 1;
+    total += todos[desde].texto.length;
+  }
+  const recortado = desde > 0;
+  // Cortada, la conversación empieza por un mensaje de la persona, como la corta el Worker.
+  while (recortado && desde < ultimo && todos[desde].rol !== 'usuario') desde += 1;
+  return { mensajes: todos.slice(desde).map(({ rol, texto }) => ({ rol, texto })), recortado };
 }
 
 async function instruccionesDe(chat) {
@@ -240,9 +461,16 @@ const turnoDe = (id) => $('hilo').querySelector(`[data-id="${CSS.escape(id)}"]`)
 const chatDeLaCaja = () => actual ?? naciente;
 
 function crearTurno(m) {
-  if (m.archivado) return crearArchivado(m);
-  if (m.rol === 'usuario') return crearPropio(m);
-  return crearRespuesta(m, { comparacion: comparaciones.get(m.id), leyendo: hablando?.mensajeId === m.id });
+  try {
+    if (m.archivado) return crearArchivado(m);
+    if (m.rol === 'usuario') return ediciones.get(m.id)?.turno ?? crearPropio(m);
+    return crearRespuesta(m, {
+      comparacion: comparaciones.get(m.id), leyendo: hablando?.mensajeId === m.id, enOtraPestana: respondeOtra(m.id),
+    });
+  } catch (error) {
+    reportError(error); // un mensaje roto no deja afuera al resto del chat
+    return crearRoto(m);
+  }
 }
 
 function marcarUltimo() {
@@ -252,7 +480,8 @@ function marcarUltimo() {
 
 function pintarTitulo(chat) {
   $('titulo-texto').textContent = chat?.titulo ?? '';
-  $('b-titulo').hidden = !chat;
+  // Mientras se le cambia el nombre ahí mismo, el campo está en su lugar.
+  $('b-titulo').hidden = !chat || Boolean(document.querySelector('.renombrar-titulo'));
 }
 
 function pintarAnclado(chat) {
@@ -262,11 +491,23 @@ function pintarAnclado(chat) {
   $('anclado-texto').textContent = m ? textoPlano(m.texto) : '';
 }
 
+// El hilo se rearma entero: el foco y lo seleccionado vuelven a la misma edición o al mismo botón.
 function pintarHilo(chat) {
-  $('hilo').replaceChildren(...chat.mensajes.map(crearTurno));
+  const hilo = $('hilo');
+  const foco = hilo.contains(document.activeElement) ? document.activeElement : null;
+  const id = foco?.closest('[data-id]')?.dataset.id;
+  const seleccion = foco?.tagName === 'TEXTAREA' ? [foco.selectionStart, foco.selectionEnd] : null;
+  hilo.replaceChildren(...chat.mensajes.map(crearTurno));
   marcarUltimo();
   pintarAnclado(chat);
   pintarTitulo(chat);
+  if (!foco || !id) return;
+  if (foco.isConnected) {
+    foco.focus({ preventScroll: true });
+    if (seleccion) foco.setSelectionRange(...seleccion);
+  } else if (foco.dataset.accion) {
+    turnoDe(id)?.querySelector(`[data-accion="${CSS.escape(foco.dataset.accion)}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  }
 }
 
 // Rearma un solo turno (al llegar el modelo, al terminar, al cambiar su estado).
@@ -317,11 +558,13 @@ function pintarPendientes(ahora) {
   }
   cuadro = 0;
   ultimoPintado = ahora;
-  const seguir = cercaDelFinal();
+  // Al comparar, la vista queda en el comienzo de las columnas: no se va atrás de lo que llega.
+  const seguir = cercaDelFinal() && !comparando.has(actual?.id);
   const tareas = [...porPintar.values()];
   porPintar.clear();
   for (const pintar of tareas) pintar();
   if (seguir) irAlFinal();
+  alinearComparacion();
 }
 
 function anunciar(texto) {
@@ -350,6 +593,13 @@ function vaciarCaja() {
   actualizarCaja();
 }
 
+// Pone un texto en la caja sin borrar lo que se estaba escribiendo.
+function sumarALaCaja(texto) {
+  const caja = $('texto');
+  caja.value = caja.value.trim() ? `${caja.value.trimEnd()}\n\n${texto}` : texto;
+  actualizarCaja();
+}
+
 // ---- mandar y recibir ----
 
 export async function enviar(texto) {
@@ -365,19 +615,25 @@ export async function enviar(texto) {
   let entregado = false; // ya está en manos de responder(), que lo libera
   try {
     vivos.set(chat.id, chat);
+    vaciarCaja();
+    // Otra pestaña pudo sumar mensajes, o borrar el chat: se manda con lo que hay ahora.
+    if (!desdeInicio && !(await ponerAlDia(chat))) {
+      sumarALaCaja(limpio);
+      seBorro(chat, { conTexto: true });
+      return;
+    }
     const modelo = estado.modelo || 'auto';
     chat.modelo = modelo;
     const ahora = Date.now();
     respuesta = { id: nuevoId(), rol: 'asistente', texto: '', fecha: ahora, pedido: modelo, pendiente: true };
     chat.mensajes.push({ id: nuevoId(), rol: 'usuario', texto: limpio, fecha: ahora }, respuesta);
-    vaciarCaja();
     guardar(chat, { tocar: true });
 
     // El momento Quantum: el primer mensaje desde el inicio, en Auto y con movimiento.
     const momento = desdeInicio && modelo === 'auto' && Boolean(estado.atomo) && !movimientoReducido();
     if (desdeInicio && !momento) {
       await mostrarChatNuevo(chat);
-    } else if (!desdeInicio) {
+    } else if (mostrando(chat)) {
       const turnos = chat.mensajes.slice(-2).map(crearTurno);
       for (const turno of turnos) turno.classList.add('entra');
       $('hilo').append(...turnos);
@@ -476,9 +732,11 @@ async function responder(chat, m, envio, opciones) {
 async function recibir(chat, m, envio, { modelo, origen, momento = false, alMostrar = null }, fin) {
   const { control } = envio;
   anunciar('');
+  contarVivo(chat.id, [m.id]);
   const inicio = performance.now();
+  const { mensajes, recortado } = mensajesParaPedir(chat, chat.mensajes.indexOf(m));
   const pedido = {
-    modelo, mensajes: mensajesParaPedir(chat, chat.mensajes.indexOf(m)), instrucciones: await instruccionesDe(chat),
+    modelo, mensajes, instrucciones: await instruccionesDe(chat),
     plugins: await pluginsParaPedir({ signal: control.signal }), signal: control.signal,
   };
   if (momento) estado.atomo.modo('eligiendo');
@@ -505,7 +763,8 @@ async function recibir(chat, m, envio, { modelo, origen, momento = false, alMost
   if (datos.intencion) m.intencion = datos.intencion;
   if (!datos.casa) m.casa = false;
   if (datos.donde) m.donde = datos.donde;
-  if (datos.recortado) m.recortado = true;
+  if (datos.recortado || recortado) m.recortado = true;
+  if (datos.propiaFallo) m.propiaFallo = datos.propiaFallo;
   m.origen = origen;
   const ficha = fichaDeModelo(m.modelo);
 
@@ -556,7 +815,8 @@ function terminar(chat, m, envio) {
   // Una respuesta que llega a un chat que no se está viendo lo deja con el punto de "no leído". Una
   // que la persona detuvo (también al archivar o borrar ese chat) no.
   if (!mostrando(chat) && !m.detenido) chat.noLeido = true;
-  liberar(chat.id, envio, guardar(chat, { tocar: true }));
+  const guardado = guardar(chat, { tocar: true });
+  liberar(chat.id, envio, guardado);
   if (mostrando(chat)) {
     const seguir = cercaDelFinal();
     repintar(chat, m);
@@ -566,8 +826,8 @@ function terminar(chat, m, envio) {
       anunciar(t('chat.anuncio', fichaDeModelo(m.modelo).nombre,
         texto.length > LARGO_ANUNCIO ? `${texto.slice(0, LARGO_ANUNCIO)}…` : texto));
     }
-  } else if (!enCurso.has(chat.id)) {
-    vivos.delete(chat.id);
+  } else {
+    guardado.then(() => soltar(chat));
   }
   window.dispatchEvent(new CustomEvent('quantum:respuesta', { detail: { chatId: chat.id, mensajeId: m.id } }));
 }
@@ -592,12 +852,20 @@ export async function detenerTodo() {
 
 // Vuelve a pedir la respuesta m: si no tenía texto (error, vacía) se reemplaza; si tenía, suma una versión.
 async function regenerar(chat, m, { modelo, origen }) {
-  const i = chat.mensajes.indexOf(m);
-  if (i < 0) return;
+  if (!chat.mensajes.includes(m)) return;
   const envio = ocupar(chat.id);
   if (!envio) return;
   let entregado = false;
   try {
+    if (!(await ponerAlDia(chat))) {
+      seBorro(chat);
+      return;
+    }
+    const i = chat.mensajes.indexOf(m);
+    if (i < 0) { // otra pestaña lo borró o pasó a otra versión
+      aviso(t('chat.yaCambio'));
+      return;
+    }
     if (hablando?.mensajeId === m.id) callarVoz();
     comparaciones.delete(m.id);
     const campos = { texto: '', fecha: Date.now(), pedido: modelo };
@@ -669,6 +937,7 @@ async function pedirColumna(chat, m, col, { mensajes, instrucciones, plugins, si
     col.modelo = datos.modelo || col.modelo;
     if (!datos.casa) col.casa = false;
     if (datos.donde) col.donde = datos.donde;
+    if (datos.propiaFallo) col.propiaFallo = datos.propiaFallo;
     for await (const ev of leerEventos(r.body)) {
       if (ev.tipo === 'texto') col.texto += ev.texto;
       else if (ev.tipo === 'razonamiento') col.razonamiento = (col.razonamiento || '') + ev.texto;
@@ -685,13 +954,25 @@ async function pedirColumna(chat, m, col, { mensajes, instrucciones, plugins, si
     delete col.pendiente;
     porPintar.delete(col.id);
     pintar();
+    alinearComparacion();
   }
 }
 
+const irAComparacion = (id) => turnoDe(id)?.querySelector('.comparar')?.scrollIntoView({ block: 'start' });
+
+// Las columnas nacen vacías abajo de todo: a medida que crecen, su comienzo sube hasta quedar arriba.
+function alinearComparacion() {
+  if (alineando) irAComparacion(alineando);
+}
+
+// Compara la respuesta m con otras dos. Si ya se comparó, vuelve a pedir solo las columnas que quedaron
+// sin texto (fallaron o se detuvieron); si están todas, lleva a ellas.
 async function comparar(chat, m) {
   if (!m.texto) return;
-  if (comparaciones.has(m.id)) {
-    turnoDe(m.id)?.querySelector('.comparar')?.scrollIntoView({ block: 'nearest' });
+  const previa = comparaciones.get(m.id);
+  const vacias = previa?.columnas.filter((col) => !col.pendiente && !col.texto) ?? [];
+  if (previa && !vacias.length) {
+    irAComparacion(m.id);
     return;
   }
   const envio = ocupar(chat.id); // antes de esperar /api/cupo: un doble clic no compara dos veces
@@ -709,18 +990,28 @@ async function comparar(chat, m) {
       return;
     }
     const i = chat.mensajes.indexOf(m);
-    const mensajes = mensajesParaPedir(chat, i);
+    const { mensajes } = mensajesParaPedir(chat, i);
     const instrucciones = await instruccionesDe(chat);
     const plugins = await pluginsParaPedir({ signal });
     if (signal.aborted) return;
-    const comparacion = { columnas: modelos.map((modelo) => ({ id: nuevoId(), modelo, texto: '', pendiente: true })) };
-    comparaciones.set(m.id, comparacion);
+    const nueva = (modelo) => ({ id: nuevoId(), modelo, texto: '', pendiente: true });
+    const columnas = previa
+      ? previa.columnas.map((col) => (vacias.includes(col) ? nueva(col.modelo) : col))
+      : modelos.map(nueva);
+    comparaciones.set(m.id, { columnas });
+    comparando.add(chat.id);
     repintar(chat, m);
-    turnoDe(m.id)?.querySelector('.comparar')?.scrollIntoView({ block: 'nearest' });
-    await Promise.all(comparacion.columnas.map((col) => pedirColumna(chat, m, col, { mensajes, instrucciones, plugins, signal })));
+    if (mostrando(chat)) {
+      alineando = m.id;
+      alinearComparacion();
+    }
+    await Promise.all(columnas.filter((col) => col.pendiente)
+      .map((col) => pedirColumna(chat, m, col, { mensajes, instrucciones, plugins, signal })));
   } finally {
+    comparando.delete(chat.id);
+    alineando = null;
     liberar(chat.id, envio);
-    if (!mostrando(chat) && !enCurso.has(chat.id)) vivos.delete(chat.id);
+    soltar(chat);
   }
 }
 
@@ -737,6 +1028,7 @@ function quedarme(chat, m, colId) {
   if (col.razonamiento) campos.razonamiento = col.razonamiento;
   if (col.casa === false) campos.casa = false;
   if (col.donde) campos.donde = col.donde;
+  if (col.propiaFallo) campos.propiaFallo = col.propiaFallo;
   if (col.cortado) campos.cortado = true;
   nuevaVersion(chat, i, campos);
   callarSiSeFue(chat);
@@ -907,11 +1199,11 @@ async function restaurar(chatId, m, { firma, eraAnclado }) {
     if (eraAnclado && !vivo.anclado) vivo.anclado = m.id;
     pudo = true;
   });
-  if (!pudo) {
+  if (!pudo || !chat) {
     aviso(t('chat.noDeshacer'));
     return;
   }
-  if (chat && mostrando(chat)) pintarHilo(chat);
+  if (mostrando(chat)) pintarHilo(chat);
 }
 
 function ramificar(chat, m) {
@@ -927,11 +1219,15 @@ function ramificar(chat, m) {
   aviso(t('chat.ramificado'));
 }
 
+// El editor vive en ediciones mientras esté abierto: repintar el hilo, mandar otro mensaje o ir y volver
+// del chat no lo cierran. Se cierra solo con Cancelar, Escape o "Guardar y responder".
 function editar(chat, m, turno) {
   const burbuja = turno.querySelector('.burbuja');
   if (!burbuja) return;
   const editor = crearEditor(m.texto);
   const area = editor.querySelector('textarea');
+  const { id } = m;
+  ediciones.set(id, { chatId: chat.id, turno, area, original: m.texto });
   turno.classList.add('editando');
   burbuja.replaceWith(editor);
   const crecer = () => {
@@ -941,49 +1237,92 @@ function editar(chat, m, turno) {
   crecer();
   area.focus();
   area.setSelectionRange(area.value.length, area.value.length);
-  const cerrar = (nuevo) => {
-    const limpio = nuevo?.trim();
-    const envio = limpio && limpio !== m.texto ? ocupar(chat.id) : null;
-    if (!envio) {
-      turno.replaceWith(crearTurno(m));
-      turnoDe(m.id)?.querySelector('[data-accion="editar"]')?.focus({ preventScroll: true });
-      return;
-    }
-    let respuesta = null;
-    try {
-      const antes = focoActual();
-      const i = chat.mensajes.indexOf(m);
-      nuevaVersion(chat, i, { texto: limpio, fecha: Date.now() });
-      callarSiSeFue(chat);
-      const modelo = estado.modelo || 'auto';
-      respuesta = { id: nuevoId(), rol: 'asistente', texto: '', fecha: Date.now(), pedido: modelo, pendiente: true };
-      chat.mensajes.push(respuesta);
-      guardar(chat, { tocar: true });
-      pintarHilo(chat);
-      irAlFinal();
-      rescatarFoco(antes); // con Enter en el editor, a la caja; tocando "Guardar y responder", se suelta
-      responder(chat, respuesta, envio, { modelo, origen: modelo === 'auto' ? 'auto' : 'manual' });
-    } catch (error) {
-      soltarPorError(chat, respuesta, envio, error);
-    }
-  };
   area.addEventListener('input', crecer);
   area.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') {
       ev.preventDefault();
       ev.stopPropagation();
-      cerrar(null);
+      cerrarEdicion(id);
     } else if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
       ev.preventDefault();
-      cerrar(area.value);
+      guardarEdicion(id);
     }
   });
   editor.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-accion]');
     if (!b) return;
     ev.stopPropagation();
-    cerrar(b.dataset.accion === 'guardar-edicion' ? area.value : null);
+    if (b.dataset.accion === 'guardar-edicion') guardarEdicion(id); else cerrarEdicion(id);
   });
+}
+
+function cerrarEdicion(id) {
+  const { turno } = ediciones.get(id) ?? {};
+  ediciones.delete(id);
+  const m = actual?.mensajes.find((x) => x.id === id);
+  if (!m || !turno?.isConnected) return;
+  turno.replaceWith(crearTurno(m));
+  turnoDe(id)?.querySelector('[data-accion="editar"]')?.focus({ preventScroll: true });
+}
+
+async function guardarEdicion(id) {
+  const chat = actual;
+  const m = chat?.mensajes.find((x) => x.id === id);
+  const edicion = ediciones.get(id);
+  if (!m || !edicion) return;
+  const limpio = edicion.area.value.trim();
+  if (!limpio || limpio === m.texto) {
+    cerrarEdicion(id);
+    return;
+  }
+  const envio = ocupar(chat.id);
+  if (!envio) { // hay una respuesta llegando: la edición espera, abierta
+    aviso(t('mensaje.esperaParaGuardar'));
+    return;
+  }
+  let respuesta = null;
+  let entregado = false;
+  try {
+    if (!(await ponerAlDia(chat))) {
+      seBorro(chat);
+      return;
+    }
+    const i = chat.mensajes.indexOf(m);
+    if (i < 0) return; // cambió en otra pestaña: rescatarEdiciones() ya puso el texto en la caja
+    const antes = focoActual();
+    ediciones.delete(id);
+    nuevaVersion(chat, i, { texto: limpio, fecha: Date.now() });
+    callarSiSeFue(chat);
+    const modelo = estado.modelo || 'auto';
+    respuesta = { id: nuevoId(), rol: 'asistente', texto: '', fecha: Date.now(), pedido: modelo, pendiente: true };
+    chat.mensajes.push(respuesta);
+    guardar(chat, { tocar: true });
+    if (mostrando(chat)) {
+      pintarHilo(chat);
+      irAlFinal();
+      rescatarFoco(antes); // con Enter en el editor, a la caja; tocando "Guardar y responder", se suelta
+    }
+    entregado = true;
+    await responder(chat, respuesta, envio, { modelo, origen: modelo === 'auto' ? 'auto' : 'manual' });
+  } catch (error) {
+    if (entregado) reportError(error); else soltarPorError(chat, respuesta, envio, error);
+  } finally {
+    if (!entregado && enCurso.get(chat.id) === envio) liberar(chat.id, envio);
+  }
+}
+
+// Si el mensaje que se estaba editando ya no se ve porque otra pestaña lo borró o cambió de rama, lo
+// escrito pasa a la caja. todas: el chat entero se fue.
+function rescatarEdiciones(chat, { todas = false } = {}) {
+  let rescatadas = 0;
+  for (const [id, { chatId, area, original }] of [...ediciones]) {
+    if (chatId !== chat.id || (!todas && chat.mensajes.some((m) => m.id === id))) continue;
+    ediciones.delete(id);
+    if (!area.value.trim() || area.value === original) continue;
+    sumarALaCaja(area.value);
+    rescatadas += 1;
+  }
+  if (rescatadas && !todas) aviso(t('mensaje.edicionALaCaja'));
 }
 
 function irAVersion(chat, m, accion) {
@@ -1002,9 +1341,7 @@ function irAVersion(chat, m, accion) {
 }
 
 function abrirClaves(proveedor) {
-  const ev = new CustomEvent('quantum:abrir-claves', { detail: { proveedor }, cancelable: true });
-  // Si nadie lo atiende (Configuración llega en la Tarea 15), se avisa en vez de no hacer nada.
-  if (window.dispatchEvent(ev)) aviso(t('errores.sinConfiguracion'));
+  window.dispatchEvent(new CustomEvent('quantum:abrir-claves', { detail: { proveedor } }));
 }
 
 function abrirArtefacto(m, tarjeta) {
@@ -1015,6 +1352,7 @@ function abrirArtefacto(m, tarjeta) {
 // Acciones que cambian la conversación: esperan a que no haya una respuesta en curso.
 const NECESITAN_CALMA = new Set([
   'reintentar', 'otro', 'reintentar-con', 'comparar', 'mas', 'editar', 'anterior', 'siguiente', 'quedarme',
+  'reintentar-columna',
 ]);
 
 function alTocarHilo(ev) {
@@ -1034,12 +1372,14 @@ function alTocarHilo(ev) {
     case 'reintentar-con': case 'otro': menuReintentar(b, chat, m); break;
     case 'reintentar': reintentar(chat, m); break;
     case 'comparar': comparar(chat, m); break;
+    case 'reintentar-columna': comparar(chat, m); break;
     case 'quedarme': quedarme(chat, m, b.dataset.col); break;
     case 'mas': menuMas(b, chat, m); break;
     case 'editar': editar(chat, m, turno); break;
     case 'anterior': case 'siguiente': irAVersion(chat, m, accion); break;
     case 'mostrar': archivar(chat, m, false); break;
     case 'claves': abrirClaves(b.dataset.proveedor || null); break;
+    case 'elegir': window.dispatchEvent(new CustomEvent('quantum:elegir-modelo')); break;
     case 'artefacto': abrirArtefacto(m, b); break;
     default: break;
   }
@@ -1047,13 +1387,18 @@ function alTocarHilo(ev) {
 
 // ---- rutas ----
 
+// Verlo es leerlo.
+function leido(chat) {
+  if (!chat.noLeido || document.visibilityState !== 'visible') return;
+  chat.noLeido = false;
+  guardar(chat);
+}
+
 function mostrarChat(chat) {
   actual = chat;
   vivos.set(chat.id, chat);
-  if (chat.noLeido) {
-    chat.noLeido = false; // abrirlo es leerlo
-    guardar(chat);
-  }
+  leido(chat);
+  avisarPestanas({ que: 'quien', id: chat.id });
   // La IA elegida es de cada chat: el selector muestra la de este (o Auto, con un aviso, si ya no anda).
   ponerModeloDelChat(chat.modelo || 'auto');
   pintarHilo(chat);
@@ -1063,8 +1408,9 @@ function mostrarChat(chat) {
 }
 
 function dejarChat() {
-  if (actual && !enCurso.has(actual.id)) vivos.delete(actual.id);
+  const chat = actual;
   actual = null;
+  if (chat) soltar(chat);
 }
 
 async function alCambiarRuta({ detail: ruta }) {
@@ -1117,6 +1463,9 @@ export function iniciarConversacion() {
     if (!(chat && enCurso.has(chat.id))) caja.requestSubmit();
   });
   $('hilo').addEventListener('click', alTocarHilo);
+  for (const tipo of ['wheel', 'touchmove', 'pointerdown', 'keydown']) {
+    $('charla').addEventListener(tipo, () => { alineando = null; }, { passive: true });
+  }
   $('anclado-ir').addEventListener('click', () => {
     const turno = actual?.anclado && turnoDe(actual.anclado);
     turno?.scrollIntoView({ block: 'start', behavior: movimientoReducido() ? 'auto' : 'smooth' });
@@ -1124,6 +1473,21 @@ export function iniciarConversacion() {
   });
   $('b-desanclar').addEventListener('click', () => { if (actual) anclar(actual, null); });
   window.addEventListener('quantum:ruta', alCambiarRuta);
+  window.addEventListener('quantum:pestana', alAvisarOtraPestana);
+  // "Borrar todo" acá: tampoco vuelve lo que estaba solo en memoria.
+  window.addEventListener('quantum:borrado', () => {
+    ediciones.clear();
+    for (const chat of [...sinGuardar.values()]) yaEntro(chat);
+    for (const chat of [...vivos.values()]) soltar(chat);
+  });
+  // Se liberó lugar (se borró algo): lo que no había entrado se vuelve a intentar.
+  window.addEventListener('quantum:lugar', () => { for (const chat of [...sinGuardar.values()]) guardar(chat); });
+  window.addEventListener('pagehide', () => { for (const id of enCurso.keys()) contarVivo(id, []); });
+  $('b-exportar-ya').addEventListener('click', () => exportarTodo());
+  $('b-cerrar-sin-guardar').addEventListener('click', () => {
+    $('sin-guardar').hidden = true;
+    $('texto').focus({ preventScroll: true });
+  });
   window.addEventListener('quantum:vista', () => {
     for (const d of $('hilo').querySelectorAll('details.razon')) d.open = estado.vista === 'detallada';
   });

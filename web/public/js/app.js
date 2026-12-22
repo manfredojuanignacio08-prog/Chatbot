@@ -1,7 +1,7 @@
 // Arranque de Quantum: textos e íconos, tema, vistas, barra lateral, rutas y el inicio con el átomo.
-// La conversación (Tarea 13, chat.js), la lista de chats, las páginas y la paleta (14, barra.js,
-// paginas.js y paleta.js), el selector de IA, Configuración, claves y cupo (15, dialogos.js) y los
-// plugins (16, plugins*.js) se montan sobre este armazón.
+// La conversación (chat.js), la lista de chats, las páginas y la paleta (barra.js, paginas.js y
+// paleta.js), el selector de IA, Configuración, claves y cupo (dialogos.js) y los plugins
+// (plugins*.js) se montan sobre este armazón. pestanas.js avisa lo que cambia en otras pestañas.
 //
 // Rutas: #/ (inicio), #/chat/<id>, y las páginas #/chats, #/proyectos, #/proyecto/<id>, #/artefactos y #/plugins.
 // Eventos que manda en window: quantum:ruta { nombre: 'inicio' } | { nombre: 'chat', id } |
@@ -25,6 +25,7 @@ import { vistaAlAbrir } from './ajustes.js';
 import { iniciarPlugins } from './plugins.js';
 import { iniciarTienda } from './plugins-tienda.js';
 import { iniciarPluginsEnLaCaja } from './plugins-caja.js';
+import { iniciarPestanas } from './pestanas.js';
 
 const CLAVES = { tema: 'quantum.tema', vista: 'quantum.vista', barra: 'quantum.barra', movimiento: 'quantum.movimiento' };
 const VISTAS = ['normal', 'detallada', 'enfoque'];
@@ -357,7 +358,7 @@ export function mostrarRuta() {
   $('hilo').hidden = !enChat;
   $('abajo').hidden = !enChat;
   // La caja baja a la conversación o vuelve al centro del inicio; mover un nodo le saca el foco.
-  if (enChat) $('abajo').prepend(caja); else $('centro').append(caja);
+  if (enChat) $('sin-guardar').after(caja); else $('centro').append(caja);
   conFoco?.focus({ preventScroll: true });
   if (!enChat) {
     estado.atomo?.reiniciar();
@@ -598,6 +599,7 @@ function arrancar() {
   iniciarTienda();
   iniciarPluginsEnLaCaja();
   iniciarPlugins();
+  iniciarPestanas();
   $('b-sin-proyecto').addEventListener('click', (ev) => {
     ponerProyectoNuevo(null);
     if (ev.detail === 0 || ev.currentTarget.matches(':focus-visible')) $('texto').focus();

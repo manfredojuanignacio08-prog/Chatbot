@@ -6,10 +6,10 @@
 import { t } from './textos.js';
 import { icono } from './marca.js';
 import { abrirMenu, aviso } from './flotantes.js';
-import { almacenDeLaApp, ErrorDeImportacion, MAX_INSTRUCCIONES } from './almacen.js';
-import { cambiarChat } from './chat.js';
+import { almacenDeLaApp, ErrorDeImportacion, MAX_BYTES_IMPORTAR, MAX_INSTRUCCIONES } from './almacen.js';
+import { cambiarChat, chatsEnMemoria } from './chat.js';
 import { recargarPlugins } from './plugins.js';
-import { irA, mostrarRuta, ponerProyectoNuevo } from './app.js';
+import { estado, irA, mostrarRuta, ponerProyectoNuevo } from './app.js';
 import { fichaDeModelo } from './mensajes.js';
 import { abrirPanel, nombreDeLenguaje } from './artefactos.js';
 import { avisarProyectos, campoDeNombre, porNombre, rutaDeChat, rutaDeProyecto } from './barra.js';
@@ -302,16 +302,22 @@ async function proyectoQueSeVe() {
   return (await (await almacen()).proyectos.listar()).find((p) => p.id === id) ?? null;
 }
 
-async function guardarProyecto(proyecto, cambios) {
+// Cambia solo esos campos de lo que hay guardado: otra pestaña pudo cambiar los demás. Si lo borró, no lo
+// vuelve a crear.
+async function guardarProyecto(id, cambios) {
+  let quedo;
   try {
-    await (await almacen()).proyectos.guardar({ ...proyecto, ...cambios, actualizado: Date.now() });
+    quedo = await (await almacen()).proyectos.cambiar(id, { ...cambios, actualizado: Date.now() });
   } catch (e) {
     reportError(e);
     return false;
   }
+  if (!quedo) aviso(t('proyectos.borradoAfuera'));
   avisarProyectos();
-  return true;
+  return Boolean(quedo);
 }
+
+let instruccionesAlAbrir = ''; // las que había cuando se abrió el editor: si cambiaron, no se pisan
 
 async function editarInstrucciones(botonEditar) {
   const proyecto = await proyectoQueSeVe();
@@ -326,6 +332,7 @@ async function editarInstrucciones(botonEditar) {
   area.rows = 6;
   area.maxLength = MAX_INSTRUCCIONES;
   area.value = proyecto.instrucciones ?? '';
+  instruccionesAlAbrir = area.value;
   area.placeholder = t('proyectos.instruccionesEjemplo');
   const ayuda = el('p', 'tenue ayuda', t('proyectos.instruccionesAyuda'));
   ayuda.id = `ea-${id}`;
@@ -348,10 +355,28 @@ async function editarInstrucciones(botonEditar) {
 }
 
 async function guardarInstrucciones(teclado) {
-  const proyecto = await proyectoQueSeVe();
   const area = pagina.querySelector('.instr-edit');
-  if (!proyecto || !area) return;
-  if (await guardarProyecto(proyecto, { instrucciones: area.value.trim() })) aviso(t('proyectos.guardado'));
+  if (!area) return;
+  const proyecto = await proyectoQueSeVe();
+  if (!proyecto) {
+    aviso(t('proyectos.borradoAfuera')); // lo escrito queda a la vista, para copiarlo
+    return;
+  }
+  const guardadas = proyecto.instrucciones ?? '';
+  if (guardadas !== instruccionesAlAbrir && guardadas.trim() !== area.value.trim()) {
+    instruccionesAlAbrir = guardadas;
+    area.value = [guardadas.trim(), area.value.trim()].filter(Boolean).join('\n\n');
+    aviso(t('proyectos.juntadas'));
+    area.focus();
+    return;
+  }
+  if (area.value.trim().length > MAX_INSTRUCCIONES) {
+    aviso(t('proyectos.largas', MAX_INSTRUCCIONES));
+    area.focus();
+    return;
+  }
+  if (!(await guardarProyecto(proyecto.id, { instrucciones: area.value.trim() }))) return;
+  aviso(t('proyectos.guardado'));
   await refrescar({ foco: teclado ? 'editar-instrucciones' : null });
 }
 
@@ -383,7 +408,7 @@ function renombrarProyecto(proyecto) {
   if (!h1) return;
   campoDeNombre(h1, proyecto.nombre, {
     clase: 'renombrar-proyecto',
-    alGuardar: (nuevo) => guardarProyecto(proyecto, { nombre: nuevo.slice(0, LARGO_NOMBRE) }),
+    alGuardar: (nuevo) => guardarProyecto(proyecto.id, { nombre: nuevo.slice(0, LARGO_NOMBRE) }),
     alTerminar: ({ teclado }) => refrescar({ foco: teclado ? 'menu-proyecto' : null }),
   });
 }
@@ -487,9 +512,10 @@ function fechaDeHoy() {
 export async function exportarTodo() {
   let blob;
   try {
-    blob = await (await almacen()).exportar();
+    blob = await (await almacen()).exportar({ enMemoria: chatsEnMemoria() });
   } catch (e) {
     reportError(e);
+    aviso(t('datos.noExportado'));
     return;
   }
   const url = URL.createObjectURL(blob);
@@ -501,7 +527,8 @@ export async function exportarTodo() {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), MS_BLOB);
-  aviso(t('datos.exportado'));
+  const enMB = (bytes) => Math.ceil(bytes / 1024 / 1024);
+  aviso(blob.size > MAX_BYTES_IMPORTAR ? t('datos.exportadoGrande', enMB(blob.size), enMB(MAX_BYTES_IMPORTAR)) : t('datos.exportado'));
 }
 
 // Lo importado se suma sin pisar nada; si el archivo está roto o es enorme, se avisa y no entra nada.
@@ -637,12 +664,21 @@ function alTocar(ev) {
   }
 }
 
+// "Nuevo chat en <proyecto>" de un proyecto que se borró en otra pestaña: queda un chat sin proyecto.
+async function soltarProyectoBorrado() {
+  const id = estado.proyectoNuevo;
+  if (!id) return;
+  const proyectos = await (await almacen()).proyectos.listar();
+  if (estado.proyectoNuevo === id && !proyectos.some((p) => p.id === id)) ponerProyectoNuevo(null);
+}
+
 export function iniciarPaginas() {
   pagina = $('pagina');
   pagina.addEventListener('click', alTocar);
   window.addEventListener('quantum:ruta', alCambiarRuta);
   window.addEventListener('quantum:chats', programarRefresco);
   window.addEventListener('quantum:proyectos', programarRefresco);
+  window.addEventListener('quantum:proyectos', soltarProyectoBorrado);
 }
 
 // Para Configuración > Privacidad y datos: abre Chats con los archivados.

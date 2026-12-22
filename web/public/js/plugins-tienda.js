@@ -10,13 +10,13 @@ import { aviso } from './flotantes.js';
 import { api, leerError } from './api.js';
 import { leerEventos } from './sse.js';
 import { renderizarMarkdown } from './markdown.js';
-import { describirCapacidad } from './mensajes.js';
-import { estado, irA } from './app.js';
+import { describirError } from './mensajes.js';
+import { irA } from './app.js';
 import { cabecera, sumarPagina } from './paginas.js';
 import { cerrarAjustes, sumarSeccion } from './dialogos.js';
 import { sumarALaPaleta } from './paleta.js';
 import {
-  alternar, avisarJuntos, desinstalar, deTerceros, instalados, instalar, listaDePlugins, pluginPorId, sumarPlugins, textoDe,
+  alternar, avisarJuntos, cambioAfuera, desinstalar, deTerceros, instalados, instalar, listaDePlugins, pluginPorId, sumarPlugins, textoDe,
   textoDelMotivo,
 } from './plugins.js';
 import {
@@ -651,9 +651,8 @@ function armarAyuda({ poner: ponerCampos, leer }) {
     const r = await api.chat({ modelo: 'auto', mensajes: [{ rol: 'usuario', texto: t('plugins.editor.pedido', idea) }], signal });
     if (!r.ok) {
       const error = await leerError(r);
-      if (error.tipo === 'capacidad') throw new Error(describirCapacidad(error).join(' '));
-      const deProveedor = estado.proveedores.find((p) => p.id === error.proveedor)?.nombre ?? error.proveedor;
-      throw new Error(error.tipo === 'cupo' ? t('errores.cupo') : error.tipo === 'clave' && deProveedor ? t('errores.clave', deProveedor) : t('plugins.editor.sinBorrador'));
+      const [titulo, detalle] = describirError(error);
+      throw new Error(['proveedor', 'entrada'].includes(error.tipo) ? t('plugins.editor.sinBorrador') : [titulo, detalle].filter(Boolean).join(' '));
     }
     let texto = '';
     let cortado = false;
@@ -739,7 +738,10 @@ export function abrirEditor({ plugin = null, campos = null, avisoArriba = '' } =
     else if (textoCompleto(c).length > MAX_INSTRUCCIONES_PLUGIN) instr.fallar(t(`${E}.largas`, MAX_INSTRUCCIONES_PLUGIN));
     else {
       const ahora = Date.now();
-      const id = plugin?.id ?? `mio-${nuevoId()}`;
+      // Si otra pestaña lo editó o lo borró mientras tanto, lo de acá se guarda aparte: no pisa nada.
+      const afuera = plugin ? await cambioAfuera(plugin) : null;
+      if (afuera === 'cambio') c.nombre = enUnaLinea(t('plugins.nombreAparte', recortarTexto(c.nombre, MAX_NOMBRE_PLUGIN - 4)), MAX_NOMBRE_PLUGIN);
+      const id = plugin && !afuera ? plugin.id : `mio-${nuevoId()}`;
       const { ejemplos: conEjemplos, ...resto } = c;
       guardado = true;
       if (nuevo) borrador = null;
@@ -747,7 +749,7 @@ export function abrirEditor({ plugin = null, campos = null, avisoArriba = '' } =
         id, origen: 'propio', ...resto, ...(conEjemplos ? { ejemplos: conEjemplos } : {}), activo: pluginPorId(id)?.activo === true,
         creado: plugin?.creado ?? ahora, actualizado: ahora,
       }]);
-      return { id, motivo: apagados[id] ?? null };
+      return { id, motivo: apagados[id] ?? null, aparte: afuera === 'cambio' };
     }
     return null;
   };
@@ -770,7 +772,8 @@ export function abrirEditor({ plugin = null, campos = null, avisoArriba = '' } =
     if (abridor) abridor.buscar = nombreEnTarjeta(r.id);
     dlg.close();
     const p = pluginPorId(r.id);
-    if (r.motivo) aviso(t('plugins.guardasteNoEntra', p.nombre, textoDelMotivo(r.motivo)));
+    if (r.aparte) aviso(t('plugins.guardasteAparte', p.nombre));
+    else if (r.motivo) aviso(t('plugins.guardasteNoEntra', p.nombre, textoDelMotivo(r.motivo)));
     else if (p.activo) aviso(t('plugins.guardaste', p.nombre));
     else aviso(t('plugins.guardasteApagado', p.nombre), usarAhora([p.id]));
   });

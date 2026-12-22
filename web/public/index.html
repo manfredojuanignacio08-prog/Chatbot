@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Quantum</title>
+<meta name="description" content="Un chat que elige una IA gratis para cada cosa que necesitás y te dice por qué. Sin cuenta: tus chats quedan en tu navegador.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Quantum">
+<meta property="og:locale" content="es_AR">
+<meta property="og:title" content="Quantum: una IA gratis para cada cosa">
+<meta property="og:description" content="Escribís lo que necesitás y Quantum elige la IA, gratis y sin cuenta. También con tus claves y plugins.">
+<!-- AL PUBLICAR: anteponer la dirección final (https://…) a la imagen; varias redes no aceptan una ruta sola. -->
+<meta property="og:image" content="/compartir.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="La Q de Quantum, con un electrón de colores en órbita">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fuentes/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fuentes/atkinson-hyperlegible-next-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -110,6 +122,11 @@
     </div>
 
     <div class="abajo" id="abajo" hidden>
+      <div class="sin-guardar" id="sin-guardar" role="alert" hidden>
+        <p id="sin-guardar-texto"></p>
+        <button type="button" class="boton chico" id="b-exportar-ya" data-t="datos.exportar"></button>
+        <button type="button" class="icono" id="b-cerrar-sin-guardar" data-t-aria="chat.cerrarSinGuardar" data-t-title="chat.cerrarSinGuardar"><i data-icono="cerrar"></i></button>
+      </div>
       <p class="nota"><span data-t="conversacion.nota"></span> <a href="/terminos/" data-t="inicio.terminos"></a> · <a href="/privacidad/" data-t="inicio.privacidad"></a></p>
     </div>
     <div class="pagina" id="pagina" hidden></div>
@@ -146,7 +163,7 @@
     </div>
     <div class="dlg-anuncio solo-lector" id="ajustes-anuncio" role="status"></div>
   </dialog>
-  <!-- Bienvenida (Tarea 17): se abre la primera vez, la maneja bienvenida.js. -->
+  <!-- Bienvenida: se abre la primera vez, la maneja bienvenida.js. -->
   <dialog class="bienvenida" id="bienvenida" closedby="none" aria-labelledby="bv-titulo" aria-describedby="bv-resumen">
     <div class="bv-luz" aria-hidden="true"><i data-q></i></div>
     <div class="bv-cuerpo">

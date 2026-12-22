@@ -406,11 +406,8 @@ test('un 429 de cupo muestra Agregá tu clave', async () => {
     const caja = pagina.locator('#hilo .error-msg');
     await caja.waitFor();
     assert.match(await caja.textContent(), /Se terminó tu cupo gratis de hoy/);
-    assert.equal(await caja.getByRole('button', { name: 'Probar con otro' }).count(), 1);
-    await pagina.evaluate(() => window.addEventListener('quantum:abrir-claves', (ev) => {
-      window.__claves = ev.detail;
-      ev.preventDefault();
-    }));
+    assert.equal(await caja.getByRole('button', { name: 'Probar con otro' }).count(), 0); // el cupo es de la persona, no de una IA
+    await pagina.evaluate(() => window.addEventListener('quantum:abrir-claves', (ev) => { window.__claves = ev.detail; }));
     await caja.getByRole('button', { name: 'Agregá tu clave' }).click();
     assert.deepEqual(await pagina.evaluate(() => window.__claves), { proveedor: null });
   });

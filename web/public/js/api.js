@@ -101,33 +101,39 @@ export function datosDeRespuesta(r) {
     donde: donde === modelo.slice(0, modelo.indexOf(':')) ? '' : donde,
     motivo,
     intencion: ['charla', 'razonar', 'codigo'].includes(intencion) ? intencion : null,
+    // El proveedor cuya clave propia falló antes de que respondiera otra IA.
+    propiaFallo: r.headers.get('x-quantum-propia-fallo') || '',
     casa: r.headers.get('x-quantum-casa') !== '0',
     recortado: r.headers.get('x-quantum-recortado') === '1',
   };
 }
 
-// El error de una respuesta que no salió bien: { tipo, mensaje, proveedor?, limite?, usados?, estado }.
-// tipo: 'cupo' | 'capacidad' | 'retirada' | 'clave' | 'proveedor' | 'entrada' | 'red' (lo demás cuenta como 'proveedor').
-// Con 'capacidad' (las IAs gratis sin lugar): hoy, renueva? (fecha ISO), esperaMin?, modelo? (el elegido a mano) y propiaFallo?.
-// Con 'retirada' (esa IA ya no está gratis): modelo.
+// El error de una respuesta que no salió bien: { tipo, mensaje, estado } y, según el tipo, los campos de
+// CAMPOS_DE_ERROR que hayan venido con el tipo que corresponde.
+//   cupo (sin mensajes por hoy: renueva, propiaFallo), intentos (demasiados pedidos hoy: renueva), ritmo
+//   (muy seguido), capacidad (las IAs gratis sin lugar: hoy, renueva, esperaMin, modelo, propiaFallo y
+//   tuParte, si lo que se terminó es la parte de esta persona), apagadas, retirada (esa IA ya no está
+//   gratis: modelo), clave (no la aceptaron: proveedor), propia (falló con una clave propia: proveedor y
+//   motivo), entrada, origen, tamano y proveedor (cualquier otro). 'red' y 'vacia' los pone chat.js.
+const TIPOS_DE_ERROR = new Set([
+  'cupo', 'intentos', 'ritmo', 'capacidad', 'apagadas', 'retirada', 'clave', 'propia', 'entrada', 'origen', 'tamano', 'proveedor',
+]);
+const texto = (v) => typeof v === 'string' && v !== '';
+const CAMPOS_DE_ERROR = {
+  proveedor: texto, modelo: texto, motivo: texto, limite: Number.isFinite, usados: Number.isFinite,
+  renueva: (v) => texto(v) && !Number.isNaN(Date.parse(v)),
+  esperaMin: (v) => Number.isInteger(v) && v > 0 && v <= 24 * 60,
+  hoy: (v) => v === true, propiaFallo: (v) => v === true, tuParte: (v) => v === true,
+};
+
 export async function leerError(r) {
-  let datos = {};
+  let datos = null;
   try { datos = await r.json(); } catch { /* el cuerpo no es JSON */ }
-  const tipos = ['cupo', 'capacidad', 'retirada', 'clave', 'proveedor', 'entrada'];
   const error = {
-    tipo: tipos.includes(datos?.error) ? datos.error : 'proveedor',
+    tipo: TIPOS_DE_ERROR.has(datos?.error) ? datos.error : 'proveedor',
     mensaje: typeof datos?.mensaje === 'string' ? datos.mensaje : '',
     estado: r.status,
   };
-  if (typeof datos?.proveedor === 'string') error.proveedor = datos.proveedor;
-  if (Number.isFinite(datos?.limite)) error.limite = datos.limite;
-  if (Number.isFinite(datos?.usados)) error.usados = datos.usados;
-  if (typeof datos?.modelo === 'string') error.modelo = datos.modelo;
-  if (error.tipo === 'capacidad') {
-    error.hoy = datos.hoy === true;
-    if (typeof datos.renueva === 'string' && !Number.isNaN(Date.parse(datos.renueva))) error.renueva = datos.renueva;
-    if (Number.isInteger(datos.esperaMin) && datos.esperaMin > 0 && datos.esperaMin <= 24 * 60) error.esperaMin = datos.esperaMin;
-    if (datos.propiaFallo === true) error.propiaFallo = true;
-  }
+  for (const [campo, prueba] of Object.entries(CAMPOS_DE_ERROR)) if (prueba(datos?.[campo])) error[campo] = datos[campo];
   return error;
 }

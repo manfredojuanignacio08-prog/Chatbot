@@ -6,6 +6,7 @@ import { movimientoReducido } from './luz.js';
 const MARGEN = 8;
 const SEPARACION = 6;
 const MS_AVISO = 2400;
+const MS_POR_LETRA = 55; // un aviso de más de un renglón dura lo que se tarda en leerlo
 const MS_AVISO_DESHACER = 6000;
 
 let flota = null;
@@ -346,7 +347,7 @@ export function aviso(texto, { deshacer, accion = deshacer && { texto: t('avisos
   el.replaceChildren(span);
   moverFocoTrasAviso(origen);
   encima.foco = false;
-  msAviso = accion ? MS_AVISO_DESHACER : MS_AVISO;
+  msAviso = Math.max(accion ? MS_AVISO_DESHACER : MS_AVISO, texto.length * MS_POR_LETRA);
   if (accion) {
     const b = document.createElement('button');
     b.type = 'button';
