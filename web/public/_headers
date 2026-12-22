@@ -1,0 +1,10 @@
+# Encabezados de seguridad de todo lo que sirve Cloudflare desde public/ (la app, las páginas y la 404).
+# El servidor de las pruebas (test/ui/servidor.cjs) lee este mismo archivo. Las respuestas de /api/* las
+# arma el Worker y no pasan por acá.
+# Referrer-Policy: same-origin no les dice nada a otros sitios, como no-referrer, y además un pedido de la propia
+# página nunca sale con Origin: null, que el Worker rechazaría (src/entrada.js).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  Permissions-Policy: camera=(), geolocation=()

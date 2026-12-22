@@ -1,0 +1,21 @@
+{
+  "name": "quantum",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["enable_request_signal"],
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*"]
+  },
+  "ai": { "binding": "AI" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "quantum", "database_id": "ddb0e9ff-17db-463a-bca4-ff26256bee0f" }
+  ],
+  "ratelimits": [
+    { "name": "RITMO", "namespace_id": "20261222", "simple": { "limit": 10, "period": 60 } }
+  ],
+  "triggers": { "crons": ["17 4 * * *"] },
+  "observability": { "enabled": false }
+}

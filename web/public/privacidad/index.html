@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Política de privacidad · Quantum</title>
+<meta name="description" content="Qué guarda Quantum y dónde, a qué empresas llegan tus mensajes, qué pasa con tus claves y cómo borrar todo.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fuentes/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/paginas.css">
+<script src="/js/tema-inicial.js"></script>
+</head>
+<body>
+<a class="salto" href="#texto">Saltar al texto</a>
+<header class="p-cab">
+  <a class="p-marca" href="/">
+    <svg class="p-q" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <defs><linearGradient id="espectro" x1="0" y1="0" x2="1" y2="1"><stop offset="0"/><stop offset=".22"/><stop offset=".42"/><stop offset=".6"/><stop offset=".8"/><stop offset="1"/></linearGradient></defs>
+      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="42.27 8" stroke-dashoffset="40"/>
+      <circle cx="18.4" cy="18.4" r="2.9" fill="url(#espectro)"/>
+      <circle cx="12" cy="12" r="2.1" fill="currentColor"/>
+    </svg>
+    Quantum
+  </a>
+  <a class="p-volver" href="/">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 6-6 6 6 6"/></svg>
+    Volver al chat
+  </a>
+</header>
+<main id="texto" class="p-texto">
+  <h1>Política de privacidad</h1>
+  <p class="p-fecha">Última actualización: 22 de diciembre de 2026</p>
+
+  <section class="p-resumen" aria-labelledby="resumen">
+    <h2 id="resumen">En pocas palabras</h2>
+    <ul>
+      <li>No hay cuentas: Quantum no te pide nombre, mail ni teléfono.</li>
+      <li>Tus chats se guardan en tu navegador, no en el servidor de Quantum.</li>
+      <li>Para responderte, tus mensajes pasan por el servidor de Quantum y llegan a una o más empresas de IA.</li>
+      <li>Quantum no usa cookies, publicidad ni herramientas que midan lo que hacés.</li>
+      <li>No pegues contraseñas, datos de otras personas ni nada confidencial.</li>
+    </ul>
+  </section>
+
+  <h2>Qué queda en tu navegador</h2>
+  <p>Tus chats, proyectos, claves y preferencias, como el tema, los plugins que agregaste o creaste, cuáles tenés activos, y que aceptaste los términos. Si borrás los datos del navegador, se pierden. Y cualquiera que use este mismo navegador los puede ver.</p>
+
+  <h2>A dónde van tus mensajes</h2>
+  <p>Cuando mandás un mensaje, van al servidor de Quantum ese texto, los mensajes anteriores del chat (como mucho, los últimos 200 mensajes o 60.000 caracteres) y las instrucciones del proyecto y de los plugins activos. El servidor los reenvía a una o más empresas de IA y no los guarda. Si es mucho, la IA recibe solo el final: hasta unos 18.000 caracteres en Groq y 48.000 en Cloudflare o con una clave tuya. Después, cada empresa los trata según su propia política, y puede hacerlo en otros países. Las IAs gratis funcionan en los servidores de dos empresas:</p>
+  <ul>
+    <li><b>Groq.</b> Su documentación dice que por defecto no guarda lo que mandás ni lo que responde, salvo registros de hasta 30 días para resolver fallas o investigar abusos, o más tiempo si la ley lo exige. <a href="https://console.groq.com/docs/your-data" rel="noopener noreferrer">Datos en Groq</a> y <a href="https://groq.com/privacy-policy" rel="noopener noreferrer">su política</a>.</li>
+    <li><b>Cloudflare Workers AI.</b> Su documentación dice que no usa ese contenido para entrenar IAs y que lo procesa solo el tiempo necesario para responder, salvo lo que tenga que analizar o guardar por obligaciones legales o de seguridad. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" rel="noopener noreferrer">Datos en Workers AI</a> y <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener noreferrer">su política</a>.</li>
+  </ul>
+  <p>Con <b>Auto</b>, un mensaje puede llegar a más de una empresa. Si una IA falla o no tiene lugar, se prueba con la siguiente. <b>Comparar</b> también lo manda a otras IAs. Si elegís una a mano, responde solo esa. GPT-OSS 20B y GPT-OSS 120B funcionan en las dos empresas: el mensaje va primero a Groq y, si ahí no hay lugar o falla, puede ir también a Cloudflare. Con Auto o con un GPT-OSS, si tu último mensaje no entra entero en Groq, va primero a Cloudflare.</p>
+  <p>Los <b>plugins activos</b> valen para todos tus chats: su texto va con cada mensaje que mandás, también al reintentar o comparar, hasta que los apagues. Si creás uno con <b>Ayudame a escribirlo</b>, lo que contaste en ese campo viaja como un mensaje más, con Auto.</p>
+  <p>Con una <b>clave propia</b>, los mensajes van a su proveedor cuando elegís uno de sus modelos o cuando Auto la usa para un pedido de código. Puede ser OpenAI, Anthropic, Google, xAI, DeepSeek, Moonshot, Z.ai, Alibaba, MiniMax, Mistral, Cohere, Perplexity, OpenRouter, NVIDIA, Groq, Cerebras, Together AI, Fireworks AI o Hugging Face. Algunos, como OpenRouter, Hugging Face o Perplexity, pueden pasarle tu pedido a otra empresa para que responda.</p>
+
+  <h2 id="clave-google">Si agregás una clave de Google</h2>
+  <p>Con las IAs gratis, tus mensajes no van a Google: Gemma 4 es de Google, pero funciona en Cloudflare. Si agregás tu propia clave de Google y elegís uno de sus modelos, sí van.</p>
+  <p>En ese caso, según las <a href="https://aistudio.google.com/docs/terms" rel="noopener noreferrer">condiciones de la API de Gemini</a>, si la clave no tiene la facturación activada, Google puede usar lo que escribís y lo que responde la IA para mejorar sus productos, y puede haber personas que lo lean. Google pide no mandar ahí información sensible, confidencial ni personal. Si estás en el Espacio Económico Europeo, Suiza o el Reino Unido, Google dice que no usa ese contenido para mejorar sus productos, tampoco con una clave sin facturación. Lo demás está en la <a href="https://policies.google.com/privacy" rel="noopener noreferrer">política de Google</a>.</p>
+
+  <h2>Qué guarda el servidor de Quantum</h2>
+  <p>Tres cosas, en una base de datos de Cloudflare:</p>
+  <dl class="p-datos">
+    <div>
+      <dt>Tu contador del día</dt>
+      <dd>La fecha, un código, qué se cuenta (mensajes, pedidos a las IAs gratis, comentarios o revisiones de repositorios de GitHub) y cuántos van. También, con el mismo código, cuánto usaste de la capacidad de Cloudflare. El servidor arma ese código mezclando tu dirección IP con la fecha y una palabra secreta. Si tu conexión usa IPv6, toma solo la primera mitad de la dirección, que identifica a tu red. No guarda tu IP. El código cambia todos los días.</dd>
+    </div>
+    <div>
+      <dt>Tus comentarios</dt>
+      <dd>Si mandás uno: la fecha, el tipo, el motivo que marcaste y el texto. No va el chat ni el código del contador. Igual, las dos anotaciones llevan la fecha: si ese día comentó una sola persona, se puede deducir qué código es el suyo. Se aceptan hasta 10 comentarios por día.</dd>
+    </div>
+    <div>
+      <dt>Un total general</dt>
+      <dd>Cuánto se usaron por día las IAs que funcionan en Cloudflare, sumando a todas las personas. No dice nada de vos.</dd>
+    </div>
+  </dl>
+  <p>El código no es anonimato perfecto: quien tuviera la palabra secreta podría probar direcciones IP hasta encontrar la que coincide. Los contadores se borran solos: una limpieza diaria saca los que tienen más de 7 días. Los comentarios no se borran solos. Una copia de lo borrado puede quedar unos días más en el respaldo automático de la base de datos.</p>
+  <p>Para frenar a quien manda más de 10 pedidos por minuto, el servidor le pasa ese mismo código al limitador de Cloudflare, que lleva la cuenta por un rato, fuera de la base de datos. No le pasa lo que escribís.</p>
+  <p>Cloudflare, que aloja Quantum, recibe tu dirección IP en cada visita, como pasa con cualquier sitio, y la trata según su política. Quantum tiene apagados los registros de actividad que Cloudflare ofrece para su servidor.</p>
+
+  <h2 id="claves">Tus claves</h2>
+  <ul>
+    <li>Se guardan solo en tu navegador, sin cifrar.</li>
+    <li>A Quantum viajan solo las claves que el pedido puede usar. Si elegís a mano una IA gratis, ninguna. Si elegís un modelo de una clave tuya, solo esa. Con Auto, como mucho una: la que prueba primero en los pedidos de código, marcada en Modelos y claves. Esa va con cada mensaje que mandás con Auto, y con Ayudame a escribirlo, aunque responda una IA gratis. Comparar no manda ninguna, y revisar un repositorio de GitHub tampoco.</li>
+    <li>Además, cada clave viaja por separado para pedir la lista de sus modelos: al abrir la app, al guardarla y, si no se pudo antes, al abrir el selector de IA. El servidor le pasa cada clave solo a su proveedor.</li>
+    <li>El servidor no las guarda ni las anota. Las IAs y los plugins no las ven.</li>
+    <li>En una computadora compartida, mejor no las cargues: quien use el mismo navegador puede usarlas o verlas. Si ya lo hiciste, borralas en Configuración, en Modelos y claves.</li>
+  </ul>
+
+  <h2>Plugins de GitHub</h2>
+  <ul>
+    <li>Cuando revisás un repositorio, el link va al servidor de Quantum, que se lo pide a GitHub. GitHub recibe el pedido del servidor de Quantum, no de vos: no le llegan tu dirección IP, tus chats ni tus claves. Si tocás un link para ver el repositorio en GitHub, ahí sí entrás vos a su sitio.</li>
+    <li>El servidor no guarda el link ni lo que encontró. Solo suma uno a tu contador del día, que llega hasta 20.</li>
+    <li>Lo que instalás queda en tu navegador. Su texto va a las IAs con tus mensajes solo mientras esté activo, y no puede ver tus claves.</li>
+    <li>Los escriben otras personas, y Quantum no los revisa por vos. Antes de instalar uno, ves el texto que va a leer la IA.</li>
+  </ul>
+
+  <h2>Leer en voz alta</h2>
+  <p>Quantum usa las voces de tu navegador. Según cuál elijas, el navegador puede mandar el texto a un servicio de internet para leerlo.</p>
+
+  <h2>Cómo borrar tus datos</h2>
+  <ul>
+    <li><b>Un chat:</b> en su menú, Eliminar.</li>
+    <li><b>Un plugin:</b> en la página Plugins, tocá Borrar en los que creaste o Instalado en los de GitHub. Los que vienen con Quantum se desinstalan, pero siguen en la lista.</li>
+    <li><b>Todos los chats, proyectos y plugins:</b> en Configuración, Privacidad y datos, <b>Borrar todo</b>. Los plugins que vienen con Quantum quedan instalados y apagados, como al principio. Si dejás marcada la casilla, también se borran tus claves. Si querés una copia, exportala antes: trae los chats, los proyectos y los plugins, pero no las claves.</li>
+    <li><b>También las preferencias y todo lo demás:</b> borrá los datos de este sitio desde la configuración de tu navegador.</li>
+  </ul>
+  <p>Esto borra lo que está en tu navegador. Lo que ya les llegó a las empresas de IA depende de sus políticas.</p>
+
+  <h2>Tus derechos</h2>
+  <p>En Argentina, la <a href="https://www.argentina.gob.ar/normativa/nacional/ley-25326-64790/actualizacion" rel="noopener noreferrer">Ley 25.326 de Protección de los Datos Personales</a> te da derecho a pedir acceso a tus datos personales, y a que se corrijan, se actualicen o, cuando corresponda, se borren. En Quantum, lo que está en tu navegador lo manejás vos. En el servidor no hay nada con tu nombre, salvo que lo hayas escrito en un comentario, y por eso puede no haber forma de saber qué anotación es tuya.</p>
+  <p>Si querés que se borre un comentario, pedilo desde <b>Enviar comentarios</b> con el día, el tipo (sobre una respuesta, sobre un chat o general) y unas pocas palabras que ayuden a encontrarlo. Que no sean datos personales. El comentario se borra a mano, y tu pedido también. Puede quedar una copia unos días más en el respaldo automático de la base de datos, que Cloudflare guarda 7 días en su plan gratis y 30 en el pago. Por esa vía no podemos responderte, porque no sabemos quién escribe.</p>
+  <p>La <a href="https://www.argentina.gob.ar/aaip/datospersonales" rel="noopener noreferrer">Agencia de Acceso a la Información Pública</a> es el órgano de control de esa ley y atiende las denuncias y los reclamos de quienes crean que no se respetaron sus derechos.</p>
+
+  <h2>Edad mínima</h2>
+  <p>Quantum no es para menores de 18 años. La primera vez te pide confirmar que tenés 18 o más, pero no comprueba tu edad.</p>
+
+  <h2>Cambios y contacto</h2>
+  <p>Si esta política cambia, cambia la fecha de arriba y lo contamos en Novedades, en Configuración. Si el cambio es importante, Quantum te vuelve a pedir que aceptes. Para escribir, usá <b>Enviar comentarios</b>: en el chat, tocá tu cupo, abajo en la barra. El responsable de Quantum es Juan Ignacio Manfredo. Es un proyecto personal, y esta página no es asesoramiento legal.</p>
+</main>
+<footer class="p-pie">
+  <nav aria-label="Páginas de Quantum">
+    <a href="/como-funciona/">Cómo funciona</a>
+    <a href="/terminos/">Términos</a>
+    <a href="/privacidad/" aria-current="page">Privacidad</a>
+  </nav>
+  <p>Quantum es un proyecto personal de Juan Ignacio Manfredo.</p>
+</footer>
+</body>
+</html>
