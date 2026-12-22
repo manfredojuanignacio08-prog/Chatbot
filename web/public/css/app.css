@@ -640,6 +640,30 @@ a.boton{text-decoration:none}
   .pastilla-clave span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
 
+/* ---- Bienvenida (Tarea 17) ---- */
+.bienvenida{width:min(500px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:hidden auto;overscroll-behavior:contain}
+.bv-luz{position:relative;height:112px;display:grid;place-items:center;overflow:hidden;border-bottom:1px solid var(--linea)}
+.bv-luz::before{content:"";position:absolute;width:240px;height:240px;border-radius:50%;background:var(--espectro);filter:blur(46px);opacity:.38;animation:orbita 9s linear infinite}
+.bv-luz::after{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,var(--grilla) 1px,transparent 1.6px);background-size:18px 18px;-webkit-mask-image:radial-gradient(closest-side,#000,transparent);mask-image:radial-gradient(closest-side,#000,transparent)}
+.bv-luz .q{width:64px;height:64px;position:relative;z-index:1}
+.bv-luz .q-giro{animation:orbita 7s linear infinite}
+.bv-cuerpo{padding:var(--e-4) var(--e-5) var(--e-5)}
+.bv-cuerpo h2{font-size:var(--t-5);font-weight:800;line-height:1.2;letter-spacing:-.01em;text-wrap:balance;margin-bottom:var(--e-1)}
+.bv-cuerpo h2:focus{outline:none}
+.bv-items{display:grid;gap:var(--e-3);margin:var(--e-4) 0;padding:0;list-style:none;font-size:var(--t-3);line-height:1.45}
+.bv-items li{display:flex;align-items:flex-start;gap:var(--e-3)}
+.bv-items svg.i{margin-top:3px}
+.acepto{display:flex;align-items:flex-start;gap:var(--e-3);padding:var(--e-3);border-radius:var(--r-2);background:var(--superficie);font-size:var(--t-3);line-height:1.45;cursor:pointer}
+.acepto input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--accion);flex:none}
+.acepto a{font-weight:600;text-underline-offset:3px;border-radius:4px}
+.bv-pestana{font-size:var(--t-2);color:var(--texto-2);margin:var(--e-2) 0 var(--e-4)}
+.bienvenida .boton{width:100%;min-height:44px}
+@media (min-width:721px){
+  .bv-luz{height:160px}
+  .bv-luz .q{width:76px;height:76px}
+  .bv-cuerpo{padding:var(--e-5) var(--e-6) var(--e-6)}
+}
+
 /* ---- transiciones de vista ---- */
 ::view-transition-group(*){animation-duration:var(--d-3);animation-timing-function:var(--curva)}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:var(--d-2)}

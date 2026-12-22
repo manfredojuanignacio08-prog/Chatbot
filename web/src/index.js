@@ -13,13 +13,24 @@ export const RUTAS = {
   'POST /api/comentario': manejarComentario,
 };
 
+async function responderApi(request, env, ctx, pathname) {
+  const manejador = RUTAS[`${request.method} ${pathname}`];
+  if (!manejador) return errorJson('no-encontrado', 'No existe esa ruta.', 404);
+  try {
+    return await manejador(request, env, ctx);
+  } catch {
+    // Algo inesperado o mal configurado (por ejemplo, falta SAL): no se cuenta qué fue ni se anota nada.
+    return errorJson('interno', 'Algo falló en Quantum. Probá de nuevo en un rato.', 500);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname.startsWith('/api/')) {
-      const manejador = RUTAS[`${request.method} ${pathname}`];
-      if (manejador) return manejador(request, env, ctx);
-      return errorJson('no-encontrado', 'No existe esa ruta.', 404);
+      const respuesta = await responderApi(request, env, ctx, pathname);
+      respuesta.headers.set('x-content-type-options', 'nosniff'); // public/_headers no llega a /api
+      return respuesta;
     }
     return env.ASSETS.fetch(request);
   },

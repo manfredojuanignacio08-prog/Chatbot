@@ -10,7 +10,9 @@ export function diaUTC(fecha = new Date()) {
 }
 
 // Identificador anónimo: nunca se guarda ni se devuelve la IP en claro.
+// Sin la palabra secreta el código sería fácil de revertir: mejor fallar que guardarlo así.
 export async function quienEs(request, sal, dia) {
+  if (typeof sal !== 'string' || !sal.trim()) throw new Error('Falta el secreto SAL');
   const ip = request.headers.get('cf-connecting-ip') || 'sin-ip';
   const datos = new TextEncoder().encode(`${sal}|${dia}|${ip}`);
   const hash = await crypto.subtle.digest('SHA-256', datos);

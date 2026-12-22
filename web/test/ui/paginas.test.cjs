@@ -1,0 +1,602 @@
+'use strict';
+// La Bienvenida, las páginas fijas (Cómo funciona, Términos, Privacidad y la 404) y los encabezados
+// de seguridad. Lo que dicen los textos legales se compara con el código, para que no se separen.
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require('playwright');
+const { iniciarServidor } = require('./servidor.cjs');
+const { nuevoContexto, TERMINOS_DEL } = require('./ayudas.cjs');
+
+const RAIZ = path.resolve(__dirname, '..', '..');
+const PUBLICO = path.join(RAIZ, 'public');
+const CUPO = { mensaje: { usados: 3, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true };
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+  + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+
+const PAGINAS = [
+  { ruta: '/como-funciona/', h1: 'Cómo funciona Quantum' },
+  { ruta: '/terminos/', h1: 'Términos y condiciones' },
+  { ruta: '/privacidad/', h1: 'Política de privacidad' },
+];
+const NO_EXISTE = '/no-existe/para-nada';
+
+let servidor;
+let navegador;
+let modelos; // src/modelos.js
+let cupo; // src/cupo.js
+
+const importar = (ruta) => import(pathToFileURL(path.join(RAIZ, ruta)).href);
+const archivoDe = (ruta) => fs.readFileSync(path.join(PUBLICO, ruta, 'index.html'), 'utf8');
+
+before(async () => {
+  modelos = await importar('src/modelos.js');
+  cupo = await importar('src/cupo.js');
+  servidor = await iniciarServidor();
+  navegador = await chromium.launch();
+});
+
+after(async () => {
+  await navegador?.close();
+  await servidor?.cerrar();
+});
+
+// Abre una dirección del sitio con /api simulado. errores junta los de consola (la CSP avisa ahí).
+async function abrir(ruta, fn, {
+  ancho = 1280, alto = 860, tema, reducido = true, aceptado = true, guardado = {}, antes,
+} = {}) {
+  const contexto = await nuevoContexto(navegador, {
+    viewport: { width: ancho, height: alto }, deviceScaleFactor: 1, reducedMotion: reducido ? 'reduce' : 'no-preference',
+    ...(tema ? { colorScheme: tema } : {}),
+  }, { aceptado });
+  try {
+    await contexto.route('**/api/modelos', (r) => r.fulfill({ json: modelos.catalogoPublico() }));
+    await contexto.route('**/api/cupo', (r) => r.fulfill({ json: CUPO }));
+    const pagina = await contexto.newPage();
+    pagina.setDefaultTimeout(8000);
+    const errores = [];
+    pagina.on('console', (msj) => { if (msj.type() === 'error') errores.push(msj.text()); });
+    pagina.on('pageerror', (err) => errores.push(err.message));
+    if (Object.keys(guardado).length) {
+      await pagina.addInitScript((g) => { for (const [k, v] of Object.entries(g)) localStorage.setItem(k, v); }, guardado);
+    }
+    if (antes) await antes(pagina);
+    const respuesta = await pagina.goto(servidor.url + ruta);
+    if (new URL(pagina.url()).pathname === '/') await listo(pagina);
+    return await fn(pagina, { errores, respuesta, contexto });
+  } finally {
+    await contexto.close();
+  }
+}
+
+const listo = (pagina) => pagina.waitForFunction(() => document.querySelectorAll('#ias .ia').length > 0);
+const abierta = (pagina, id = 'bienvenida') => pagina.evaluate((x) => document.getElementById(x)?.open === true, id);
+const sinScrollHorizontal = (pagina) => pagina.evaluate(() => document.documentElement.scrollWidth <= innerWidth
+  && [...document.querySelectorAll('body *')].every((e) => {
+    const r = e.getBoundingClientRect();
+    return !r.width || e.closest('svg, .desliza') || (r.left >= -0.5 && r.right <= innerWidth + 0.5);
+  }));
+
+// Los textos con menos contraste que AA (4,5) contra el fondo opaco que tienen atrás.
+const pocoContraste = (pagina, raiz) => pagina.evaluate((sel) => {
+  const lienzo = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const rgba = (color) => {
+    lienzo.clearRect(0, 0, 1, 1);
+    lienzo.fillStyle = color;
+    lienzo.fillRect(0, 0, 1, 1);
+    return [...lienzo.getImageData(0, 0, 1, 1).data];
+  };
+  const luz = ([r, g, b]) => {
+    const [x, y, z] = [r, g, b].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+  };
+  const malos = [];
+  const paseo = document.createTreeWalker(document.querySelector(sel), NodeFilter.SHOW_TEXT);
+  while (paseo.nextNode()) {
+    const e = paseo.currentNode.parentElement;
+    if (!paseo.currentNode.data.trim() || !e.getClientRects().length || e.closest('button:disabled, .solo-lector')) continue;
+    let detras = e;
+    let fondo = [0, 0, 0, 0];
+    while (detras && fondo[3] < 255) {
+      fondo = rgba(getComputedStyle(detras).backgroundColor);
+      detras = detras.parentElement;
+    }
+    const [a, b] = [luz(rgba(getComputedStyle(e).color)), luz(fondo)].sort((x, y) => y - x);
+    const contraste = (a + 0.05) / (b + 0.05);
+    if (contraste < 4.5) malos.push(`${contraste.toFixed(2)} ${paseo.currentNode.data.trim().slice(0, 40)}`);
+  }
+  return malos;
+}, raiz);
+
+// ---- Bienvenida ----
+
+test('la bienvenida aparece la primera vez y Empezar se habilita con la casilla', async () => {
+  await abrir('/', async (pagina, { errores }) => {
+    const dialogo = pagina.getByRole('dialog', { name: 'Te damos la bienvenida a Quantum' });
+    await dialogo.waitFor();
+    const casilla = dialogo.getByRole('checkbox', { name: /^Tengo 18 años o más, y leí y acepto los Términos y condiciones y la Política de privacidad\.$/ });
+    const empezar = dialogo.getByRole('button', { name: 'Empezar' });
+    assert.equal(await casilla.isChecked(), false);
+    assert.equal(await empezar.isDisabled(), true);
+    await casilla.check();
+    assert.equal(await empezar.isDisabled(), false);
+    await casilla.uncheck();
+    assert.equal(await empezar.isDisabled(), true);
+    assert.equal(await pagina.evaluate(() => localStorage.getItem('quantum.acepto')), null, 'nada se guarda antes de Empezar');
+    assert.match(await dialogo.textContent(), /una o más empresas de IA/);
+    assert.equal(await dialogo.getByRole('checkbox').count(), 1);
+    assert.deepEqual(errores, []);
+  }, { aceptado: false });
+});
+
+test('después de aceptar no vuelve a aparecer', async () => {
+  await abrir('/', async (pagina) => {
+    await pagina.locator('#acepto').check();
+    await pagina.locator('#b-empezar').click();
+    await pagina.waitForFunction(() => !document.getElementById('bienvenida').open);
+    assert.equal(await pagina.evaluate(() => localStorage.getItem('quantum.acepto')), TERMINOS_DEL);
+    await pagina.locator('#texto').fill('hola');
+    assert.equal(await pagina.locator('#mandar').isDisabled(), false);
+    await pagina.reload();
+    await listo(pagina);
+    assert.equal(await abierta(pagina), false);
+  }, { aceptado: false });
+});
+
+test('quien aceptó otros términos los vuelve a aceptar', async () => {
+  for (const vieja of ['1', '2026-12-01']) {
+    await abrir('/', async (pagina) => {
+      assert.equal(await abierta(pagina), true, vieja);
+      await pagina.locator('#acepto').check();
+      await pagina.locator('#b-empezar').click();
+      assert.equal(await pagina.evaluate(() => localStorage.getItem('quantum.acepto')), TERMINOS_DEL);
+    }, { aceptado: false, guardado: { 'quantum.acepto': vieja } });
+  }
+  // La fecha que se acepta es la de las páginas o una anterior (un arreglo menor no vuelve a preguntar).
+  const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  for (const ruta of ['/terminos/', '/privacidad/']) {
+    const [, d, mes, a] = /Última actualización: (\d+) de ([a-z]+) de (\d+)/.exec(textoDe(ruta));
+    const deLaPagina = `${a}-${String(MESES.indexOf(mes) + 1).padStart(2, '0')}-${d.padStart(2, '0')}`;
+    assert.ok(TERMINOS_DEL <= deLaPagina, `${ruta}: ${deLaPagina}`);
+  }
+});
+
+test('Escape, tocar afuera y pedir cerrar el diálogo no saltean la bienvenida', async () => {
+  await abrir('/', async (pagina) => {
+    await pagina.locator('#bienvenida').waitFor();
+    for (let i = 0; i < 4; i++) await pagina.keyboard.press('Escape');
+    assert.equal(await abierta(pagina), true, 'Escape');
+    await pagina.mouse.click(8, 8);
+    for (let i = 0; i < 3; i++) await pagina.keyboard.press('Escape');
+    assert.equal(await abierta(pagina), true, 'tocar afuera y Escape con el foco en la página');
+    // El gesto de volver de Android cierra un <dialog> sin pasar por Escape: vuelve a abrirse.
+    await pagina.evaluate(() => document.getElementById('bienvenida').close());
+    await pagina.waitForFunction(() => document.getElementById('bienvenida').open);
+    assert.equal(await pagina.evaluate(() => localStorage.getItem('quantum.acepto')), null);
+  }, { aceptado: false });
+});
+
+test('los atajos no actúan detrás de la bienvenida, tampoco con el foco en la página', async () => {
+  await abrir('/', async (pagina) => {
+    await pagina.locator('#bienvenida').waitFor();
+    const como = () => pagina.evaluate(() => ({
+      bienvenida: document.getElementById('bienvenida').open,
+      paleta: document.getElementById('paleta').open,
+      ajustes: document.getElementById('ajustes').open,
+      barra: document.getElementById('app').dataset.barra ?? null,
+      hash: location.hash,
+    }));
+    const antes = await como();
+    const probar = async () => {
+      for (const tecla of ['Control+k', 'Control+b', 'Control+Shift+o', 'Control+,', 'Control+/', 'Meta+k']) {
+        await pagina.keyboard.press(tecla);
+        assert.deepEqual(await como(), antes, tecla);
+      }
+    };
+    await pagina.locator('#acepto').focus();
+    await probar();
+    await pagina.mouse.click(8, 8);
+    await pagina.evaluate(() => document.activeElement?.blur());
+    await probar();
+    // Después de aceptar vuelven a andar.
+    await pagina.locator('#acepto').check();
+    await pagina.locator('#b-empezar').click();
+    await pagina.waitForFunction(() => !document.getElementById('bienvenida').open);
+    await pagina.keyboard.press('Control+k');
+    await pagina.waitForFunction(() => document.getElementById('paleta').open);
+  }, { aceptado: false });
+});
+
+test('los Términos y la Privacidad se leen antes de aceptar sin perder la bienvenida', async () => {
+  await abrir('/', async (pagina, { contexto }) => {
+    await pagina.locator('#bienvenida').waitFor();
+    await pagina.locator('#acepto').check();
+    for (const [nombre, ruta] of [['Términos y condiciones', '/terminos/'], ['Política de privacidad', '/privacidad/']]) {
+      const otra = contexto.waitForEvent('page');
+      await pagina.locator('#bienvenida').getByRole('link', { name: nombre }).click();
+      const nueva = await otra;
+      await nueva.waitForLoadState();
+      assert.equal(new URL(nueva.url()).pathname, ruta);
+      assert.equal(await nueva.locator('h1').textContent(), nombre);
+      assert.equal(await nueva.evaluate(() => window.opener), null);
+      await nueva.close();
+      assert.equal(await abierta(pagina), true);
+      assert.equal(await pagina.locator('#acepto').isChecked(), true, 'tocar el link no cambia la casilla');
+    }
+  }, { aceptado: false });
+});
+
+test('sin localStorage la app anda igual después de aceptar', async () => {
+  await abrir('/', async (pagina, { errores }) => {
+    await pagina.locator('#acepto').check();
+    await pagina.locator('#b-empezar').click();
+    await pagina.waitForFunction(() => !document.getElementById('bienvenida').open);
+    await pagina.locator('#texto').fill('hola');
+    assert.equal(await pagina.locator('#mandar').isDisabled(), false);
+    await pagina.evaluate(() => { location.hash = '#/chats'; });
+    await pagina.locator('#pagina').waitFor();
+    assert.equal(await abierta(pagina), false);
+    assert.deepEqual(errores, []);
+  }, {
+    aceptado: false,
+    antes: (pagina) => pagina.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('bloqueado', 'SecurityError'); } });
+    }),
+  });
+});
+
+test('aceptar en una pestaña cierra la bienvenida de las otras', async () => {
+  await abrir('/', async (pagina, { contexto }) => {
+    await pagina.locator('#bienvenida').waitFor();
+    const otra = await contexto.newPage();
+    await otra.goto(servidor.url + '/');
+    await otra.locator('#acepto').check();
+    await otra.locator('#b-empezar').click();
+    await pagina.waitForFunction(() => !document.getElementById('bienvenida').open);
+  }, { aceptado: false });
+});
+
+test('con el teclado: el foco arranca en el diálogo, no sale de él y termina en la caja', async () => {
+  await abrir('/', async (pagina) => {
+    await pagina.locator('#bienvenida').waitFor();
+    assert.equal(await pagina.evaluate(() => document.getElementById('bienvenida').contains(document.activeElement)), true);
+    await pagina.locator('#acepto').focus();
+    await pagina.keyboard.press('Space');
+    await pagina.locator('#b-empezar').focus();
+    await pagina.keyboard.press('Enter');
+    await pagina.waitForFunction(() => document.activeElement?.id === 'texto');
+    assert.equal(await pagina.locator('#texto').inputValue(), '', 'el Enter no llega a la caja');
+  }, { aceptado: false });
+});
+
+test('la bienvenida entra en pantalla, tiene contraste y respeta reducir movimiento', async () => {
+  for (const [ancho, alto] of [[1280, 860], [390, 844], [360, 560]]) {
+    for (const tema of ['light', 'dark']) {
+      await abrir('/', async (pagina) => {
+        const donde = `${ancho}x${alto} ${tema}`;
+        await pagina.locator('#bienvenida').waitFor();
+        const caja = await pagina.locator('#bienvenida').boundingBox();
+        assert.ok(caja.x >= 0 && caja.x + caja.width <= ancho && caja.y >= 0 && caja.y + caja.height <= alto, donde);
+        assert.equal(await pagina.evaluate(() => {
+          const d = document.getElementById('bienvenida');
+          return d.scrollWidth <= d.clientWidth;
+        }), true, donde);
+        await pagina.locator('#acepto').check();
+        await pagina.locator('#b-empezar').scrollIntoViewIfNeeded();
+        assert.equal(await pagina.locator('#b-empezar').isVisible(), true, donde);
+        assert.deepEqual(await pocoContraste(pagina, '#bienvenida .bv-cuerpo'), [], donde);
+        assert.equal(await pagina.evaluate(() => document.getAnimations()
+          .filter((a) => a.effect.target.closest('#bienvenida')).length), 0, donde);
+      }, { aceptado: false, ancho, alto, tema });
+    }
+  }
+});
+
+// ---- las páginas ----
+
+test('las tres páginas cargan, tienen título y link de vuelta al chat', async () => {
+  for (const { ruta, h1 } of PAGINAS) {
+    await abrir(ruta, async (pagina, { errores, respuesta }) => {
+      assert.equal(respuesta.status(), 200, ruta);
+      assert.equal(await pagina.title(), h1.includes('Quantum') ? h1 : `${h1} · Quantum`);
+      assert.equal(await pagina.getAttribute('html', 'lang'), 'es');
+      assert.ok((await pagina.getAttribute('meta[name="description"]', 'content')).length > 40);
+      assert.deepEqual(await pagina.locator('h1').allTextContents(), [h1]);
+      assert.equal(await pagina.locator('main').count(), 1);
+      if (ruta !== '/como-funciona/') assert.match(await pagina.locator('main').textContent(), /Última actualización: \d{1,2} de [a-z]+ de 20\d\d/);
+      // Los títulos no saltan de nivel.
+      const niveles = await pagina.locator('h1,h2,h3,h4').evaluateAll((hs) => hs.map((h) => Number(h.tagName[1])));
+      niveles.forEach((n, i) => assert.ok(i === 0 || n <= niveles[i - 1] + 1, `${ruta}: ${niveles}`));
+      await pagina.getByRole('link', { name: 'Volver al chat' }).first().click();
+      await pagina.waitForURL(`${servidor.url}/`);
+      await listo(pagina);
+      assert.deepEqual(errores, []);
+    });
+  }
+});
+
+test('ninguna página tiene errores de CSP en consola, tampoco la app ni la 404', async () => {
+  for (const ruta of ['/', ...PAGINAS.map((p) => p.ruta), NO_EXISTE]) {
+    await abrir(ruta, async (pagina, { errores, respuesta }) => {
+      assert.equal(respuesta.headers()['content-security-policy'], CSP, ruta);
+      await pagina.waitForLoadState('load');
+      // El 404 mismo sale en la consola como un recurso que no cargó: es lo esperado.
+      assert.deepEqual(errores.filter((e) => !(ruta === NO_EXISTE && /404/.test(e))), [], ruta);
+      assert.match(await pagina.evaluate(() => getComputedStyle(document.body).fontFamily), /Atkinson/, 'el CSS cargó');
+    });
+  }
+});
+
+test('ningún elemento tiene atributo style, ni hay estilos, scripts u on* en el HTML', async () => {
+  const archivos = ['index.html', '404.html', ...PAGINAS.map((p) => `${p.ruta.slice(1)}index.html`)];
+  for (const archivo of archivos) {
+    const html = fs.readFileSync(path.join(PUBLICO, archivo), 'utf8');
+    assert.doesNotMatch(html, /<[^>]+\sstyle\s*=/i, archivo);
+    assert.doesNotMatch(html, /<style/i, archivo);
+    assert.doesNotMatch(html, /<[^>]+\son[a-z]+\s*=/i, archivo);
+    assert.doesNotMatch(html, /javascript:/i, archivo);
+    for (const [, atributos, cuerpo] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+      assert.match(atributos, /src="\/js\//, archivo);
+      assert.equal(cuerpo.trim(), '', archivo);
+    }
+    // Nada se pide a otro sitio al abrir: los links de afuera son solo <a>.
+    for (const [etiqueta] of html.matchAll(/<(?:link|script|img|iframe|source)[^>]*>/g)) assert.doesNotMatch(etiqueta, /https?:/, archivo);
+  }
+});
+
+test('todo el sitio lleva los encabezados de _headers', async () => {
+  for (const ruta of ['/', '/terminos/', '/css/paginas.css', '/js/app.js', NO_EXISTE]) {
+    const r = await fetch(servidor.url + ruta);
+    assert.equal(r.headers.get('content-security-policy'), CSP, ruta);
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff', ruta);
+    assert.equal(r.headers.get('referrer-policy'), 'no-referrer', ruta);
+    assert.equal(r.headers.get('permissions-policy'), 'camera=(), geolocation=()', ruta);
+  }
+  assert.equal((await fetch(`${servidor.url}/_headers`)).status, 404, '_headers no se sirve');
+});
+
+test('una dirección que no existe muestra la 404 con la vuelta al chat', async () => {
+  await abrir(NO_EXISTE, async (pagina, { respuesta }) => {
+    assert.equal(respuesta.status(), 404);
+    assert.equal(await pagina.getAttribute('html', 'lang'), 'es');
+    assert.equal(await pagina.locator('h1').count(), 1);
+    assert.match(await pagina.locator('h1').textContent(), /no existe/i);
+    assert.match(await pagina.title(), /Quantum/);
+    await pagina.getByRole('link', { name: 'Volver al chat' }).first().click();
+    await pagina.waitForURL(`${servidor.url}/`);
+  });
+  const conf = JSON.parse(fs.readFileSync(path.join(RAIZ, 'wrangler.jsonc'), 'utf8'));
+  assert.equal(conf.assets.not_found_handling, '404-page');
+  assert.equal(conf.assets.directory, 'public');
+});
+
+test('las páginas usan el tema elegido en la app y, sin elegir, el del sistema', async () => {
+  const oscuro = (pagina) => pagina.evaluate(() => {
+    const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number);
+    return r + g + b < 200;
+  });
+  for (const ruta of [...PAGINAS.map((p) => p.ruta), NO_EXISTE]) {
+    await abrir(ruta, async (pagina) => assert.equal(await oscuro(pagina), true, ruta), { tema: 'light', guardado: { 'quantum.tema': 'oscuro' } });
+    await abrir(ruta, async (pagina) => assert.equal(await oscuro(pagina), false, ruta), { tema: 'dark', guardado: { 'quantum.tema': 'claro' } });
+    await abrir(ruta, async (pagina) => assert.equal(await oscuro(pagina), true, ruta), { tema: 'dark' });
+  }
+});
+
+test('las páginas se leen bien a 390 y 1280 en claro y oscuro: sin scroll horizontal y con contraste', async () => {
+  for (const ruta of [...PAGINAS.map((p) => p.ruta), NO_EXISTE]) {
+    for (const ancho of [390, 1280]) {
+      for (const tema of ['light', 'dark']) {
+        await abrir(ruta, async (pagina) => {
+          const donde = `${ruta} ${ancho} ${tema}`;
+          await pagina.evaluate(() => document.fonts.ready);
+          assert.equal(await sinScrollHorizontal(pagina), true, donde);
+          assert.deepEqual(await pocoContraste(pagina, 'body'), [], donde);
+          assert.ok(await pagina.evaluate(() => [...document.querySelectorAll('main p, main li')]
+            .every((e) => parseFloat(getComputedStyle(e).fontSize) >= 14)), donde);
+          // Se puede bajar hasta el final (la app traba el scroll del body; estas páginas no).
+          await pagina.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+          if (await pagina.evaluate(() => document.documentElement.scrollHeight > innerHeight + 4)) {
+            assert.ok(await pagina.evaluate(() => scrollY > 0), donde);
+          }
+        }, { ancho, alto: 844, tema });
+      }
+    }
+  }
+});
+
+test('el foco se ve en los links de las páginas y el primero salta al texto', async () => {
+  for (const ruta of [...PAGINAS.map((p) => p.ruta), NO_EXISTE]) {
+    await abrir(ruta, async (pagina) => {
+      const cuantos = await pagina.locator('a').count();
+      assert.ok(cuantos >= 5, ruta);
+      for (let i = 0; i < cuantos; i++) {
+        await pagina.keyboard.press('Tab');
+        const foco = await pagina.evaluate(() => {
+          const e = document.activeElement;
+          const s = getComputedStyle(e);
+          return { a: e.tagName, texto: e.textContent.trim(), ancho: parseFloat(s.outlineWidth), estilo: s.outlineStyle, visible: e.getBoundingClientRect().width > 8 };
+        });
+        assert.deepEqual([foco.a, foco.estilo, foco.visible], ['A', 'solid', true], `${ruta} ${foco.texto}`);
+        assert.ok(foco.ancho >= 2, `${ruta} ${foco.texto}`);
+        if (i === 0 && ruta !== NO_EXISTE) assert.equal(foco.texto, 'Saltar al texto');
+      }
+    });
+  }
+});
+
+test('impresas, las páginas salen en claro y sin la navegación', async () => {
+  await abrir('/terminos/', async (pagina) => {
+    await pagina.emulateMedia({ media: 'print' });
+    const r = await pagina.evaluate(() => ({
+      fondo: getComputedStyle(document.body).backgroundColor,
+      navegacion: [...document.querySelectorAll('nav, .p-volver, .salto')].some((e) => e.getClientRects().length > 0),
+      titulo: document.querySelector('h1').getClientRects().length,
+    }));
+    assert.match(r.fondo, /rgb\(255, 255, 255\)/);
+    assert.equal(r.navegacion, false);
+    assert.equal(r.titulo, 1);
+    assert.deepEqual(await pocoContraste(pagina, 'main'), []);
+  }, { tema: 'dark', guardado: { 'quantum.tema': 'oscuro' } });
+});
+
+test('los links de adentro del sitio llevan a páginas que existen', async () => {
+  for (const archivo of ['index.html', '404.html', ...PAGINAS.map((p) => `${p.ruta.slice(1)}index.html`)]) {
+    const html = fs.readFileSync(path.join(PUBLICO, archivo), 'utf8');
+    for (const [, destino] of html.matchAll(/(?:href|src)="(\/[^"]*|#[^"]*)"/g)) {
+      const [ruta, ancla] = destino.split('#');
+      if (ruta) assert.equal((await fetch(servidor.url + ruta)).status, 200, `${archivo}: ${destino}`);
+      else if (ancla && !ancla.startsWith('/')) assert.match(html, new RegExp(`id="${ancla}"`), `${archivo}: ${destino}`);
+    }
+  }
+});
+
+test('desde la app se llega a las páginas: el pie, el menú, Configuración y la paleta', async () => {
+  const llega = async (pagina, ruta) => {
+    await pagina.waitForURL(servidor.url + ruta);
+    assert.equal(await pagina.locator('h1').textContent(), PAGINAS.find((p) => p.ruta === ruta).h1);
+    await pagina.goto(`${servidor.url}/`);
+    await listo(pagina);
+  };
+  await abrir('/', async (pagina) => {
+    for (const [nombre, ruta] of [['Términos', '/terminos/'], ['Privacidad', '/privacidad/']]) {
+      await pagina.locator('.pie-legal').getByRole('link', { name: nombre }).click();
+      await llega(pagina, ruta);
+    }
+    for (const [nombre, ruta] of [['Ayuda', '/como-funciona/'], ['Términos y condiciones', '/terminos/'], ['Política de privacidad', '/privacidad/']]) {
+      await pagina.locator('#b-usuario').click();
+      await pagina.getByRole('menuitem', { name: nombre }).click();
+      await llega(pagina, ruta);
+    }
+    for (const [nombre, ruta] of [['Términos', '/terminos/'], ['Privacidad', '/privacidad/']]) {
+      await pagina.keyboard.press('Control+,');
+      await pagina.locator('#ajustes').getByRole('tab', { name: 'Privacidad y datos' }).click();
+      await pagina.locator('#ajustes-panel').getByRole('link', { name: nombre, exact: true }).click();
+      await llega(pagina, ruta);
+    }
+    for (const { ruta, h1 } of PAGINAS) {
+      await pagina.keyboard.press('Control+k');
+      await pagina.locator('#p-busca').fill(h1);
+      await pagina.locator('#p-lista').getByRole('option', { name: h1 }).click();
+      await llega(pagina, ruta);
+    }
+  });
+});
+
+// ---- lo que dicen, contra el código ----
+
+const textoDe = (ruta) => archivoDe(ruta).replace(/<head>[\s\S]*?<\/head>/, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+// "Anthropic (Claude)" → "Anthropic"; "Groq (tu clave)" → "Groq"
+const corto = (nombre) => nombre.replace(/\s*\(.*\)$/, '');
+
+test('los límites que dicen las páginas son los del código', () => {
+  const { mensaje, pesado, comentario } = cupo.LIMITES;
+  const como = textoDe('/como-funciona/');
+  const terminos = textoDe('/terminos/');
+  assert.match(como, new RegExp(`${mensaje} mensajes por día`));
+  assert.match(terminos, new RegExp(`${mensaje} mensajes por día`));
+  assert.match(como, new RegExp(`hasta ${pesado} `));
+  assert.match(terminos, new RegExp(`hasta ${pesado} `));
+  assert.match(textoDe('/privacidad/'), new RegExp(`${comentario} comentarios por día`));
+  const chat = fs.readFileSync(path.join(RAIZ, 'src', 'chat.js'), 'utf8');
+  assert.match(chat, /maxCaracteres = 48000/);
+  assert.match(como, /48\.000 caracteres/);
+  // El recorte es del Worker: al servidor llega todo el chat.
+  assert.match(como, /Van tu mensaje, todos los anteriores de ese chat/);
+  assert.match(como, /La IA recibe hasta 48\.000 caracteres/);
+  assert.match(como, /la IA no recibe el principio/);
+});
+
+test('lo que se manda a clasificar es el mensaje entero: el recorte de auto.js nunca lo toca', async () => {
+  const { detectarIntencion } = await importar('src/auto.js');
+  const corte = Number(/slice\(0, (\d+)\)/.exec(fs.readFileSync(path.join(RAIZ, 'src', 'auto.js'), 'utf8'))[1]);
+  for (let n = 0; n <= corte + 500; n += 1) {
+    if (detectarIntencion('a'.repeat(n)) === null) assert.ok(n <= corte, `${n} letras`);
+  }
+  for (const ruta of ['/como-funciona/', '/privacidad/']) assert.doesNotMatch(textoDe(ruta), /2\.000/, ruta);
+});
+
+test('las páginas cuentan lo incómodo: varias empresas, cortes, intermediarios, fechas y respaldos', () => {
+  const como = textoDe('/como-funciona/');
+  const privacidad = textoDe('/privacidad/');
+  assert.match(privacidad, /llegan a una o más empresas de IA/);
+  assert.doesNotMatch(privacidad, /a una empresa de IA/);
+  assert.match(como, /fallan antes de empezar a responder, el mensaje no se descuenta/);
+  assert.match(como, /empieza y se corta, o termina sin escribir nada, sí/);
+  assert.match(privacidad, /como OpenRouter, Hugging Face o Perplexity/);
+  assert.match(privacidad, /si ese día comentó una sola persona/);
+  assert.doesNotMatch(privacidad, /el texto que mandaste/);
+  assert.match(privacidad, /se borra a mano, y tu pedido también/);
+  assert.match(privacidad, /7 días en su plan gratis y 30 en el pago/);
+  assert.match(privacidad, /o más tiempo si la ley lo exige/);
+  assert.match(privacidad, /obligaciones legales o de seguridad/);
+  assert.match(privacidad, /tu propia clave de Google si no tiene la facturación activada/);
+});
+
+test('la edad mínima es 18 en todos lados', () => {
+  assert.match(textoDe('/terminos/'), /Tenés que tener 18 años o más para usar Quantum/);
+  assert.match(textoDe('/privacidad/'), /no es para menores de 18 años/);
+  assert.match(textoDe('/privacidad/'), /no comprueba tu edad/);
+  const textos = fs.readFileSync(path.join(PUBLICO, 'js', 'textos.js'), 'utf8');
+  for (const texto of [...PAGINAS.map((p) => textoDe(p.ruta)), textos]) {
+    assert.doesNotMatch(texto, /\b1[3-7] años|menores de 1[3-7]|entre 1[3-7] y/);
+  }
+});
+
+test('Cómo funciona nombra todas las IAs gratis, dónde corren, las pesadas y las listas de Auto', () => {
+  const html = archivoDe('/como-funciona/');
+  const texto = textoDe('/como-funciona/');
+  assert.match(texto, new RegExp(`${modelos.CATALOGO.length} IAs gratis`));
+  const bloque = (id) => new RegExp(`<([a-z]+) id="${id}">([\\s\\S]*?)</\\1>`).exec(html)?.[2] ?? '';
+  const nombres = (x) => [...x.matchAll(/<li>([^<]+)/g)].map(([, n]) => n.trim());
+  for (const proveedor of ['groq', 'gemini', 'cloudflare']) {
+    assert.deepEqual(nombres(bloque(`ias-${proveedor}`)), modelos.CATALOGO.filter((m) => m.proveedor === proveedor).map((m) => m.nombre), proveedor);
+  }
+  for (const [intencion, ids] of Object.entries(modelos.CADENAS_AUTO)) {
+    assert.deepEqual(nombres(bloque(`auto-${intencion}`)), ids.map((id) => modelos.CATALOGO.find((m) => m.id === id).nombre), intencion);
+  }
+  const pesados = modelos.CATALOGO.filter((m) => m.pesado).map((m) => m.nombre);
+  assert.ok(texto.includes(`${pesados.slice(0, -1).join(', ')} y ${pesados.at(-1)}`), pesados.join());
+});
+
+test('Privacidad nombra a todos los proveedores: los de la casa y los de clave propia', () => {
+  const texto = textoDe('/privacidad/');
+  for (const [id, p] of Object.entries(modelos.PROVEEDORES)) assert.ok(texto.includes(corto(p.nombre)), id);
+});
+
+test('Privacidad dice todo lo que guarda el servidor, y que no se borra solo', () => {
+  // Si aparece otra tabla u otra columna, o una limpieza programada, hay que contarlo en la página.
+  const esquema = fs.readFileSync(path.join(RAIZ, 'schema.sql'), 'utf8').replace(/--.*$/gm, '');
+  const tablas = [...esquema.matchAll(/CREATE TABLE IF NOT EXISTS (\w+) \(([\s\S]*?)\);/g)]
+    .map(([, nombre, cuerpo]) => [nombre, [...cuerpo.matchAll(/(?:^|,)\s*([a-z]\w*) (?:TEXT|INTEGER)/g)].map(([, c]) => c)]);
+  assert.deepEqual(tablas, [
+    ['cupos', ['dia', 'quien', 'tipo', 'usados']],
+    ['presupuesto', ['dia', 'neuronas']],
+    ['comentarios', ['id', 'fecha', 'tipo', 'motivo', 'texto']],
+  ]);
+  const codigo = fs.readdirSync(path.join(RAIZ, 'src')).map((f) => fs.readFileSync(path.join(RAIZ, 'src', f), 'utf8')).join('\n');
+  assert.doesNotMatch(codigo, /DELETE FROM|scheduled|console\.(log|error|warn|info|debug)/);
+  assert.match(textoDe('/privacidad/'), /no se borran? sol[oa]s?/);
+});
+
+test('las páginas dicen lo que no puede faltar y no publican datos de contacto', () => {
+  const como = textoDe('/como-funciona/');
+  const terminos = textoDe('/terminos/');
+  const privacidad = textoDe('/privacidad/');
+  for (const texto of [como, terminos, privacidad]) {
+    assert.doesNotMatch(texto, /[\w.+-]+@[\w-]+\.\w+/, 'sin mails');
+    assert.doesNotMatch(texto, /\+?\d[\d ()-]{8,}\d/, 'sin teléfonos');
+    assert.match(texto, /Enviar comentarios/);
+    assert.match(texto, /Google puede usar/);
+  }
+  for (const texto of [terminos, privacidad]) {
+    assert.match(texto, /Juan Ignacio Manfredo/);
+    assert.match(texto, /no es asesoramiento legal/);
+    assert.match(texto, /18 años/);
+    assert.match(texto, /[Pp]lugin/);
+  }
+  assert.match(privacidad, /Ley 25\.326/);
+  assert.match(privacidad, /Borrar todo/);
+  assert.match(privacidad, /computadora compartida/);
+});

@@ -5,7 +5,10 @@ import hljs from '../vendor/highlight.min.js';
 import { t } from './textos.js';
 
 const ESQUEMAS_LINK = /^(?:https?|mailto):/i;
-const IMAGEN_PERMITIDA = /^(?:https:|data:image\/)/i;
+// La CSP solo deja cargar imágenes incluidas en el texto: las de otros sitios se muestran como link, así
+// abrir una respuesta nunca le avisa nada al sitio de la imagen.
+const IMAGEN_PERMITIDA = /^data:image\//i;
+const IMAGEN_DE_AFUERA = /^https?:\/\//i;
 const MS_COPIADO = 1500;
 
 let purificador = null;
@@ -13,13 +16,30 @@ let purificador = null;
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapar = (t) => t.replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
+// Anota en las imágenes de un link que están ahí adentro (también si van en negrita).
+function marcarImagenes(tokens) {
+  for (const token of tokens ?? []) {
+    if (token.type === 'image') token.enLink = true;
+    else marcarImagenes(token.tokens);
+  }
+}
+
 // El HTML crudo de una respuesta se muestra como texto literal; DOMPurify queda como segunda capa.
 const marcado = new Marked({
   gfm: true,
   async: false,
+  walkTokens(token) {
+    if (token.type === 'link') marcarImagenes(token.tokens);
+  },
   renderer: {
     html({ text, block }) {
       return block ? `<p>${escapar(text.trim())}</p>\n` : escapar(text);
+    },
+    image({ href, text, enLink }) {
+      if (IMAGEN_PERMITIDA.test(href)) return false; // la arma marked, como siempre
+      const nombre = escapar(text.trim() || t('chat.verImagen'));
+      // Adentro de un link (las insignias de los README) queda el texto: un link no va adentro de otro.
+      return IMAGEN_DE_AFUERA.test(href) && !enLink ? `<a href="${escapar(href)}">${nombre}</a>` : nombre;
     },
   },
 });
@@ -34,7 +54,7 @@ function obtenerPurificador() {
       nodo.setAttribute('rel', 'noopener noreferrer');
     }
     if (nodo.tagName === 'IMG') {
-      // DOMPurify admite cualquier data: en img; aquí se restringe a https: y data:image/.
+      // DOMPurify admite cualquier data: en img; aquí se restringe a data:image/.
       const src = (nodo.getAttribute('src') || '').trim();
       if (!IMAGEN_PERMITIDA.test(src)) {
         nodo.remove();

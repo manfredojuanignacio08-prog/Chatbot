@@ -8,9 +8,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 const { iniciarServidor } = require('./servidor.cjs');
-
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-  + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const { nuevoContexto } = require('./ayudas.cjs');
 
 const GPT20 = 'groq:openai/gpt-oss-20b';
 const GPT120 = 'groq:openai/gpt-oss-120b';
@@ -63,7 +61,7 @@ const error = (estado, cuerpo) => ({ status: estado, contentType: 'application/j
 
 // ---- la app ----
 async function abrirApp(fn, { ancho = 1280, alto = 860, reducido = false, contexto: opciones = {}, antes, cupo = CUPO, retrasoCupo = 0 } = {}) {
-  const contexto = await navegador.newContext({
+  const contexto = await nuevoContexto(navegador, {
     viewport: { width: ancho, height: alto }, reducedMotion: reducido ? 'reduce' : 'no-preference', ...opciones,
   });
   try {
@@ -76,10 +74,6 @@ async function abrirApp(fn, { ancho = 1280, alto = 860, reducido = false, contex
     await pagina.route('**/api/cupo', async (ruta) => {
       if (retrasoCupo) await new Promise((r) => setTimeout(r, retrasoCupo));
       await ruta.fulfill({ json: cupo });
-    });
-    await pagina.route((url) => url.pathname === '/', async (ruta) => {
-      const respuesta = await ruta.fetch();
-      await ruta.fulfill({ response: respuesta, headers: { ...respuesta.headers(), 'content-security-policy': CSP } });
     });
     if (antes) await antes(pagina);
     await pagina.goto(servidor.url + '/');
