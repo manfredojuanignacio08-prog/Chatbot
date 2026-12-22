@@ -2,12 +2,13 @@
 // Proyecto (nombre, instrucciones que viajan en cada pedido de sus chats, sus chats y "Nuevo chat
 // en <proyecto>") y Artefactos (los de todos los chats, que abren el panel). Todas con "Volver".
 // También exportar e importar todo en un JSON. Rutas: #/chats, #/proyectos, #/proyecto/<id> y
-// #/artefactos (app.js las lee; acá se pintan).
+// #/artefactos (app.js las lee; acá se pintan). Otro módulo suma la suya con sumarPagina() (Plugins).
 import { t } from './textos.js';
 import { icono } from './marca.js';
 import { abrirMenu, aviso } from './flotantes.js';
 import { almacenDeLaApp, ErrorDeImportacion, MAX_INSTRUCCIONES } from './almacen.js';
 import { cambiarChat } from './chat.js';
+import { recargarPlugins } from './plugins.js';
 import { irA, mostrarRuta, ponerProyectoNuevo } from './app.js';
 import { fichaDeModelo } from './mensajes.js';
 import { abrirPanel, nombreDeLenguaje } from './artefactos.js';
@@ -55,7 +56,7 @@ function boton(accion, clase, texto, nombreIcono) {
 const almacen = () => almacenDeLaApp();
 
 // Encabezado de una página: Volver, ícono, título (con foco programable), descripción y acciones.
-function cabecera(nombreIcono, titulo, descripcion, ...acciones) {
+export function cabecera(nombreIcono, titulo, descripcion, ...acciones) {
   const volver = boton('volver', 'volver', t('paginas.volver'), 'izq');
   const cab = el('div', 'pag-cab');
   const ic = el('span', 'ic-proy');
@@ -513,8 +514,9 @@ async function importar(archivo) {
     aviso(e instanceof ErrorDeImportacion ? e.message : t('datos.noGuardado'));
     return;
   }
-  aviso(t('datos.importados', r.chats, r.proyectos, r.repetidos.chats + r.repetidos.proyectos,
-    r.duplicados.chats + r.duplicados.proyectos));
+  const suma = (c) => c.chats + c.proyectos + c.plugins;
+  aviso(t('datos.importados', r.chats, r.proyectos, suma(r.repetidos), suma(r.duplicados), r.plugins));
+  if (r.plugins) recargarPlugins();
   if (r.proyectos) avisarProyectos();
   if (r.chats) window.dispatchEvent(new CustomEvent('quantum:chats', { detail: {} }));
 }
@@ -537,12 +539,19 @@ export function importarTodo() {
 
 // ---- rutas ----
 
+// pintarla(contenedor) arma la página (con cabecera(), que trae Volver y el título) cuando se va a #/<nombre>.
+const sumadas = new Map();
+export function sumarPagina(nombre, pintarla) {
+  sumadas.set(nombre, pintarla);
+}
+
 async function pintar(ruta) {
   pintada = { pagina: ruta.pagina, id: ruta.id };
   pagina.scrollTop = 0;
   if (ruta.pagina === 'chats') await pintarChats();
   else if (ruta.pagina === 'proyectos') await pintarProyectos();
   else if (ruta.pagina === 'artefactos') await pintarArtefactos();
+  else if (sumadas.has(ruta.pagina)) await sumadas.get(ruta.pagina)(pagina);
   else if (ruta.pagina === 'proyecto' && !(await pintarProyecto(ruta.id))) return;
   if (pintada?.pagina === ruta.pagina && pintada.id === ruta.id) pagina.querySelector('h1')?.focus({ preventScroll: true });
 }

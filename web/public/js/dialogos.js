@@ -24,6 +24,7 @@ import { colorDeEmpresa, elegirModelo, estado, irA, ponerProyectoNuevo, ponerTem
 import { cambiarChat, chatActual, detenerTodo } from './chat.js';
 import { exportarTodo, importarTodo, verArchivados } from './paginas.js';
 import { sumarALaPaleta } from './paleta.js';
+import { recargarPlugins } from './plugins.js';
 
 const POCOS = 5; // con 5 mensajes o menos (35 de 40 usados) el anillo se resalta
 const MS_ESPERA_MODELOS = 2500; // lo que espera el selector a los modelos de las claves antes de abrirse
@@ -357,7 +358,7 @@ let panel;
 let seccionActual = 'general';
 let abridor = null; // a dónde vuelve el foco al cerrar
 
-// Las secciones, en orden. La Tarea 16 suma Plugins con sumarSeccion().
+// Las secciones, en orden. plugins-tienda.js suma Plugins con sumarSeccion().
 const secciones = [
   { id: 'general', icono: 'ajustes', titulo: () => t('ajustes.general'), pintar: pintarGeneral },
   { id: 'modelos', icono: 'llave', titulo: () => t('ajustes.modelos'), pintar: pintarModelos },
@@ -926,6 +927,7 @@ async function borrarTodo(boton) {
   }
   window.dispatchEvent(new CustomEvent('quantum:chats', { detail: {} }));
   window.dispatchEvent(new CustomEvent('quantum:proyectos'));
+  recargarPlugins();
   pintarPastillaClave(restoDelCupo()?.resto === 0);
   aviso(t('privacidad.borrado'));
 }

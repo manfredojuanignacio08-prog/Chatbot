@@ -57,6 +57,19 @@ export const api = {
       return { estado: 0, modelos: [] };
     }
   },
+  // Los plugins de un repositorio de GitHub, sin claves (no las necesita). Devuelve { estado, tipo, datos }:
+  // estado 0 sin red; con 200, datos es la respuesta del Worker (ver src/plugins.js).
+  async pluginsDeGitHub(url, { signal } = {}) {
+    try {
+      const r = await fetch('/api/plugins/github', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url }), signal,
+      });
+      const datos = await r.json().catch(() => null);
+      return { estado: r.ok && !datos ? 0 : r.status, tipo: typeof datos?.error === 'string' ? datos.error : '', datos };
+    } catch {
+      return { estado: 0, tipo: 'red', datos: null };
+    }
+  },
   // "Enviar comentarios" y "No me gusta": sin claves (no las necesita). Devuelve el estado HTTP (0 sin red).
   async comentario({ tipo, motivo, texto }) {
     const cuerpo = { tipo, texto };

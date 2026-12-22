@@ -1,7 +1,7 @@
 // La paleta (Ctrl+K o "Buscar"): acciones, vistas, proyectos, chats y ayuda, filtrados mientras se
 // escribe. Es un <dialog> con un combobox y su listbox: el foco se queda en el campo, las flechas
 // mueven la opción activa (aria-activedescendant), Enter la elige y Escape cierra devolviendo el foco.
-// Los plugins (Tarea 16) suman sus opciones con sumarALaPaleta().
+// Los plugins (plugins-tienda.js) suman sus opciones con sumarALaPaleta().
 import { t } from './textos.js';
 import { icono } from './marca.js';
 import { cerrarMenu } from './flotantes.js';

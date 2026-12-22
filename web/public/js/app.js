@@ -1,9 +1,9 @@
 // Arranque de Quantum: textos e íconos, tema, vistas, barra lateral, rutas y el inicio con el átomo.
 // La conversación (Tarea 13, chat.js), la lista de chats, las páginas y la paleta (14, barra.js,
 // paginas.js y paleta.js), el selector de IA, Configuración, claves y cupo (15, dialogos.js) y los
-// plugins (16) se montan sobre este armazón.
+// plugins (16, plugins*.js) se montan sobre este armazón.
 //
-// Rutas: #/ (inicio), #/chat/<id>, y las páginas #/chats, #/proyectos, #/proyecto/<id> y #/artefactos.
+// Rutas: #/ (inicio), #/chat/<id>, y las páginas #/chats, #/proyectos, #/proyecto/<id>, #/artefactos y #/plugins.
 // Eventos que manda en window: quantum:ruta { nombre: 'inicio' } | { nombre: 'chat', id } |
 // { nombre: 'pagina', pagina, id? }, quantum:vista { vista } (ya aplicada en <div class="app"
 // data-vista>) y quantum:modelos (llegó /api/modelos: estado.modelos, estado.ias,
@@ -21,6 +21,9 @@ import { iniciarPaginas } from './paginas.js';
 import { iniciarPaleta } from './paleta.js';
 import { iniciarDialogos } from './dialogos.js';
 import { vistaAlAbrir } from './ajustes.js';
+import { iniciarPlugins } from './plugins.js';
+import { iniciarTienda } from './plugins-tienda.js';
+import { iniciarPluginsEnLaCaja } from './plugins-caja.js';
 
 const CLAVES = { tema: 'quantum.tema', vista: 'quantum.vista', barra: 'quantum.barra', movimiento: 'quantum.movimiento' };
 const VISTAS = ['normal', 'detallada', 'enfoque'];
@@ -297,7 +300,7 @@ function iniciarTeclado() {
 
 // ---- rutas: #/ (inicio), #/chat/<id> y las páginas ----
 
-const PAGINAS = ['chats', 'proyectos', 'artefactos'];
+const PAGINAS = ['chats', 'proyectos', 'artefactos', 'plugins'];
 
 function leerRuta() {
   const hash = location.hash;
@@ -573,6 +576,9 @@ function arrancar() {
   iniciarPaginas();
   iniciarPaleta();
   iniciarDialogos();
+  iniciarTienda();
+  iniciarPluginsEnLaCaja();
+  iniciarPlugins();
   $('b-sin-proyecto').addEventListener('click', (ev) => {
     ponerProyectoNuevo(null);
     if (ev.detail === 0 || ev.currentTarget.matches(':focus-visible')) $('texto').focus();
