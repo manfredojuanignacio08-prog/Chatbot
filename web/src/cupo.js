@@ -1,12 +1,21 @@
-// Cupo diario por persona y presupuesto global de neuronas de Workers AI.
+// Cupo diario por persona y presupuesto de neuronas de Workers AI (el de todas las personas y la parte de cada una).
+// "mensaje" es el cupo que ve la persona: se devuelve si nadie respondió. "intento" cuenta los pedidos que llegaron
+// a una IA de la casa y no se devuelve nunca: sin eso, mandar y Detener sin parar gastaría gratis la capacidad de
+// Groq, que es una sola para todas las personas.
 // "comentario" cuenta los comentarios del día (POST /api/comentario) con el mismo código anónimo:
 // la fila del contador vive en cupos y el comentario, en su propia tabla, sin ese código.
 // "github" cuenta los repositorios revisados en el día (POST /api/plugins/github).
-export const LIMITES = { mensaje: 40, comentario: 10, github: 20 };
-export const PRESUPUESTO_NEURONAS = 9000;
+export const LIMITES = { mensaje: 40, intento: 80, comentario: 10, github: 20 };
+export const PRESUPUESTO_NEURONAS = 9000; // por día, entre todas las personas
+export const NEURONAS_POR_PERSONA = 1500; // por día, para que nadie se lleve lo de todas
 
 export function diaUTC(fecha = new Date()) {
   return fecha.toISOString().slice(0, 10);
+}
+
+// Cuándo se renueva todo lo que se cuenta por día: la medianoche UTC que sigue.
+export function renuevaDe(dia) {
+  return new Date(Date.parse(`${dia}T00:00:00Z`) + 24 * 60 * 60 * 1000).toISOString();
 }
 
 const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?!$)|$)){4}$/;
@@ -78,23 +87,32 @@ export async function devolver(db, { dia, quien, tipo }) {
     .run();
 }
 
-export async function reservarNeuronas(db, { dia, neuronas }) {
-  if (neuronas > PRESUPUESTO_NEURONAS) return false;
+// Anota las neuronas a la persona y al total (quien = '') en una sola sentencia: entran las dos o ninguna.
+// Devuelve 'ok', 'persona' (no le queda a ella) o 'todas' (no queda para nadie).
+export async function reservarNeuronas(db, { dia, quien, neuronas }) {
   const fila = await db
     .prepare(
-      `INSERT INTO presupuesto (dia, neuronas) VALUES (?, ?)
-       ON CONFLICT (dia) DO UPDATE SET neuronas = neuronas + excluded.neuronas
-       WHERE neuronas + excluded.neuronas <= ? RETURNING neuronas`,
+      `INSERT INTO presupuesto (dia, quien, neuronas)
+       SELECT ?1, filas.column1, ?3 FROM (VALUES (''), (?2)) AS filas
+       WHERE ?3 + COALESCE((SELECT neuronas FROM presupuesto WHERE dia = ?1 AND quien = ?2), 0) <= ?4
+         AND ?3 + COALESCE((SELECT neuronas FROM presupuesto WHERE dia = ?1 AND quien = ''), 0) <= ?5
+       ON CONFLICT (dia, quien) DO UPDATE SET neuronas = neuronas + excluded.neuronas
+       RETURNING quien`,
     )
-    .bind(dia, neuronas, PRESUPUESTO_NEURONAS)
+    .bind(dia, quien, neuronas, NEURONAS_POR_PERSONA, PRESUPUESTO_NEURONAS)
     .first();
-  return fila !== null && fila !== undefined;
+  if (fila) return 'ok';
+  const suyas = (await db
+    .prepare('SELECT neuronas FROM presupuesto WHERE dia = ? AND quien = ?')
+    .bind(dia, quien)
+    .first('neuronas')) ?? 0;
+  return suyas + neuronas > NEURONAS_POR_PERSONA ? 'persona' : 'todas';
 }
 
-export async function devolverNeuronas(db, { dia, neuronas }) {
+export async function devolverNeuronas(db, { dia, quien, neuronas }) {
   await db
-    .prepare('UPDATE presupuesto SET neuronas = MAX(neuronas - ?, 0) WHERE dia = ?')
-    .bind(neuronas, dia)
+    .prepare("UPDATE presupuesto SET neuronas = MAX(neuronas - ?, 0) WHERE dia = ? AND quien IN ('', ?)")
+    .bind(neuronas, dia, quien)
     .run();
 }
 

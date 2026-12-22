@@ -1,7 +1,7 @@
 // POST /api/chat: valida, elige la cadena de modelos, cuida el cupo y devuelve el streaming del proveedor sin tocarlo.
-import { armarCadena, clasificarConIA, detectarIntencion } from './auto.js';
+import { armarCadena, detectarIntencion } from './auto.js';
 import {
-  consumir, devolver, devolverNeuronas, diaUTC, estadoCupo, quienEs, reservarNeuronas,
+  consumir, devolver, devolverNeuronas, diaUTC, estadoCupo, quienEs, renuevaDe, reservarNeuronas,
 } from './cupo.js';
 import { leerClaves } from './claves.js';
 import { ErrorLectura, leerJson } from './entrada.js';
@@ -133,9 +133,32 @@ function motivoDe(motivo, primeroQueFallo, paso) {
   return `${motivo} · desde ${corto(paso.proveedor)}, porque ${corto(primeroQueFallo.proveedor)} no respondió`;
 }
 
-const errorCupoMensajes = (estado) => errorJson('cupo', 'Se terminó tu cupo gratis de hoy. Agregá tu clave para seguir.', 429, {
-  limite: estado.mensaje.limite, usados: estado.mensaje.usados,
-});
+// Con propia, el nombre del proveedor de la clave que probó Auto y falló: la persona tiene una clave, así que
+// "agregá tu clave" no alcanza para entender qué pasó.
+function errorCupoMensajes({ estado, dia, propia }) {
+  const mensaje = propia
+    ? `Tu clave de ${propia} no respondió y se terminó tu cupo gratis de hoy.`
+    : 'Se terminó tu cupo gratis de hoy. Agregá tu clave para seguir.';
+  const extra = { limite: estado.mensaje.limite, usados: estado.mensaje.usados, renueva: renuevaDe(dia) };
+  if (propia) extra.propiaFallo = true;
+  return errorJson('cupo', mensaje, 429, extra);
+}
+
+const errorIntentos = (dia) => errorJson('intentos', 'Llegaste al tope de pedidos a las IAs gratis por hoy.', 429, { renueva: renuevaDe(dia) });
+
+// El freno para apagar las IAs gratis sin publicar de nuevo (README): IAS_GRATIS = apagadas.
+const gratisApagadas = (env) => String(env.IAS_GRATIS ?? '').trim().toLowerCase() === 'apagadas';
+const errorApagadas = () => errorJson('apagadas', 'Las IAs gratis están apagadas por un rato. Con una clave propia podés seguir.', 503);
+
+// Hasta 10 pedidos por minuto por persona (ratelimits en wrangler.jsonc). Es aproximado y puede faltar: si no
+// contesta bien, el pedido sigue y quedan los topes del día.
+async function vaMuyRapido(env, quien) {
+  try {
+    return (await env.RITMO.limit({ key: quien })).success === false;
+  } catch {
+    return false;
+  }
+}
 
 // Segundos a minutos, para arriba y sin falsa precisión: 1 a 10, de a 5 hasta la hora y de a 60 después.
 function redondearEspera(segundos) {
@@ -144,21 +167,27 @@ function redondearEspera(segundos) {
   return Math.ceil(minutos / paso) * paso;
 }
 
-// Las IAs de la casa que se probaron no tienen lugar: su capacidad gratis es una sola para todas las personas.
+// Las IAs de la casa que se probaron no tienen lugar: su capacidad gratis es una sola para todas las personas,
+// o esta persona ya usó su parte del día en Cloudflare ('persona').
 // fallas: { limite, espera } de cada una (ErrorProveedor). Devuelve null si no fue por eso.
 function errorCapacidad({ fallas, dia, elegido, propiaFallo }) {
-  const llenas = fallas.filter((f) => f.limite === 'dia' || f.limite === 'momento');
+  const llenas = fallas.filter((f) => ['dia', 'momento', 'persona'].includes(f.limite));
   if (!llenas.length || fallas.some((f) => f.limite === null)) return null;
-  const hoy = llenas.every((f) => f.limite === 'dia');
+  const hoy = llenas.every((f) => f.limite !== 'momento');
+  const tuParte = llenas.some((f) => f.limite === 'persona');
   const extra = { hoy };
   // Lo de hoy es solo de Workers AI, que se renueva a la medianoche UTC. Si a alguna le falta lugar por el
   // momento, no es "por hoy": va la espera más corta que haya dicho Groq, redondeada.
   const esperas = llenas.map((f) => f.espera).filter(Boolean);
-  if (hoy) extra.renueva = new Date(Date.parse(`${dia}T00:00:00Z`) + 24 * 60 * 60 * 1000).toISOString();
+  if (hoy) extra.renueva = renuevaDe(dia);
   else if (esperas.length) extra.esperaMin = redondearEspera(Math.min(...esperas));
+  if (tuParte) extra.tuParte = true;
   if (elegido) extra.modelo = elegido;
   if (propiaFallo) extra.propiaFallo = true;
-  return errorJson('capacidad', 'Las IAs gratis no tienen lugar: su capacidad es una sola para todas las personas.', 503, extra);
+  const mensaje = tuParte
+    ? 'Ya usaste tu parte de hoy de las IAs gratis que funcionan en Cloudflare.'
+    : 'Las IAs gratis no tienen lugar: su capacidad es una sola para todas las personas.';
+  return errorJson('capacidad', mensaje, 503, extra);
 }
 
 // La IA elegida a mano ya no está gratis (la retiraron o pide un plan pago), tampoco en su respaldo.
@@ -199,13 +228,14 @@ async function responder(request, env) {
   const { signal } = control;
   if (request.signal?.aborted) control.abort();
   request.signal?.addEventListener('abort', () => control.abort(), { once: true });
+  const db = env.DB;
+  const dia = diaUTC();
+  const quien = await quienEs(request, env.SAL, dia);
+  if (await vaMuyRapido(env, quien)) return errorJson('ritmo', 'Vas muy rápido. Esperá un minuto y seguí.', 429);
   const pedido = await leerPedido(request);
   if (pedido.respuesta) return pedido.respuesta;
   if (pedido.error) return errorJson('entrada', pedido.error, 400);
   const claves = leerClaves(request);
-  const db = env.DB;
-  const dia = diaUTC();
-  const quien = await quienEs(request, env.SAL, dia);
   const fetchImpl = env.fetchSimulado;
 
   // 1. La cadena de modelos a probar, en orden.
@@ -213,16 +243,10 @@ async function responder(request, env) {
   let motivo;
   let intencion = null; // solo en Auto: 'codigo' | 'razonar' | 'charla'
   if (pedido.modelo === 'auto') {
-    const texto = pedido.ultimo;
-    intencion = detectarIntencion(texto);
+    intencion = detectarIntencion(pedido.ultimo);
     // Con un plugin activo, lo que no es código va a la cadena de razonar: sigue mejor las instrucciones.
-    const porPlugin = pedido.plugins.length > 0 && (intencion === null || intencion === 'charla');
+    const porPlugin = pedido.plugins.length > 0 && intencion === 'charla';
     if (porPlugin) intencion = 'razonar';
-    // Sin cupo de la casa no se gasta una consulta de la casa en clasificar.
-    if (intencion === null && !signal.aborted) {
-      const estado = await estadoCupo(db, { dia, quien });
-      intencion = estado.mensaje.usados < estado.mensaje.limite ? await clasificarConIA(texto, env, fetchImpl, signal) : 'charla';
-    }
     ({ cadena, motivo } = armarCadena({ intencion, clavesPropias: new Set(claves.keys()) }));
     if (porPlugin) motivo = 'porque usás un plugin';
   } else {
@@ -238,11 +262,12 @@ async function responder(request, env) {
   const sistema = armarSistema(pedido.instrucciones, bloquePlugins);
   const caracteres = mensajes.reduce((n, m) => n + m.texto.length, sistema.length);
 
-  // 2. Se prueba la cadena. El mensaje de la casa se consume una sola vez, antes del primer modelo de la casa.
+  // 2. Se prueba la cadena: la clave propia, si va, siempre es la primera. El mensaje y el intento de la casa se
+  // consumen una sola vez, el mensaje antes de reservar y el intento justo antes de llamar a la primera.
   let mensajeConsumido = false;
-  let sinCupoCasa = false;
+  let intentoConsumido = false;
   let primeroQueFallo = null;
-  let propiaFallo = false;
+  let propiaFallo = null; // el proveedor de la clave propia que probó Auto y falló
   const fallas = []; // de las IAs de la casa que se probaron: { limite, espera }
   const devolverMensaje = async () => {
     if (mensajeConsumido) await devolverSeguro(() => devolver(db, { dia, quien, tipo: 'mensaje' }));
@@ -251,29 +276,36 @@ async function responder(request, env) {
   for (let i = 0; i < cadena.length; i++) {
     if (signal.aborted) break; // la persona se fue: ni se reserva ni se llama a nadie más
     const paso = cadena[i];
-    if (paso.casa && !mensajeConsumido && !sinCupoCasa) {
-      if (await consumir(db, { dia, quien, tipo: 'mensaje' })) {
-        mensajeConsumido = true;
-      } else if (cadena.slice(i + 1).some((p) => !p.casa)) {
-        sinCupoCasa = true;
-      } else {
-        return errorCupoMensajes(await estadoCupo(db, { dia, quien }));
+    if (paso.casa && !mensajeConsumido) {
+      if (gratisApagadas(env)) return errorApagadas();
+      mensajeConsumido = await consumir(db, { dia, quien, tipo: 'mensaje' });
+      if (!mensajeConsumido) {
+        const propia = propiaFallo && PROVEEDORES[propiaFallo].nombre;
+        return errorCupoMensajes({ estado: await estadoCupo(db, { dia, quien }), dia, propia });
       }
     }
-    if (paso.casa && sinCupoCasa) {
-      primeroQueFallo ??= paso;
-      continue;
-    }
 
-    // El presupuesto de neuronas es de todas las personas: si no alcanza, Cloudflare está lleno por hoy.
+    // Las neuronas tienen dos topes: el de todas las personas (Cloudflare está lleno por hoy) y la parte de esta.
     const neuronas = paso.casa ? neuronasPara(paso.precio ?? fichaDe(paso)?.precio, caracteres) : 0;
     if (neuronas) {
-      let limite = 'dia';
-      const hay = await reservarNeuronas(db, { dia, neuronas }).catch(() => { limite = null; return false; });
-      if (!hay) {
+      const reserva = await reservarNeuronas(db, { dia, quien, neuronas }).catch(() => null);
+      if (reserva !== 'ok') {
         primeroQueFallo ??= paso;
-        fallas.push({ limite });
+        fallas.push({ limite: { persona: 'persona', todas: 'dia' }[reserva] ?? null });
         continue;
+      }
+    }
+    const devolverReserva = async () => {
+      if (neuronas) await devolverSeguro(() => devolverNeuronas(db, { dia, quien, neuronas }));
+    };
+
+    if (paso.casa && !intentoConsumido) {
+      intentoConsumido = await consumir(db, { dia, quien, tipo: 'intento' }).catch(() => null);
+      if (!intentoConsumido) {
+        await devolverReserva();
+        await devolverMensaje();
+        if (intentoConsumido === null) throw new Error('la base no anotó el intento');
+        return errorIntentos(dia);
       }
     }
 
@@ -305,7 +337,7 @@ async function responder(request, env) {
       if (recortado || pedido.faltan) encabezados['x-quantum-recortado'] = '1';
       return new Response(respuesta.body, { status: 200, headers: encabezados });
     } catch (e) {
-      if (neuronas) await devolverSeguro(() => devolverNeuronas(db, { dia, neuronas }));
+      await devolverReserva();
       if (!paso.casa && e instanceof ErrorProveedor && (e.estado === 401 || e.estado === 403)) {
         await devolverMensaje();
         const { nombre } = PROVEEDORES[paso.proveedor];
@@ -313,7 +345,7 @@ async function responder(request, env) {
       }
       primeroQueFallo ??= paso;
       if (paso.casa) fallas.push(e instanceof ErrorProveedor ? { limite: e.limite, espera: e.espera } : { limite: null });
-      else propiaFallo = true;
+      else propiaFallo = paso.proveedor;
     }
   }
 

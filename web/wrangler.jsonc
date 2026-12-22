@@ -13,5 +13,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "quantum", "database_id": "COMPLETAR" }
   ],
+  "ratelimits": [
+    { "name": "RITMO", "namespace_id": "20261222", "simple": { "limit": 10, "period": 60 } }
+  ],
   "observability": { "enabled": false }
 }

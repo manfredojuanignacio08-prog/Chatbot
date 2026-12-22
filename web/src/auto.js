@@ -3,58 +3,39 @@ import { CADENAS_AUTO, CATALOGO, PROPIOS_PARA_CODIGO, PROVEEDORES } from './mode
 
 const normalizar = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
-const PALABRAS_CODIGO = /\b(codigo|error|bug|funcion|script|python|javascript|html|css|sql)\b/;
+const PALABRAS_CODIGO = /\b(codigo|error|bug|funcion|script|python|javascript|typescript|react|php|json|html|css|sql)\b/;
 const PATRONES_CODIGO = /(\bfunction |\bdef |\bclass \w+\s*[({:]|\bconst |\bimport |\bSELECT |<div)/;
 const PALABRAS_RAZONAR = /\b(analiza|compara|paso a paso|plan|estrategia|por que)\b/;
 
+// Para los mensajes de largo medio (de 200 a 1.200 letras) sin una palabra de las de arriba: pedidos de pensar,
+// de calcular o de trabajar sobre un texto. Van por la raíz: "organiza" es organizame, organizá, organizar.
+const SENALES_RAZONAR = new RegExp(`\\b(?:${[
+  'analis\\w*', 'analiz\\w*', 'compar[ao]\\w*', 'evalu[ae]\\w*', 'explica\\w*', 'resum[ie]\\w*', 'argument\\w*', 'demostra\\w*', 'justifica\\w*',
+  'organiza(?:me|nos|lo|la|r|rme|rnos)?', 'planific\\w*', 'planea\\w*', 'itinerario\\w*', 'cronograma\\w*', 'estrateg\\w*', 'diagnostic\\w*',
+  'calcul[aeo]\\w*', 'cuentas', 'porcentaje\\w*', 'presupuest\\w*', 'costos?', 'riesgos?', 'inversion\\w*', 'hipotesis', 'teorema\\w*',
+  'convien\\w*', 'elegir\\w*', 'te quedari\\w+', 'vale la pena', 'cada paso', 'cuanto (?:se )?(?:gan|pierd|perd|pag)\\w+', 'formulas?', 'descargo', 'reclamo\\w*', 'conven[dg]\\w*', 'decidir\\w*', 'decision\\w*', 'no se si', 'alternativas?', 'ventajas?', 'desventajas?', 'pros y (?:los )?contras', 'diferencias?',
+  'consecuencias?', 'causas?', 'revisa(?:me|lo|la|r)?', 'corregi\\w*', 'examen\\w*', 'rendir', 'parcial(?:es)?', 'entrevista', 'legal\\w*', 'contrato\\w*',
+].join('|')})\\b`);
+const LARGO_PARA_PENSAR = 600;
+
+// Un texto pegado: varios renglones escritos o una cita larga.
+const RENGLONES_PEGADOS = 4;
+const CITA_LARGA = /["“«][^"”»\n]{80,}["”»]/;
+
+function pideRazonar(original, t) {
+  if (original.length >= LARGO_PARA_PENSAR || SENALES_RAZONAR.test(t)) return true;
+  if ((original.match(/\?/g) ?? []).length >= 2) return true;
+  return original.split('\n').filter((r) => r.trim()).length >= RENGLONES_PEGADOS || CITA_LARGA.test(original);
+}
+
+// Solo con reglas: preguntarle a una IA gastaría de la capacidad de todas las personas por cada mensaje dudoso.
 export function detectarIntencion(texto) {
   const original = String(texto ?? '');
   const t = normalizar(original);
   if (original.includes('```') || PALABRAS_CODIGO.test(t) || PATRONES_CODIGO.test(original)) return 'codigo';
   if (original.length > 1200 || PALABRAS_RAZONAR.test(t)) return 'razonar';
   if (original.length < 200) return 'charla';
-  return null;
-}
-
-const MODELO_CLASIFICADOR = 'openai/gpt-oss-20b';
-const URL_GROQ = `${PROVEEDORES.groq.base}/chat/completions`;
-const LIMITE_MS = 1500;
-const INTENCIONES = ['codigo', 'razonar', 'charla'];
-
-export async function clasificarConIA(texto, env, fetchImpl = fetch, signal = undefined) {
-  const control = new AbortController();
-  signal?.addEventListener('abort', () => control.abort(), { once: true });
-  let temporizador;
-  const corte = new Promise((resolve) => {
-    temporizador = setTimeout(() => { control.abort(); resolve('charla'); }, LIMITE_MS);
-  });
-  const consulta = (async () => {
-    const r = await fetchImpl(URL_GROQ, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.GROQ_API_KEY}` },
-      body: JSON.stringify({
-        model: MODELO_CLASIFICADOR,
-        stream: false,
-        max_tokens: 64,
-        reasoning_effort: 'low',
-        temperature: 0,
-        messages: [
-          { role: 'system', content: 'Clasificá el mensaje del usuario. Respondé con exactamente una palabra: codigo (programación o errores técnicos), razonar (análisis, planes o preguntas que piden pensar mucho) o charla (conversación simple).' },
-          { role: 'user', content: String(texto).slice(0, 2000) },
-        ],
-      }),
-      signal: control.signal,
-    });
-    if (!r.ok) return 'charla';
-    const datos = await r.json();
-    const palabra = normalizar(datos?.choices?.[0]?.message?.content ?? '').replace(/[^a-z]/g, '');
-    return INTENCIONES.includes(palabra) ? palabra : 'charla';
-  })().catch(() => 'charla');
-  try {
-    return await Promise.race([consulta, corte]);
-  } finally {
-    clearTimeout(temporizador);
-  }
+  return pideRazonar(original, t) ? 'razonar' : 'charla';
 }
 
 const MOTIVOS = {
