@@ -18,7 +18,7 @@ const MODELOS = {
     m('groq', 'openai/gpt-oss-20b', 'GPT-OSS 20B', 'OpenAI', 'Respuestas rápidas del día a día'),
     m('groq', 'openai/gpt-oss-120b', 'GPT-OSS 120B', 'OpenAI', 'Pensar más: análisis, planes, código'),
     m('groq', 'qwen/qwen3.8-27b', 'Qwen 3.8', 'Alibaba', 'Texto e imágenes'),
-    m('gemini', 'gemini-3.8-flash', 'Gemini 3.8 Flash', 'Google', 'Textos largos, PDF e imágenes'),
+    m('cloudflare', 'gemma', 'Gemma 4', 'Google', 'Google abierto, liviano'),
     m('cloudflare', 'deepseek', 'DeepSeek V4.1 Flash', 'DeepSeek', 'Razonar y programar'),
     m('cloudflare', 'mistral', 'Mistral Small 3.1', 'Mistral', 'Europeo, prolijo para escribir'),
     m('cloudflare', 'llama', 'Llama 4 Scout', 'Meta', 'Meta, texto e imágenes'),

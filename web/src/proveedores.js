@@ -2,6 +2,10 @@
 import { PROVEEDORES } from './modelos.js';
 
 const MAX_DETALLE = 300;
+// En Groq, si no se pide otra cosa, lo que piensa Qwen llega entre etiquetas <think> dentro del texto.
+// 'parsed' lo manda aparte (delta.reasoning), como GPT-OSS. https://console.groq.com/docs/reasoning
+const EXTRAS_GROQ = { 'qwen/qwen3.8-27b': { reasoning_format: 'parsed' } };
+const ES_GROQ = new Set(['groq', 'groq-propia']);
 const ROLES = { usuario: 'user', asistente: 'assistant' };
 
 export class ErrorProveedor extends Error {
@@ -43,11 +47,12 @@ async function enviar(proveedor, fetchImpl, url, init) {
 export function pedirOpenAICompat({
   proveedor = 'openai', base, clave, modelo, sistema, mensajes, maxTokens, signal, fetchImpl = fetch,
 }) {
+  const extras = ES_GROQ.has(proveedor) && Object.hasOwn(EXTRAS_GROQ, modelo) ? EXTRAS_GROQ[modelo] : {};
   return enviar(proveedor, fetchImpl, `${base}/chat/completions`, {
     method: 'POST',
     headers: { authorization: `Bearer ${clave}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: modelo, messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens,
+      model: modelo, messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens, ...extras,
     }),
     signal,
   });

@@ -12,7 +12,8 @@ const { nuevoContexto } = require('./ayudas.cjs');
 
 const GPT20 = 'groq:openai/gpt-oss-20b';
 const GPT120 = 'groq:openai/gpt-oss-120b';
-const GEMINI = 'gemini:gemini-3.8-flash';
+const QWEN = 'groq:qwen/qwen3.8-27b';
+const GEMMA = 'cloudflare:@cf/google/gemma-4-26b-a4b-it';
 const DEEPSEEK = 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017';
 const KIMI = 'cloudflare:@cf/moonshotai/kimi-k2.7-code';
 const CUPO = { mensaje: { usados: 3, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true };
@@ -202,7 +203,7 @@ test('escribir y mandar muestra la respuesta en vivo y el chip con IA y motivo',
 
 test('el momento Quantum: el átomo elige, colapsa en la IA que respondió y el rayo llega al chip', async () => {
   await abrirApp(async (pagina, errores) => {
-    await simularChat(pagina, [sse('Listo.', { modelo: GEMINI })]);
+    await simularChat(pagina, [sse('Listo.', { modelo: GEMMA })]);
     await pagina.evaluate(async () => {
       const { estado } = await import('/js/app.js');
       window.__llamadas = [];
@@ -221,7 +222,7 @@ test('el momento Quantum: el átomo elige, colapsa en la IA que respondió y el 
       const { estado } = await import('/js/app.js');
       return {
         llamadas: window.__llamadas, rayos: window.__rayos, quedan: document.querySelectorAll('.rayo, .viaja').length,
-        indice: estado.ias.findIndex((ia) => ia.id === 'gemini:gemini-3.8-flash'),
+        indice: estado.ias.findIndex((ia) => ia.id === 'cloudflare:@cf/google/gemma-4-26b-a4b-it'),
         amb: document.querySelector('#principal').style.getPropertyValue('--amb'),
       };
     });
@@ -229,7 +230,7 @@ test('el momento Quantum: el átomo elige, colapsa en la IA que respondió y el 
     assert.equal(r.rayos, 1);
     assert.equal(r.quedan, 0);
     assert.equal(r.amb, 'var(--ia-google)');
-    assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'Gemini 3.8 Flash');
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'Gemma 4');
     // La caja bajó a la conversación y el foco sigue en ella.
     assert.equal(await pagina.evaluate(() => document.querySelector('#caja').parentElement.id), 'abajo');
     assert.equal(await pagina.evaluate(() => document.activeElement.id), 'texto');
@@ -299,8 +300,8 @@ test('el motivo abre la cadena con la IA marcada', async () => {
 
 test('con un modelo elegido a mano, el "por qué" dice que lo elegiste vos', async () => {
   await abrirApp(async (pagina) => {
-    await simularChat(pagina, [sse('Hola.', { modelo: GEMINI, motivo: 'elegido a mano', intencion: null })]);
-    await pagina.locator('#ias .ia', { hasText: 'Gemini 3.8 Flash' }).click();
+    await simularChat(pagina, [sse('Hola.', { modelo: QWEN, motivo: 'elegido a mano', intencion: null })]);
+    await pagina.locator('#ias .ia', { hasText: 'Qwen 3.8' }).click();
     await mandar(pagina, 'hola');
     await esperarRespuesta(pagina);
     await pagina.locator('#hilo .ia-msg .chip .motivo').click();
@@ -335,7 +336,7 @@ test('un 502 muestra Reintentar y Probar con otro, sin burbuja vacía', async ()
     const pedidos = await simularChat(pagina, [
       error(502, { error: 'proveedor', mensaje: 'Ningún modelo respondió. Reintentá o probá con otro modelo.' }),
       sse('Ahora sí.', { modelo: GPT120, motivo: 'elegido a mano', intencion: null }),
-      sse('Con otra.', { modelo: GEMINI, motivo: 'elegido a mano', intencion: null }),
+      sse('Con otra.', { modelo: QWEN, motivo: 'elegido a mano', intencion: null }),
     ]);
     // Elegido a mano (Review Focus 1): error claro, nada que quede "escribiendo".
     await pagina.locator('#ias .ia', { hasText: 'GPT-OSS 120B' }).click();
@@ -364,7 +365,7 @@ test('Probar con otro ofrece las demás IAs y responde con la elegida', async ()
   await abrirApp(async (pagina) => {
     const pedidos = await simularChat(pagina, [
       error(502, { error: 'proveedor', mensaje: 'Ningún modelo respondió.' }),
-      sse('Con otra.', { modelo: GEMINI, motivo: 'elegido a mano', intencion: null }),
+      sse('Con otra.', { modelo: QWEN, motivo: 'elegido a mano', intencion: null }),
     ]);
     await mandar(pagina, 'hola');
     await pagina.locator('#hilo .error-msg').waitFor();
@@ -374,11 +375,11 @@ test('Probar con otro ofrece las demás IAs y responde con la elegida', async ()
     assert.equal(await menu.getAttribute('role'), 'menu');
     assert.ok(await menu.getByRole('menuitemradio', { name: 'Auto' }).count() === 1
       || await menu.getByRole('menuitem', { name: 'Auto' }).count() === 1);
-    await menu.getByRole('menuitem', { name: 'Gemini 3.8 Flash' }).click();
+    await menu.getByRole('menuitem', { name: 'Qwen 3.8' }).click();
     await esperarRespuesta(pagina);
-    assert.equal(pedidos[1].modelo, GEMINI);
+    assert.equal(pedidos[1].modelo, QWEN);
     assert.equal(await textoDe(pagina, '#hilo .ia-msg .cuerpo'), 'Con otra.');
-    assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'Gemini 3.8 Flash');
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'Qwen 3.8');
   });
 });
 
@@ -508,25 +509,25 @@ test('reintentar con otra IA guarda otra versión', async () => {
   await abrirApp(async (pagina) => {
     const pedidos = await simularChat(pagina, [
       sse('Versión uno.'),
-      sse('Versión dos.', { modelo: GEMINI, motivo: 'elegido a mano', intencion: null }),
+      sse('Versión dos.', { modelo: QWEN, motivo: 'elegido a mano', intencion: null }),
     ]);
     await mandar(pagina, 'hola');
     await esperarRespuesta(pagina);
     await herramienta(pagina, 'Reintentar con otra IA').click();
     const menu = pagina.locator('#flota');
     await menu.waitFor();
-    await menu.getByRole('menuitem', { name: 'Gemini 3.8 Flash' }).click();
+    await menu.getByRole('menuitem', { name: 'Qwen 3.8' }).click();
     await esperarRespuesta(pagina);
-    assert.equal(pedidos[1].modelo, GEMINI);
+    assert.equal(pedidos[1].modelo, QWEN);
     assert.deepEqual(pedidos[1].mensajes, [{ rol: 'usuario', texto: 'hola' }]);
     assert.equal(await textoDe(pagina, '#hilo .ia-msg .cuerpo'), 'Versión dos.');
-    assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'Gemini 3.8 Flash');
+    assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'Qwen 3.8');
     assert.equal(await textoDe(pagina, '#hilo .ia-msg .ramas .n'), '2/2');
     await pagina.locator('#hilo .ia-msg').getByRole('button', { name: 'Versión anterior' }).click();
     assert.equal(await textoDe(pagina, '#hilo .ia-msg .cuerpo'), 'Versión uno.');
     assert.equal(await textoDe(pagina, '#hilo .ia-msg .chip .n-ia'), 'GPT-OSS 20B');
     const [chat] = await esperarGuardado(pagina, (c) => c[0]?.mensajes[1]?.versiones?.length === 2);
-    assert.deepEqual(chat.mensajes[1].versiones.map((v) => v.modelo), [GPT20, GEMINI]);
+    assert.deepEqual(chat.mensajes[1].versiones.map((v) => v.modelo), [GPT20, QWEN]);
   });
 });
 
@@ -534,7 +535,7 @@ test('comparar muestra dos columnas y Quedarme con esta la guarda', async () => 
   await abrirApp(async (pagina, errores) => {
     const pedidos = await simularChat(pagina, (cuerpo) => {
       if (cuerpo.modelo === 'auto') return sse('La de Auto.', { modelo: GPT120, motivo: 'porque pide pensar más', intencion: 'razonar' });
-      const nombre = { [GEMINI]: 'Gemini', [DEEPSEEK]: 'DeepSeek' }[cuerpo.modelo] || cuerpo.modelo;
+      const nombre = { [QWEN]: 'Qwen', [DEEPSEEK]: 'DeepSeek' }[cuerpo.modelo] || cuerpo.modelo;
       return sse(`Respuesta de ${nombre}.`, { modelo: cuerpo.modelo, motivo: 'elegido a mano', intencion: null });
     });
     await mandar(pagina, 'armame un plan para estudiar');
@@ -544,9 +545,9 @@ test('comparar muestra dos columnas y Quedarme con esta la guarda', async () => 
     await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col [data-accion="quedarme"]:not([hidden])').length === 2);
     assert.equal(await columnas.count(), 2);
     // Dos IAs más de la cadena de la intención, sin la que respondió; cada una es un pedido real.
-    assert.deepEqual(pedidos.slice(1).map((p) => p.modelo).sort(), [DEEPSEEK, GEMINI].sort());
+    assert.deepEqual(pedidos.slice(1).map((p) => p.modelo).sort(), [DEEPSEEK, QWEN].sort());
     for (const p of pedidos.slice(1)) assert.deepEqual(p.mensajes, [{ rol: 'usuario', texto: 'armame un plan para estudiar' }]);
-    assert.deepEqual((await columnas.locator('.n-ia').allTextContents()).sort(), ['DeepSeek V4.1 Flash', 'Gemini 3.8 Flash']);
+    assert.deepEqual((await columnas.locator('.n-ia').allTextContents()).sort(), ['DeepSeek V4.1 Flash', 'Qwen 3.8']);
     await columnas.filter({ hasText: 'DeepSeek' }).getByRole('button', { name: 'Quedarme con esta' }).click();
     await pagina.waitForFunction(() => !document.querySelector('#hilo .comparar'));
     assert.equal(await textoDe(pagina, '#hilo .ia-msg .cuerpo'), 'Respuesta de DeepSeek.');
@@ -559,6 +560,20 @@ test('comparar muestra dos columnas y Quedarme con esta la guarda', async () => 
   });
 });
 
+test('comparar completa con Qwen y lo que piensa queda aparte, nunca en el texto', async () => {
+  await abrirApp(async (pagina) => {
+    await simularChat(pagina, (cuerpo) => (cuerpo.modelo === 'auto'
+      ? sse('Hola.')
+      : sse('Buenas.', { modelo: cuerpo.modelo, motivo: 'elegido a mano', intencion: null, razonamiento: ['Pienso un poco.'] })));
+    await mandar(pagina, 'hola');
+    await esperarRespuesta(pagina);
+    await herramienta(pagina, 'Comparar con otras IAs').click();
+    await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col [data-accion="quedarme"]:not([hidden])').length === 2);
+    assert.deepEqual((await textosDe(pagina, '#hilo .comparar .n-ia')).sort(), ['Gemma 4', 'Qwen 3.8']);
+    for (const texto of await textosDe(pagina, '#hilo .comparar .cuerpo')) assert.equal(texto, 'Buenas.');
+  });
+});
+
 test('comparar se saltea los modelos pesados sin cupo y completa con otra cadena', async () => {
   await abrirApp(async (pagina) => {
     const pedidos = await simularChat(pagina, (cuerpo) => (cuerpo.modelo === 'auto'
@@ -568,7 +583,7 @@ test('comparar se saltea los modelos pesados sin cupo y completa con otra cadena
     await esperarRespuesta(pagina);
     await herramienta(pagina, 'Comparar con otras IAs').click();
     await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col [data-accion="quedarme"]:not([hidden])').length === 2);
-    assert.deepEqual(pedidos.slice(1).map((p) => p.modelo), [DEEPSEEK, GEMINI]);
+    assert.deepEqual(pedidos.slice(1).map((p) => p.modelo), [DEEPSEEK, QWEN]);
     assert.ok(!pedidos.some((p) => p.modelo === KIMI));
   }, { cupo: { ...CUPO, pesadosDisponibles: false } });
 });
@@ -894,7 +909,7 @@ test('doble clic en Comparar manda solo dos pedidos y Detener corta los dos', as
     await herramienta(pagina, 'Comparar con otras IAs').dblclick();
     await pagina.waitForFunction(() => document.querySelectorAll('#hilo .comparar .col .cuerpo').length === 2);
     await pagina.waitForTimeout(400);
-    assert.deepEqual(columnas.map((c) => c.modelo).sort(), [DEEPSEEK, GEMINI].sort());
+    assert.deepEqual(columnas.map((c) => c.modelo).sort(), [DEEPSEEK, QWEN].sort());
     assert.equal(await pagina.getAttribute('#mandar', 'aria-label'), 'Detener');
     await pagina.getByRole('button', { name: 'Detener' }).click();
     await esperarRespuesta(pagina);

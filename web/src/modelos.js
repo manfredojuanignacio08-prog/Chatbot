@@ -6,10 +6,6 @@ const propio = (nombre, base, linkClave, desbloquea, recomendado, tipo = 'openai
 
 export const PROVEEDORES = {
   groq: { nombre: 'Groq', tipo: 'openai', base: 'https://api.groq.com/openai/v1', casa: true, secreto: 'GROQ_API_KEY' },
-  gemini: {
-    nombre: 'Gemini', tipo: 'openai', base: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    casa: true, secreto: 'GEMINI_API_KEY',
-  },
   cloudflare: { nombre: 'Cloudflare Workers AI', tipo: 'workers-ai', casa: true },
 
   openai: propio('OpenAI', 'https://api.openai.com/v1', 'https://platform.openai.com/api-keys',
@@ -62,8 +58,6 @@ export const CATALOGO = [
   modelo('groq', 'openai/gpt-oss-20b', 'GPT-OSS 20B', 'OpenAI', 'Respuestas rápidas del día a día', T),
   modelo('groq', 'openai/gpt-oss-120b', 'GPT-OSS 120B', 'OpenAI', 'Pensar más: análisis, planes, código', T),
   modelo('groq', 'qwen/qwen3.8-27b', 'Qwen 3.8', 'Alibaba', 'Texto e imágenes', TI),
-  modelo('gemini', 'gemini-3.8-flash', 'Gemini 3.8 Flash', 'Google', 'Textos largos, PDF e imágenes', TI),
-  modelo('gemini', 'gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 'Google', 'Lo más liviano de Google', TI),
   modelo('cloudflare', '@cf/deepseek-ai/deepseek-v4.1-flash-1017', 'DeepSeek V4.1 Flash', 'DeepSeek', 'Razonar y programar', TI, 120),
   modelo('cloudflare', '@cf/mistralai/mistral-small-3.1-24b-instruct', 'Mistral Small 3.1', 'Mistral', 'Europeo, prolijo para escribir', TI, 85),
   modelo('cloudflare', '@cf/meta/llama-4-scout-17b-16e-instruct', 'Llama 4 Scout', 'Meta', 'Meta, texto e imágenes', TI, 90),
@@ -73,15 +67,24 @@ export const CATALOGO = [
   modelo('cloudflare', '@cf/zai-org/glm-5.3', 'GLM 5.3', 'Z.ai', 'Código y agentes', T, 470),
 ];
 
+// IAs gratis que ya no están. No se pueden pedir: quedan solo para que las respuestas viejas, guardadas
+// en el navegador de cada persona, sigan mostrando su nombre y su color. proveedor: quién las respondía.
+export const RETIRADOS = [
+  { id: 'gemini:gemini-3.8-flash', nombre: 'Gemini 3.8 Flash', empresa: 'Google', proveedor: 'Google' },
+  { id: 'gemini:gemini-3.5-flash-lite', nombre: 'Gemini 3.5 Flash-Lite', empresa: 'Google', proveedor: 'Google' },
+];
+
 // Las cadenas de Auto: los modelos de la casa que prueba, en orden, para cada intención.
 // armarCadena (auto.js) las usa y GET /api/modelos las publica para el "por qué" y para comparar.
+// Groq limita cada modelo por separado, así que el segundo de Groq sirve aunque el primero no tenga cupo;
+// el tercero es de Cloudflare, por si falla Groq o el pedido es más largo de lo que acepta.
 // Un modelo pesado se saltea si ya no quedan pesados; con clave propia, en código va primero la propia.
 export const CADENAS_AUTO = {
   codigo: [
     'cloudflare:@cf/moonshotai/kimi-k2.7-code', 'groq:openai/gpt-oss-120b', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017',
   ],
-  razonar: ['groq:openai/gpt-oss-120b', 'gemini:gemini-3.8-flash', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017'],
-  charla: ['groq:openai/gpt-oss-20b', 'gemini:gemini-3.5-flash-lite', 'cloudflare:@cf/google/gemma-4-26b-a4b-it'],
+  razonar: ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017'],
+  charla: ['groq:openai/gpt-oss-20b', 'groq:qwen/qwen3.8-27b', 'cloudflare:@cf/google/gemma-4-26b-a4b-it'],
 };
 
 // Las claves propias que Auto prueba primero, y solo en los pedidos de código: la primera de esta lista
@@ -93,5 +96,5 @@ export const PROPIOS_PARA_CODIGO = ['anthropic', 'openai', 'deepseek', 'moonshot
 export function catalogoPublico() {
   const proveedores = Object.entries(PROVEEDORES).map(([id, { secreto, ...resto }]) => ({ id, ...resto }));
   const cadenas = Object.fromEntries(Object.entries(CADENAS_AUTO).map(([intencion, ids]) => [intencion, [...ids]]));
-  return { proveedores, modelos: CATALOGO, cadenas, propiosParaCodigo: [...PROPIOS_PARA_CODIGO] };
+  return { proveedores, modelos: CATALOGO, retirados: RETIRADOS, cadenas, propiosParaCodigo: [...PROPIOS_PARA_CODIGO] };
 }

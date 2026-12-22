@@ -6,7 +6,7 @@ import { consumir, diaUTC, estadoCupo, quienEs } from '../../src/cupo.js';
 import { crearEntorno } from '../ayudas/entorno.mjs';
 
 const URL_GROQ = 'https://api.groq.com/openai/v1/chat/completions';
-const URL_GEMINI = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+const URL_GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const URL_DEEPSEEK = 'https://api.deepseek.com/chat/completions';
 const URL_OPENAI = 'https://api.openai.com/v1/chat/completions';
 const URL_OPENROUTER = 'https://openrouter.ai/api/v1/chat/completions';
@@ -137,22 +137,67 @@ test('x-quantum-intencion lleva lo que dijo el clasificador cuando el texto no a
   assert.deepEqual(pedidos, ['clasificar', 'chat']);
 });
 
-test('si Groq da 429, Auto pasa a Gemini: x-quantum-modelo es Gemini y el motivo termina en "GPT-OSS 20B no respondió"', async () => {
-  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: falla(429), [URL_GEMINI]: sse });
+// Groq atiende dos modelos de cada lista en la misma dirección: responde según el modelo pedido.
+const groqPorModelo = (tabla) => {
+  const llamadas = [];
+  const fetchSimulado = async (url, init) => {
+    const cuerpo = JSON.parse(init.body);
+    llamadas.push({ url, modelo: cuerpo.model, encabezados: init.headers });
+    return url === URL_GROQ && tabla[cuerpo.model] ? tabla[cuerpo.model]() : new Response('inesperado', { status: 599 });
+  };
+  return { llamadas, fetchSimulado };
+};
+const GPT20 = 'openai/gpt-oss-20b';
+const GPT120 = 'openai/gpt-oss-120b';
+const QWEN = 'qwen/qwen3.8-27b';
+const GEMMA_CF = '@cf/google/gemma-4-26b-a4b-it';
+
+test('si el primero da 429, Auto pasa a Qwen: x-quantum-modelo es Qwen y el motivo termina en "GPT-OSS 20B no respondió"', async () => {
+  const { llamadas, fetchSimulado } = groqPorModelo({ [GPT20]: falla(429), [QWEN]: sse });
   const env = crearEntorno({ fetchSimulado });
   const r = await enviar(env, hola);
   assert.equal(r.status, 200);
-  assert.equal(r.headers.get('x-quantum-modelo'), 'gemini:gemini-3.5-flash-lite');
+  assert.equal(r.headers.get('x-quantum-modelo'), 'groq:qwen/qwen3.8-27b');
   const motivo = decodeURIComponent(r.headers.get('x-quantum-motivo'));
-  assert.ok(motivo.endsWith('GPT-OSS 20B no respondió'), motivo);
   assert.equal(motivo, 'para responder rápido · GPT-OSS 20B no respondió');
   assert.equal(await r.text(), SSE);
-  assert.deepEqual(llamadas.map((l) => l.url), [URL_GROQ, URL_GEMINI]);
-  assert.equal(llamadas[1].encabezados.authorization, 'Bearer gem_prueba');
+  assert.deepEqual(llamadas.map((l) => l.modelo), [GPT20, QWEN]);
+  assert.equal(llamadas[1].encabezados.authorization, 'Bearer gsk_prueba');
+});
+
+test('si el pedido es muy largo para los dos de Groq (413), responde el tercero, en Cloudflare', async () => {
+  const largo = { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: 'a'.repeat(40000) }] };
+  for (const [cuerpo, primero, ultimo] of [[hola, GPT20, GEMMA_CF], [largo, GPT120, DEEPSEEK_CF]]) {
+    const { llamadas, fetchSimulado } = groqPorModelo({ [primero]: falla(413), [QWEN]: falla(413) });
+    const { modelos, ai } = simularAI({ [ultimo]: new Response(SSE).body });
+    const env = crearEntorno({ fetchSimulado, ai });
+    const r = await enviar(env, cuerpo);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('x-quantum-modelo'), `cloudflare:${ultimo}`);
+    assert.deepEqual(llamadas.map((l) => l.modelo), [primero, QWEN]);
+    assert.deepEqual(modelos, [ultimo]);
+    await r.text();
+    assert.equal((await cupoDe(env)).mensaje.usados, 1);
+  }
+});
+
+test('una IA gratis que se retiró no existe más para el Worker; con la clave propia de Google, Gemini anda', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_GOOGLE]: sse });
+  const env = crearEntorno({ fetchSimulado });
+  const retirada = await enviar(env, { ...hola, modelo: 'gemini:gemini-3.8-flash' }, { 'x-quantum-claves': claves({ google: CLAVE_PROPIA }) });
+  assert.equal(retirada.status, 400);
+  assert.equal((await retirada.json()).error, 'entrada');
+  assert.equal(llamadas.length, 0);
+  const propia = await enviar(env, { ...hola, modelo: 'google:gemini-3.8-flash' }, { 'x-quantum-claves': claves({ google: CLAVE_PROPIA }) });
+  assert.equal(propia.status, 200);
+  assert.equal(propia.headers.get('x-quantum-casa'), '0');
+  assert.equal(llamadas[0].encabezados.authorization, `Bearer ${CLAVE_PROPIA}`);
+  await propia.text();
+  assert.equal((await cupoDe(env)).mensaje.usados, 0);
 });
 
 test('un respaldo no consume dos mensajes del cupo', async () => {
-  const { fetchSimulado } = simular({ [URL_GROQ]: falla(503), [URL_GEMINI]: sse });
+  const { fetchSimulado } = groqPorModelo({ [GPT20]: falla(503), [QWEN]: sse });
   const env = crearEntorno({ fetchSimulado });
   const r = await enviar(env, hola);
   assert.equal(r.status, 200);
@@ -178,12 +223,12 @@ test('con modelo elegido a mano y su proveedor caído responde 502 tipo proveedo
 });
 
 test('si todos fallan, se devuelve el cupo consumido', async () => {
-  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: falla(500), [URL_GEMINI]: falla(500) });
+  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: falla(500) });
   const env = crearEntorno({ fetchSimulado });
   const r = await enviar(env, hola);
   assert.equal(r.status, 502);
   assert.equal((await r.json()).error, 'proveedor');
-  assert.deepEqual(llamadas.map((l) => l.url), [URL_GROQ, URL_GEMINI]);
+  assert.deepEqual(llamadas.map((l) => l.cuerpo.model), [GPT20, QWEN]);
   const cupo = await cupoDe(env);
   assert.equal(cupo.mensaje.usados, 0);
   assert.equal(cupo.pesado.usados, 0);

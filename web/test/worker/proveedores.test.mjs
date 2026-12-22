@@ -50,6 +50,23 @@ test('OpenAI compatible: URL, Bearer, stream true y max_tokens', async () => {
   assert.equal(cuerpo.messages.length, 4);
 });
 
+test('Qwen en Groq pide lo que piensa aparte (por defecto llega entre etiquetas en el texto); los demás no llevan nada extra', async () => {
+  const cuerpoDe = async (proveedor, modelo) => {
+    const { llamadas, fetchImpl } = fetchQueGuarda(sse());
+    await pedir({ proveedor, clave: 'k', modelo, sistema: 's', mensajes, maxTokens: 2048, env: crearEntorno(), fetchImpl });
+    return JSON.parse(llamadas[0].init.body);
+  };
+  for (const proveedor of ['groq', 'groq-propia']) {
+    const cuerpo = await cuerpoDe(proveedor, 'qwen/qwen3.8-27b');
+    assert.equal(cuerpo.reasoning_format, 'parsed', proveedor);
+    assert.equal(cuerpo.stream, true);
+    assert.equal(cuerpo.max_tokens, 2048);
+  }
+  for (const [proveedor, modelo] of [['groq', 'openai/gpt-oss-20b'], ['openrouter', 'qwen/qwen3.8-27b'], ['google', 'gemini-3.8-flash']]) {
+    assert.deepEqual(Object.keys(await cuerpoDe(proveedor, modelo)).sort(), ['max_tokens', 'messages', 'model', 'stream'], modelo);
+  }
+});
+
 test('Anthropic: x-api-key, anthropic-version y system aparte', async () => {
   const { llamadas, fetchImpl } = fetchQueGuarda(sse());
   const env = crearEntorno();
@@ -123,8 +140,8 @@ test('un 429 se convierte en ErrorProveedor con estado 429', async () => {
 test('una caída de red se convierte en ErrorProveedor con estado 0', async () => {
   const fetchImpl = async () => { throw new TypeError('fallo de red'); };
   await assert.rejects(
-    pedir({ proveedor: 'gemini', clave: 'k', modelo: 'm', sistema: '', mensajes, maxTokens: 1, env: crearEntorno(), fetchImpl }),
-    (e) => e instanceof ErrorProveedor && e.estado === 0 && e.proveedor === 'gemini' && e.detalle === 'fallo de red',
+    pedir({ proveedor: 'google', clave: 'k', modelo: 'm', sistema: '', mensajes, maxTokens: 1, env: crearEntorno(), fetchImpl }),
+    (e) => e instanceof ErrorProveedor && e.estado === 0 && e.proveedor === 'google' && e.detalle === 'fallo de red',
   );
 });
 

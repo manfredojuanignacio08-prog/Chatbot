@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import worker from '../../src/index.js';
 import { crearEntorno } from '../ayudas/entorno.mjs';
-import { CATALOGO, PROVEEDORES } from '../../src/modelos.js';
+import { CADENAS_AUTO, CATALOGO, PROVEEDORES, RETIRADOS } from '../../src/modelos.js';
 import { armarCadena } from '../../src/auto.js';
 
 test('los ids son únicos y tienen la forma proveedor:modelo', () => {
@@ -78,4 +79,37 @@ test('GET /api/modelos dice con qué claves propias prueba Auto los pedidos de c
     const { cadena } = armarCadena({ intencion: 'codigo', clavesPropias: new Set([id]), pesadosDisponibles: true });
     assert.ok(cadena.every((paso) => paso.casa), id);
   }
+});
+
+test('las 10 IAs gratis andan en Groq y en Cloudflare: Google responde solo con la clave propia', () => {
+  assert.equal(CATALOGO.length, 10);
+  assert.deepEqual([...new Set(CATALOGO.map((m) => m.proveedor))].sort(), ['cloudflare', 'groq']);
+  const casa = Object.entries(PROVEEDORES).filter(([, p]) => p.casa).map(([id]) => id);
+  assert.deepEqual(casa.sort(), ['cloudflare', 'groq']);
+  assert.equal(PROVEEDORES.google.casa, false);
+  // Ningún secreto de Google en el Worker ni en su configuración.
+  const src = new URL('../../src/', import.meta.url);
+  const archivos = readdirSync(src).map((f) => new URL(f, src));
+  for (const archivo of [...archivos, new URL('../../wrangler.jsonc', import.meta.url)]) {
+    assert.doesNotMatch(readFileSync(archivo, 'utf8'), /GEMINI_API_KEY|GOOGLE_API_KEY/, archivo.pathname);
+  }
+  assert.deepEqual(Object.values(PROVEEDORES).map((p) => p.secreto).filter(Boolean), ['GROQ_API_KEY']);
+});
+
+test('cada lista de Auto tiene 3 IAs distintas y termina en Cloudflare, por si falla Groq', () => {
+  for (const [intencion, ids] of Object.entries(CADENAS_AUTO)) {
+    assert.equal(new Set(ids).size, 3, intencion);
+    assert.match(ids.at(-1), /^cloudflare:/, intencion);
+  }
+});
+
+test('GET /api/modelos cuenta qué IAs se retiraron, para que las respuestas viejas conserven nombre y color', async () => {
+  const r = await worker.fetch(new Request('https://q.test/api/modelos'), crearEntorno());
+  const { retirados, modelos } = await r.json();
+  assert.deepEqual(retirados, RETIRADOS);
+  assert.deepEqual(retirados.map((m) => [m.id, m.nombre, m.empresa]), [
+    ['gemini:gemini-3.8-flash', 'Gemini 3.8 Flash', 'Google'],
+    ['gemini:gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 'Google'],
+  ]);
+  for (const m of retirados) assert.ok(!modelos.some((x) => x.id === m.id), m.id);
 });

@@ -34,14 +34,14 @@ test('texto largo (>1200) es razonar; corto es charla; medio sin palabras es nul
 
 test('cadena de charla', () => {
   const r = armarCadena({ intencion: 'charla', clavesPropias: sinClaves, pesadosDisponibles: true });
-  assert.deepEqual(ids(r), ['groq:openai/gpt-oss-20b', 'gemini:gemini-3.5-flash-lite', 'cloudflare:@cf/google/gemma-4-26b-a4b-it']);
+  assert.deepEqual(ids(r), ['groq:openai/gpt-oss-20b', 'groq:qwen/qwen3.8-27b', 'cloudflare:@cf/google/gemma-4-26b-a4b-it']);
   assert.equal(r.motivo, 'para responder rápido');
   assert.deepEqual(r.cadena[0], { id: 'groq:openai/gpt-oss-20b', proveedor: 'groq', modelo: 'openai/gpt-oss-20b', casa: true });
 });
 
 test('cadena de razonar', () => {
   const r = armarCadena({ intencion: 'razonar', clavesPropias: sinClaves, pesadosDisponibles: true });
-  assert.deepEqual(ids(r), ['groq:openai/gpt-oss-120b', 'gemini:gemini-3.8-flash', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017']);
+  assert.deepEqual(ids(r), ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017']);
   assert.equal(r.motivo, 'porque pide pensar más');
 });
 

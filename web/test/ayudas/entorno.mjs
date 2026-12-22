@@ -15,7 +15,6 @@ export function crearEntorno({ fetchSimulado, ai, ...otros } = {}) {
       },
     },
     GROQ_API_KEY: 'gsk_prueba',
-    GEMINI_API_KEY: 'gem_prueba',
     SAL: 'sal_prueba',
     ASSETS: { fetch: () => new Response('estatico') },
     fetchSimulado:
