@@ -54,6 +54,20 @@ const proveedor = (id) => estado.proveedores.find((p) => p.id === id);
 const nombreDeProveedor = (id) => proveedor(id)?.nombre ?? id;
 const nombreCorto = (nombre) => String(nombre).replace(/\s*\(.*\)\s*$/, '');
 
+// La única clave propia que usa Auto: la primera que haya según el orden del Worker, y solo en los
+// pedidos de código (armarCadena, src/auto.js). null: no hay ninguna que pueda usar.
+function claveDeAuto(claves = leerClaves()) {
+  return estado.propiosParaCodigo.find((id) => claves[id]) ?? null;
+}
+
+// El encabezado con las claves que un pedido puede usar: con Auto, la de Auto; con un modelo de una
+// clave propia, la suya; con una IA de la casa, ninguna.
+function encabezadoPara(modelo) {
+  const claves = leerClaves();
+  const id = modelo === 'auto' ? claveDeAuto(claves) : String(modelo).slice(0, Math.max(0, String(modelo).indexOf(':')));
+  return id && Object.hasOwn(claves, id) ? encabezado({ [id]: claves[id] }) : null;
+}
+
 // ---- modelos de las claves propias ----
 
 // proveedor -> { estado: 'cargando' | 'listo' | 'clave' | 'error', modelos: [{ id, nombre }], promesa, clave }
@@ -138,8 +152,8 @@ const sinPesados = () => Boolean(cupo) && (cupo.pesadosDisponibles === false
   || (Number.isFinite(cupo.pesado?.usados) && cupo.pesado.usados >= cupo.pesado.limite));
 
 function itemsDelSelector() {
-  // Cada opción lleva una acción estable (no el id del modelo): si la lista se rearma con el menú
-  // abierto (llegaron los modelos de una clave), el foco sigue en la misma.
+  // Cada opción lleva una acción estable, con el id del modelo y no su lugar en la lista: si la lista
+  // se rearma con el menú abierto (llegaron los modelos de una clave), el foco sigue en la misma IA.
   const acciones = new Map();
   const sumar = (accion, item, que) => {
     acciones.set(accion, que);
@@ -150,9 +164,9 @@ function itemsDelSelector() {
   }, { id: 'auto' })];
   items.push({ titulo: t('selector.gratis') });
   const pesadosNo = sinPesados();
-  for (const [k, m] of estado.modelos.entries()) {
+  for (const m of estado.modelos) {
     const sinCupo = Boolean(m.pesado) && pesadosNo;
-    items.push(sumar(`casa:${k}`, {
+    items.push(sumar(`casa:${m.id}`, {
       texto: m.nombre, detalle: sinCupo ? t('selector.sinCupo') : m.para, color: colorDeEmpresa(m.empresa),
       marcado: estado.modelo === m.id, deshabilitado: sinCupo,
     }, { id: m.id }));
@@ -160,6 +174,7 @@ function itemsDelSelector() {
   items.push({ titulo: t('selector.conClave') });
   const claves = leerClaves();
   const conClave = proveedoresPropios().filter((p) => claves[p.id]);
+  const deAuto = claveDeAuto(claves);
   const rechazadas = conClave.filter((p) => propios.get(p.id)?.estado === 'clave');
   for (const p of conClave) {
     if (rechazadas.includes(p)) continue;
@@ -172,11 +187,11 @@ function itemsDelSelector() {
     const modelos = cargados?.estado === 'listo' && cargados.modelos.length
       ? cargados.modelos
       : [{ id: p.recomendado, nombre: p.recomendado }].filter((m) => typeof m.id === 'string' && m.id);
-    for (const [k, m] of modelos.entries()) {
+    for (const m of modelos) {
       const id = `${p.id}:${m.id}`;
-      const usaAuto = m.id === p.recomendado && estado.propiosParaCodigo.includes(p.id);
+      const usaAuto = m.id === p.recomendado && p.id === deAuto;
       const detalle = usaAuto ? t('selector.recomendado', p.nombre) : t('selector.deProveedor', p.nombre);
-      items.push(sumar(`propio:${p.id}:${k}`, {
+      items.push(sumar(`propio:${id}`, {
         texto: m.nombre, detalle, color: colorDeEmpresa(null), marcado: estado.modelo === id,
       }, { id, nombre: m.nombre }));
     }
@@ -349,11 +364,14 @@ export async function abrirComentario(origen, { tipo, arriba = false, derecha = 
     actualizar();
   });
   // El tope es de 1.000 letras, contadas como el servidor (un emoji es una), no en unidades de UTF-16.
-  area.addEventListener('input', () => {
+  // Mientras se compone con un IME no se toca: cortar ahí rompe lo que se está escribiendo.
+  const alEscribir = (ev) => {
     const letras = [...area.value];
-    if (letras.length > MAX_COMENTARIO) area.value = letras.slice(0, MAX_COMENTARIO).join('');
+    if (!ev.isComposing && letras.length > MAX_COMENTARIO) area.value = letras.slice(0, MAX_COMENTARIO).join('');
     actualizar();
-  });
+  };
+  area.addEventListener('input', alEscribir);
+  area.addEventListener('compositionend', alEscribir); // este evento no trae isComposing: corta
   actualizar();
   pad.append(opciones, area, privado, enviar);
 
@@ -619,9 +637,7 @@ function crearFilaDeClave(p, { abierta = false } = {}) {
   li.dataset.proveedor = p.id;
   const cab = el('div', 'prov-cab');
   const textos = el('div', 'prov-t');
-  const nombre = el('b', null, p.nombre);
-  if (estado.propiosParaCodigo.includes(p.id)) nombre.append(' ', el('span', 'prov-auto', t('claves.autoCodigo')));
-  textos.append(nombre);
+  textos.append(el('b', null, p.nombre));
   const detalle = el('small');
   detalle.append(p.desbloquea);
   if (typeof p.linkClave === 'string' && p.linkClave.startsWith('https://')) {
@@ -719,6 +735,21 @@ function repintarFila(id, { foco = null } = {}) {
   vieja.replaceWith(nueva);
   if (foco) nueva.querySelector(`[data-accion="${foco}"]`)?.focus({ preventScroll: true });
   pintarBorrarTodas();
+  pintarUsoDeAuto();
+}
+
+// La marca "Auto la usa en código", solo en la clave que Auto usaría, y lo que dice la introducción.
+// Se rehace al guardar o borrar: la marca puede pasar a otra fila.
+function pintarUsoDeAuto(raiz = panel) {
+  const deAuto = claveDeAuto();
+  for (const li of raiz.querySelectorAll('.prov')) {
+    const marca = li.dataset.proveedor === deAuto ? [' ', el('span', 'prov-auto', t('claves.autoCodigo'))] : [];
+    li.querySelector('.prov-t b').replaceChildren(nombreDeProveedor(li.dataset.proveedor), ...marca);
+  }
+  const intro = [t('claves.intro', estado.modelos.length)];
+  const nombres = estado.propiosParaCodigo.map((id) => nombreCorto(nombreDeProveedor(id)));
+  if (deAuto) intro.push(t('claves.introConMarca')); else if (nombres.length) intro.push(t('claves.introSinMarca', nombres));
+  raiz.querySelector('.intro-claves').textContent = intro.join(' ');
 }
 
 function pintarBorrarTodas() {
@@ -848,7 +879,7 @@ function borrarTodasLasClaves() {
 }
 
 function pintarModelos({ proveedor: abierto = null } = {}) {
-  const intro = el('p', 'tenue', t('claves.intro', estado.modelos.length));
+  const intro = el('p', 'tenue intro-claves');
   const nota = el('p', 'nota-datos');
   nota.insertAdjacentHTML('beforeend', icono('privacidad'));
   nota.append(el('span', null, t('claves.aviso')));
@@ -861,7 +892,11 @@ function pintarModelos({ proveedor: abierto = null } = {}) {
   todas.hidden = !tieneClaves();
   const pie = el('div', 'pie-claves');
   pie.append(todas);
-  return [intro, nota, lista, pie];
+  const partes = [intro, nota, lista, pie];
+  const raiz = document.createDocumentFragment();
+  raiz.append(...partes);
+  pintarUsoDeAuto(raiz);
+  return partes;
 }
 
 // ---- Atajos ----
@@ -1023,7 +1058,7 @@ function alTeclado(ev) {
 }
 
 export function iniciarDialogos() {
-  usarClaves(() => encabezado());
+  usarClaves(encabezadoPara);
   dialogo = $('ajustes');
   nav = $('ajustes-nav');
   panel = $('ajustes-panel');

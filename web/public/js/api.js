@@ -1,6 +1,7 @@
-// Llamadas a /api del Worker. Las claves propias se suman con usarClaves(): una función que devuelve
-// el valor de x-quantum-claves (base64 de JSON, ver claves.js) o null. Viajan solo a los pedidos que
-// las usan (chat y modelos-propios), nunca en la dirección, y no van si no hay ninguna.
+// Llamadas a /api del Worker. Las claves propias se suman con usarClaves(): una función que, para el
+// modelo de un mensaje ('auto' o un id), devuelve el valor de x-quantum-claves (base64 de JSON, ver
+// claves.js) con las que ese pedido puede usar, o null. Viajan solo a los pedidos que las usan (chat y
+// modelos-propios), nunca en la dirección.
 
 let obtenerClaves = () => null;
 
@@ -8,15 +9,11 @@ export function usarClaves(fn) {
   obtenerClaves = typeof fn === 'function' ? fn : () => null;
 }
 
-function conClaves(extra = {}, claves = undefined) {
-  const h = { ...extra };
-  let valor = claves;
-  if (valor === undefined) {
-    try { valor = obtenerClaves(); } catch { valor = null; }
-  }
-  if (valor) h['x-quantum-claves'] = valor;
-  return h;
+function clavesPara(modelo) {
+  try { return obtenerClaves(modelo); } catch { return null; }
 }
+
+const conClaves = (claves, extra = {}) => (claves ? { ...extra, 'x-quantum-claves': claves } : extra);
 
 async function leerJson(ruta) {
   const r = await fetch(ruta);
@@ -32,7 +29,7 @@ export const api = {
     if (Array.isArray(plugins) && plugins.length) cuerpo.plugins = plugins;
     return fetch('/api/chat', {
       method: 'POST',
-      headers: conClaves({ 'content-type': 'application/json' }),
+      headers: conClaves(clavesPara(modelo), { 'content-type': 'application/json' }),
       body: JSON.stringify(cuerpo),
       signal,
     });
@@ -44,7 +41,7 @@ export const api = {
   async modelosPropios(proveedor, claves, { signal } = {}) {
     let r;
     try {
-      r = await fetch(`/api/modelos-propios?proveedor=${encodeURIComponent(proveedor)}`, { headers: conClaves({}, claves), signal });
+      r = await fetch(`/api/modelos-propios?proveedor=${encodeURIComponent(proveedor)}`, { headers: conClaves(claves), signal });
     } catch {
       return { estado: 0, modelos: [] };
     }

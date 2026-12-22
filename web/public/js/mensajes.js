@@ -20,6 +20,9 @@ export const nombreDeProveedor = (id) => estado.proveedores.find((p) => p.id ===
 export function fichaDeModelo(id = '') {
   const m = estado.modelos.find((x) => x.id === id);
   if (m) return { nombre: m.nombre, color: colorDeEmpresa(m.empresa), proveedor: nombreDeProveedor(m.proveedor), casa: true };
+  // Una IA gratis que ya no está: la respuesta vieja sigue diciendo quién la hizo, con su color.
+  const r = estado.retirados.find((x) => x.id === id);
+  if (r) return { nombre: r.nombre, color: colorDeEmpresa(r.empresa), proveedor: r.proveedor, casa: true, retirada: true };
   const corte = id.indexOf(':');
   return {
     nombre: corte > 0 ? id.slice(corte + 1) : id,
@@ -415,6 +418,8 @@ export function contenidoPorque(m) {
     }
     tipos.append(li);
   }
+  // La lista de Auto de hoy no es la que usó una IA que ya no está: se muestra solo el tipo de pedido.
+  if (ficha.retirada) return [cabeza, tipos];
   const ids = [...(estado.cadenas?.[m.intencion] ?? [])];
   if (!ids.includes(m.modelo)) ids.unshift(m.modelo); // respondió una clave propia, que va primero
   const elegida = ids.indexOf(m.modelo);

@@ -17,7 +17,7 @@ const NUCLEO = Array.from({ length: 9 }, (_, k) => {
   return { x: Math.cos(a) * r, y, z: Math.sin(a) * r, neutron: k % 3 === 1 };
 });
 // Orden de los colores del anillo iridiscente del núcleo (índices de IA, se recortan a las que hay).
-const IRIDISCENCIA = [0, 2, 4, 7, 8, 6, 9, 0];
+const IRIDISCENCIA = [0, 6, 2, 5, 3, 4, 7, 0];
 
 const mcd = (a, b) => (b ? mcd(b, a % b) : a);
 

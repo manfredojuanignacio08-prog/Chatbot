@@ -138,7 +138,7 @@ export const TEXTOS = {
     agregarDetalle: (nombres, mas) => (mas > 0 ? `${nombres.join(', ')} y ${mas} más` : nombres.join(', ')),
     // Debajo de cada modelo de una clave propia: de qué proveedor es.
     deProveedor: (proveedor) => `${proveedor} · tu clave`,
-    // Solo en las claves que Auto prueba primero en los pedidos de código (propiosParaCodigo de /api/modelos).
+    // Solo en la clave que Auto prueba primero en los pedidos de código (una sola, ver claveDeAuto en dialogos.js).
     recomendado: (proveedor) => `${proveedor} · tu clave · el que usa Auto en código`,
     revisar: (proveedor) => `Revisar tu clave de ${proveedor}`,
     cargando: 'Cargando tus modelos…',
@@ -203,10 +203,12 @@ export const TEXTOS = {
   },
   // Configuración > Modelos y claves.
   claves: {
-    intro: (n) => `${n > 0 ? `Las ${n} IAs gratis` : 'Las IAs gratis'} andan sin clave. Si tenés una clave propia, gratis o paga, agregala acá y elegí sus modelos en el selector. En los pedidos de código, Auto prueba primero una clave marcada «Auto la usa en código», si tenés alguna.`,
+    intro: (n) => `${n > 0 ? `Las ${n} IAs gratis` : 'Las IAs gratis'} andan sin clave. Si tenés una clave propia, gratis o paga, agregala acá y elegí sus modelos en el selector.`,
+    introConMarca: 'En los pedidos de código, Auto prueba primero tu clave marcada «Auto la usa en código».',
+    introSinMarca: (nombres) => `Auto usa una clave propia solo en los pedidos de código, y solo si es de ${unirConO(nombres)}.`,
     autoCodigo: 'Auto la usa en código',
     sinLista: 'No pude traer la lista de proveedores. Probá de nuevo en un rato.',
-    aviso: 'Tus claves se guardan solo en este navegador. Viajan cifradas a Quantum en cada pedido y no se guardan en ningún otro lado.',
+    aviso: 'Tus claves se guardan solo en este navegador. A Quantum viajan cifradas, solo las que cada pedido puede usar, y no se guardan en ningún otro lado.',
     lista: 'Proveedores con clave propia',
     agregar: 'Agregar clave',
     cambiar: 'Cambiar',

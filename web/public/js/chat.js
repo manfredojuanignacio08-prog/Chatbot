@@ -620,6 +620,17 @@ async function regenerar(chat, m, { modelo, origen }) {
   }
 }
 
+// Reintentar vuelve a pedir la misma IA. Si es una gratis que ya no está, prueba con Auto y lo avisa.
+function reintentar(chat, m) {
+  const modelo = m.pedido || chat.modelo || 'auto';
+  if (estado.retirados.some((x) => x.id === modelo)) {
+    aviso(t('selector.yaNoEsta'));
+    regenerar(chat, m, { modelo: 'auto', origen: 'auto' });
+    return;
+  }
+  regenerar(chat, m, { modelo, origen: m.origen || 'auto' });
+}
+
 // ---- comparar ----
 
 // Dos IAs más para comparar: de la cadena de Auto de esa intención, sin la que respondió ni las
@@ -1018,7 +1029,7 @@ function alTocarHilo(ev) {
     case 'voz': leerEnVoz(m); break;
     case 'bien': case 'mal': valorar(chat, m, accion); break;
     case 'reintentar-con': case 'otro': menuReintentar(b, chat, m); break;
-    case 'reintentar': regenerar(chat, m, { modelo: m.pedido || chat.modelo || 'auto', origen: m.origen || 'auto' }); break;
+    case 'reintentar': reintentar(chat, m); break;
     case 'comparar': comparar(chat, m); break;
     case 'quedarme': quedarme(chat, m, b.dataset.col); break;
     case 'mas': menuMas(b, chat, m); break;

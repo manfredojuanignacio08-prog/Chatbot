@@ -7,7 +7,7 @@
 // Eventos que manda en window: quantum:ruta { nombre: 'inicio' } | { nombre: 'chat', id } |
 // { nombre: 'pagina', pagina, id? }, quantum:vista { vista } (ya aplicada en <div class="app"
 // data-vista>) y quantum:modelos (llegó /api/modelos: estado.modelos, estado.ias,
-// estado.proveedores y estado.cadenas ya están).
+// estado.proveedores, estado.retirados y estado.cadenas ya están).
 import { t, TEXTOS, ES_MAC, aplicarTextos } from './textos.js';
 import { icono, ponerIconos } from './marca.js';
 import { iniciarLuz, ambiente, alCambiarMovimiento } from './luz.js';
@@ -36,8 +36,9 @@ export const colorDeEmpresa = (empresa) => COLOR_EMPRESA[empresa] || '--ia-propi
 export const estado = {
   modelos: [], // tal como llegan de /api/modelos
   proveedores: [], // de /api/modelos: [{ id, nombre, casa, ... }]
+  retirados: [], // de /api/modelos: IAs gratis que ya no están, para nombrar respuestas viejas
   cadenas: {}, // de /api/modelos: las listas de Auto por intención { codigo: [ids], razonar: [...], charla: [...] }
-  propiosParaCodigo: [], // de /api/modelos: los proveedores cuya clave propia Auto prueba primero en código
+  propiosParaCodigo: [], // de /api/modelos: los proveedores cuya clave propia Auto prueba primero en código, en orden: usa una sola
   ias: [], // [{ id, nombre, para, empresa, color }], en el mismo orden que los electrones
   elegida: -1, // índice en ias, -1 = Auto
   modelo: 'auto', // id del modelo elegido o 'auto'
@@ -486,6 +487,7 @@ async function iniciarIAs() {
   if (!datos) aviso(t('avisos.sinModelos'));
   estado.modelos = Array.isArray(datos?.modelos) ? datos.modelos : [];
   estado.proveedores = Array.isArray(datos?.proveedores) ? datos.proveedores : [];
+  estado.retirados = Array.isArray(datos?.retirados) ? datos.retirados : [];
   estado.cadenas = datos?.cadenas && typeof datos.cadenas === 'object' ? datos.cadenas : {};
   estado.propiosParaCodigo = Array.isArray(datos?.propiosParaCodigo)
     ? datos.propiosParaCodigo.filter((id) => typeof id === 'string') : [];
