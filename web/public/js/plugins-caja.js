@@ -68,7 +68,7 @@ function pintarPastillas() {
   juntas.textContent = t('plugins.caja.cuantos', lista.length);
   juntas.setAttribute('aria-label', t('plugins.caja.cuantosDetalle', lista.map((p) => p.nombre)));
   for (const vieja of cont.querySelectorAll('.pastilla')) vieja.remove();
-  cont.append(...lista.map((p) => {
+  juntas.before(...lista.map((p) => {
     const s = el('span', antes.has(p.id) ? 'pastilla' : 'pastilla entra');
     s.dataset.id = p.id;
     s.title = p.nombre;
