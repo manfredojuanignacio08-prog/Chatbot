@@ -6,6 +6,12 @@
 export const ES_MAC = typeof navigator !== 'undefined'
   && /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || '');
 const mod = () => (ES_MAC ? '⌘' : 'Ctrl');
+// "a, b o c" ("u" delante de una palabra que empieza con o).
+const unirConO = (lista) => {
+  if (lista.length < 2) return lista.join('');
+  const ultimo = lista.at(-1);
+  return `${lista.slice(0, -1).join(', ')} ${/^h?o/i.test(ultimo) ? 'u' : 'o'} ${ultimo}`;
+};
 
 // "Uno", "Uno y Dos", "Uno, Dos y Tres"
 const enLista = (nombres) => (nombres.length < 2 ? nombres.join('') : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}`);
@@ -73,7 +79,7 @@ export const TEXTOS = {
   inicio: {
     titulo: 'Contame qué tenés que resolver',
     leyenda: (n) => (n > 0
-      ? `Auto elige entre ${n} IAs gratis y te dice por qué.`
+      ? `Tenés ${n} IAs gratis. Auto elige por vos y te dice por qué.`
       : 'Auto elige la mejor IA gratis para cada cosa y te dice por qué.'),
     atomo: 'Las IAs disponibles hoy, en órbita alrededor de Quantum. Arrastralo para girarlo y tocá una para elegirla.',
     sugerencias: 'Sugerencias',
@@ -81,6 +87,25 @@ export const TEXTOS = {
     pieLegal: 'Quantum puede equivocarse: revisá lo importante.',
     terminos: 'Términos',
     privacidad: 'Privacidad',
+  },
+  // La Bienvenida (Tarea 17): el diálogo de la primera vez. Los links van en medio de la frase:
+  // "Tengo 18 años o más, y leí y acepto los <Términos> y la <Política>."
+  bienvenida: {
+    titulo: 'Te damos la bienvenida a Quantum',
+    resumen: 'Un chat que elige una IA gratis para cada cosa que necesitás.',
+    autoTitulo: 'Auto elige por vos.',
+    auto: 'Prueba entre varias IAs gratis y te dice por qué usó cada una.',
+    chatsTitulo: 'Tus chats quedan en tu navegador.',
+    chats: 'Para responderte, cada mensaje pasa por Quantum y llega a una o más empresas de IA. No hace falta cuenta.',
+    sumarTitulo: 'Sumá lo tuyo.',
+    sumar: 'Tus claves de IA, gratis o pagas, y plugins.',
+    acepto: 'Tengo 18 años o más, y leí y acepto los',
+    terminos: 'Términos y condiciones',
+    y: 'y la',
+    privacidad: 'Política de privacidad',
+    pestana: 'Se abren en otra pestaña: podés leerlos y volver acá.',
+    empezar: 'Empezar',
+    listo: 'Listo: escribí lo que necesitás',
   },
   // Cada sugerencia: [ícono, etiqueta, texto que se pone en la caja]
   sugerencias: [
@@ -110,14 +135,18 @@ export const TEXTOS = {
     autoDetalle: 'Elige la mejor IA para cada tarea y te dice por qué',
     gratis: 'Gratis, sin clave',
     conClave: 'Con tu clave',
-    sinCupo: 'Sin cupo hoy',
     agregar: 'Agregá tu clave',
     // "OpenAI, Anthropic, Google y 16 más"
     agregarDetalle: (nombres, mas) => (mas > 0 ? `${nombres.join(', ')} y ${mas} más` : nombres.join(', ')),
     // Debajo de cada modelo de una clave propia: de qué proveedor es.
     deProveedor: (proveedor) => `${proveedor} · tu clave`,
-    recomendado: (proveedor) => `${proveedor} · tu clave · el que usa Auto`,
+    // Solo en la clave que Auto prueba primero en los pedidos de código (una sola, ver claveDeAuto en dialogos.js).
+    recomendado: (proveedor) => `${proveedor} · tu clave · el que usa Auto en código`,
     revisar: (proveedor) => `Revisar tu clave de ${proveedor}`,
+    cargando: 'Cargando tus modelos…',
+    // Al abrir un chat cuya IA ya no se puede usar: la caja queda en Auto.
+    sinSuClave: (proveedor) => `Este chat usaba tu clave de ${proveedor}: sin ella, responde Auto`,
+    yaNoEsta: 'La IA de este chat ya no está disponible: responde Auto',
     noAcepto: 'No aceptó la clave',
   },
   // El botón de abajo en la barra: el anillo con el cupo del día y el menú de la persona.
@@ -176,9 +205,12 @@ export const TEXTOS = {
   },
   // Configuración > Modelos y claves.
   claves: {
-    intro: (n) => `${n > 0 ? `Las ${n} IAs gratis` : 'Las IAs gratis'} andan sin clave. Si tenés una clave propia, gratis o paga, agregala acá: elegís sus modelos en el selector y, en los pedidos de código, Auto la prueba primero.`,
+    intro: (n) => `${n > 0 ? `Las ${n} IAs gratis` : 'Las IAs gratis'} andan sin clave. Si tenés una clave propia, gratis o paga, agregala acá y elegí sus modelos en el selector.`,
+    introConMarca: 'En los pedidos de código, Auto prueba primero tu clave marcada «Auto la usa en código».',
+    introSinMarca: (nombres) => `Auto usa una clave propia solo en los pedidos de código, y solo si es de ${unirConO(nombres)}.`,
+    autoCodigo: 'Auto la usa en código',
     sinLista: 'No pude traer la lista de proveedores. Probá de nuevo en un rato.',
-    aviso: 'Tus claves se guardan solo en este navegador. Viajan cifradas a Quantum en cada pedido y no se guardan en ningún otro lado.',
+    aviso: 'Tus claves se guardan solo en este navegador. Cada una viaja cifrada a Quantum cuando elegís uno de sus modelos y para pedir la lista de esos modelos. La que usa Auto va con cada mensaje que mandás con Auto. No se guardan en ningún otro lado.',
     lista: 'Proveedores con clave propia',
     agregar: 'Agregar clave',
     cambiar: 'Cambiar',
@@ -248,7 +280,7 @@ export const TEXTOS = {
       cuando: 'En preparación · diciembre de 2026',
       puntos: [
         'Una app nueva, hecha desde cero para celular y compu, con modo claro y oscuro.',
-        'Auto elige la IA gratis que mejor va con cada pedido, entre las de Groq, Google y Cloudflare, y te dice por qué.',
+        'IAs gratis que funcionan en Groq y en Cloudflare. Auto elige por vos y te dice por qué, o elegís una a mano.',
         'Respuestas en vivo, con Detener, Reintentar con otra IA y Comparar dos respuestas más lado a lado.',
         'Editá tus mensajes y recorré sus versiones; ramificá, anclá, archivá o eliminá con Deshacer.',
         'El código largo se abre como artefacto en un panel, para copiarlo o descargarlo.',
@@ -323,6 +355,8 @@ export const TEXTOS = {
     tiempo: (segundos) => `${segundos} s`,
     tuClave: 'tu clave',
     noDeshacer: 'No se pudo deshacer',
+    // Las imágenes de otros sitios se muestran como link; este es el texto si no traen descripción.
+    verImagen: 'Ver la imagen',
   },
   mensaje: {
     editar: 'Editar',
@@ -357,7 +391,8 @@ export const TEXTOS = {
     fallo: 'no respondió o no tenía cupo',
     respaldo: 'de respaldo si la anterior falla o se queda sin cupo',
     conClave: 'con tu clave',
-    clave: 'Si agregás una clave propia, Auto la prueba primero.',
+    // Solo en las respuestas de código: con las demás intenciones Auto no usa claves propias.
+    clave: (proveedores) => `En los pedidos de código, Auto prueba primero tu clave de ${unirConO(proveedores)}, si tenés una.`,
     manualTitulo: 'La elegiste vos',
     manual: (nombre) => `Elegiste ${nombre} en el selector. Volvé a Auto para que Quantum elija por vos.`,
     reintentoTitulo: 'Pediste reintentar',
@@ -381,6 +416,23 @@ export const TEXTOS = {
     agregarClave: 'Agregá tu clave',
     tusClaves: 'Tus claves',
     sinConfiguracion: 'Todavía no se pueden cargar claves en esta versión.',
+  },
+  // Las IAs gratis sin lugar: hoy (se terminó lo del día) o ahora (muchas personas a la vez).
+  capacidad: {
+    autoHoy: 'Por hoy se llenaron las IAs gratis que usa Auto.',
+    autoAhora: 'Las IAs gratis que usa Auto están llenas en este momento.',
+    unaHoy: (nombre) => `Por hoy, ${nombre} ya no tiene lugar gratis.`,
+    unaAhora: (nombre) => `${nombre} está sin lugar gratis en este momento.`,
+    compartida: 'Su capacidad es una sola para todas las personas que usan Quantum. No es por algo que hiciste, y este mensaje no se descontó de tu cupo.',
+    compartidaUna: 'Su capacidad es una sola para todas las personas que usan Quantum. No es por algo que hiciste, y este mensaje no se descontó de tu cupo. Podés probar con otra IA.',
+    renueva: (hora) => `Vuelve a haber lugar a las ${hora}, o antes.`,
+    enUnRato: 'Probá de nuevo en un rato.',
+    propia: 'Con tu propia clave podés seguir ahora.',
+  },
+  // Una IA gratis elegida a mano que su empresa sacó o pasó a un plan pago.
+  retirada: {
+    titulo: (nombre) => `${nombre} ya no está disponible gratis.`,
+    detalle: 'La retiraron o la pasaron a un plan pago. No es por algo que hiciste, y este mensaje no se descontó de tu cupo. Podés probar con otra IA.',
   },
   codigo: {
     copiar: 'Copiar',

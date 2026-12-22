@@ -6,10 +6,6 @@ const propio = (nombre, base, linkClave, desbloquea, recomendado, tipo = 'openai
 
 export const PROVEEDORES = {
   groq: { nombre: 'Groq', tipo: 'openai', base: 'https://api.groq.com/openai/v1', casa: true, secreto: 'GROQ_API_KEY' },
-  gemini: {
-    nombre: 'Gemini', tipo: 'openai', base: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    casa: true, secreto: 'GEMINI_API_KEY',
-  },
   cloudflare: { nombre: 'Cloudflare Workers AI', tipo: 'workers-ai', casa: true },
 
   openai: propio('OpenAI', 'https://api.openai.com/v1', 'https://platform.openai.com/api-keys',
@@ -55,38 +51,62 @@ export const PROVEEDORES = {
 const T = ['texto'];
 const TI = ['texto', 'imagen'];
 const modelo = (proveedor, id, nombre, empresa, para, acepta, neuronas = 0) => ({
-  id: `${proveedor}:${id}`, proveedor, modelo: id, nombre, empresa, para, acepta, pesado: neuronas >= 250, neuronas,
+  id: `${proveedor}:${id}`, proveedor, modelo: id, nombre, empresa, para, acepta, neuronas,
 });
+
+// Las IAs gratis. Solo van modelos que andan en los planes gratis de Groq y de Cloudflare (revisado el
+// 2026-12-22: Cloudflare retiró Kimi K2.6 y K2.7 Code, y DeepSeek V4.1 Flash y GLM 5.3 piden el plan pago).
+// neuronas: lo que se reserva por mensaje del presupuesto de Workers AI, que es uno solo para todas las
+// personas. Es una estimación para 1.500 tokens de entrada y 700 de salida, con los precios de ese día:
+// https://developers.cloudflare.com/workers-ai/platform/pricing/ (lo que piensa un modelo cuenta como salida).
 
 export const CATALOGO = [
   modelo('groq', 'openai/gpt-oss-20b', 'GPT-OSS 20B', 'OpenAI', 'Respuestas rápidas del día a día', T),
   modelo('groq', 'openai/gpt-oss-120b', 'GPT-OSS 120B', 'OpenAI', 'Pensar más: análisis, planes, código', T),
   modelo('groq', 'qwen/qwen3.8-27b', 'Qwen 3.8', 'Alibaba', 'Texto e imágenes', TI),
-  modelo('gemini', 'gemini-3.8-flash', 'Gemini 3.8 Flash', 'Google', 'Textos largos, PDF e imágenes', TI),
-  modelo('gemini', 'gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 'Google', 'Lo más liviano de Google', TI),
-  modelo('cloudflare', '@cf/deepseek-ai/deepseek-v4.1-flash-1017', 'DeepSeek V4.1 Flash', 'DeepSeek', 'Razonar y programar', TI, 120),
-  modelo('cloudflare', '@cf/mistralai/mistral-small-3.1-24b-instruct', 'Mistral Small 3.1', 'Mistral', 'Europeo, prolijo para escribir', TI, 85),
-  modelo('cloudflare', '@cf/meta/llama-4-scout-17b-16e-instruct', 'Llama 4 Scout', 'Meta', 'Meta, texto e imágenes', TI, 90),
-  modelo('cloudflare', '@cf/google/gemma-4-26b-a4b-it', 'Gemma 4', 'Google', 'Google abierto, liviano', TI, 35),
-  modelo('cloudflare', '@cf/moonshotai/kimi-k2.7-code', 'Kimi K2.7 Code', 'Moonshot', 'Programar a fondo', TI, 390),
-  modelo('cloudflare', '@cf/moonshotai/kimi-k2.6', 'Kimi K2.6', 'Moonshot', 'Tareas largas y complejas', TI, 390),
-  modelo('cloudflare', '@cf/zai-org/glm-5.3', 'GLM 5.3', 'Z.ai', 'Código y agentes', T, 470),
+  modelo('cloudflare', '@cf/google/gemma-4-26b-a4b-it', 'Gemma 4', 'Google', 'Google abierto, liviano', TI, 33),
+  modelo('cloudflare', '@cf/mistralai/mistral-small-3.1-24b-instruct', 'Mistral Small 3.1', 'Mistral', 'Europeo, prolijo para escribir', TI, 84),
+  modelo('cloudflare', '@cf/meta/llama-4-scout-17b-16e-instruct', 'Llama 4 Scout', 'Meta', 'Meta, texto e imágenes', TI, 91),
+  modelo('cloudflare', '@cf/zai-org/glm-4.7-flash', 'GLM 4.7 Flash', 'Z.ai', 'Rápido, en muchos idiomas', T, 34),
+];
+
+// Los GPT-OSS andan en Groq y, si ahí no hay lugar o falla, los mismos modelos en Cloudflare. No son IAs
+// aparte: la respuesta lleva el mismo id y dice dónde anduvo (x-quantum-proveedor, chat.js).
+export const RESPALDOS = {
+  'groq:openai/gpt-oss-20b': { proveedor: 'cloudflare', modelo: '@cf/openai/gpt-oss-20b', neuronas: 47 },
+  'groq:openai/gpt-oss-120b': { proveedor: 'cloudflare', modelo: '@cf/openai/gpt-oss-120b', neuronas: 96 },
+};
+
+// IAs gratis que ya no están. No se pueden pedir: quedan solo para que las respuestas viejas, guardadas
+// en el navegador de cada persona, sigan mostrando su nombre y su color. proveedor: quién las respondía.
+export const RETIRADOS = [
+  { id: 'gemini:gemini-3.8-flash', nombre: 'Gemini 3.8 Flash', empresa: 'Google', proveedor: 'Google' },
+  { id: 'gemini:gemini-3.5-flash-lite', nombre: 'Gemini 3.5 Flash-Lite', empresa: 'Google', proveedor: 'Google' },
+  { id: 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017', nombre: 'DeepSeek V4.1 Flash', empresa: 'DeepSeek', proveedor: 'Cloudflare Workers AI' },
+  { id: 'cloudflare:@cf/moonshotai/kimi-k2.7-code', nombre: 'Kimi K2.7 Code', empresa: 'Moonshot', proveedor: 'Cloudflare Workers AI' },
+  { id: 'cloudflare:@cf/moonshotai/kimi-k2.6', nombre: 'Kimi K2.6', empresa: 'Moonshot', proveedor: 'Cloudflare Workers AI' },
+  { id: 'cloudflare:@cf/zai-org/glm-5.3', nombre: 'GLM 5.3', empresa: 'Z.ai', proveedor: 'Cloudflare Workers AI' },
 ];
 
 // Las cadenas de Auto: los modelos de la casa que prueba, en orden, para cada intención.
 // armarCadena (auto.js) las usa y GET /api/modelos las publica para el "por qué" y para comparar.
-// Un modelo pesado se saltea si ya no quedan pesados; con clave propia, en código va primero la propia.
+// Cada una empieza por un modelo distinto de Groq, que limita cada modelo por separado, y termina en
+// Cloudflare, por si falla Groq o el pedido es más largo de lo que acepta. Con clave propia, en código va
+// primero la propia. Los respaldos (RESPALDOS) no se listan: son la misma IA.
 export const CADENAS_AUTO = {
-  codigo: [
-    'cloudflare:@cf/moonshotai/kimi-k2.7-code', 'groq:openai/gpt-oss-120b', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017',
-  ],
-  razonar: ['groq:openai/gpt-oss-120b', 'gemini:gemini-3.8-flash', 'cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1017'],
-  charla: ['groq:openai/gpt-oss-20b', 'gemini:gemini-3.5-flash-lite', 'cloudflare:@cf/google/gemma-4-26b-a4b-it'],
+  codigo: ['groq:qwen/qwen3.8-27b', 'groq:openai/gpt-oss-120b', 'cloudflare:@cf/zai-org/glm-4.7-flash'],
+  razonar: ['groq:openai/gpt-oss-120b', 'groq:qwen/qwen3.8-27b', 'cloudflare:@cf/zai-org/glm-4.7-flash'],
+  charla: ['groq:openai/gpt-oss-20b', 'cloudflare:@cf/google/gemma-4-26b-a4b-it', 'cloudflare:@cf/zai-org/glm-4.7-flash'],
 };
+
+// Las claves propias que Auto prueba primero, y solo en los pedidos de código: la primera de esta lista
+// que la persona tenga (armarCadena, auto.js). GET /api/modelos la publica para que la interfaz no
+// prometa más de lo que hace.
+export const PROPIOS_PARA_CODIGO = ['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter'];
 
 // Para GET /api/modelos: nunca expone el nombre del secreto.
 export function catalogoPublico() {
   const proveedores = Object.entries(PROVEEDORES).map(([id, { secreto, ...resto }]) => ({ id, ...resto }));
   const cadenas = Object.fromEntries(Object.entries(CADENAS_AUTO).map(([intencion, ids]) => [intencion, [...ids]]));
-  return { proveedores, modelos: CATALOGO, cadenas };
+  return { proveedores, modelos: CATALOGO, retirados: RETIRADOS, cadenas, propiosParaCodigo: [...PROPIOS_PARA_CODIGO] };
 }

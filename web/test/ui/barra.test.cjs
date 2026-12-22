@@ -10,12 +10,10 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 const { iniciarServidor } = require('./servidor.cjs');
-
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-  + "font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const { nuevoContexto } = require('./ayudas.cjs');
 
 const GPT20 = 'groq:openai/gpt-oss-20b';
-const CUPO = { mensaje: { usados: 3, limite: 40 }, pesado: { usados: 0, limite: 5 }, pesadosDisponibles: true };
+const CUPO = { mensaje: { usados: 3, limite: 40 } };
 
 let servidor;
 let navegador;
@@ -59,7 +57,7 @@ const proyecto = (id, nombre, extra = {}) => ({ id, nombre, instrucciones: '', c
 async function abrirApp(fn, {
   ancho = 1280, alto = 860, reducido = true, contexto: opciones = {}, antes, datos, tema,
 } = {}) {
-  const contexto = await navegador.newContext({
+  const contexto = await nuevoContexto(navegador, {
     viewport: { width: ancho, height: alto }, deviceScaleFactor: 1, reducedMotion: reducido ? 'reduce' : 'no-preference',
     ...(tema ? { colorScheme: tema } : {}), ...opciones,
   });
@@ -71,10 +69,6 @@ async function abrirApp(fn, {
     pagina.on('pageerror', (err) => errores.push(err.message));
     await pagina.route('**/api/modelos', (ruta) => ruta.fulfill({ json: CATALOGO }));
     await pagina.route('**/api/cupo', (ruta) => ruta.fulfill({ json: CUPO }));
-    await pagina.route((url) => url.pathname === '/', async (ruta) => {
-      const respuesta = await ruta.fetch();
-      await ruta.fulfill({ response: respuesta, headers: { ...respuesta.headers(), 'content-security-policy': CSP } });
-    });
     if (antes) await antes(pagina);
     await pagina.goto(servidor.url + '/');
     await listo(pagina);
@@ -452,10 +446,17 @@ test('la paleta encuentra un chat y lo abre con Enter; flechas y Escape', async 
     // Busca por título y por el texto de los mensajes.
     await pagina.keyboard.press('Control+k');
     await campo.fill('masa casera');
+    // La lista sin texto también tiene "Receta de empanadas": se espera a que la búsqueda la repinte.
+    await paleta.getByRole('option', { name: /Plan de estudio/ }).waitFor({ state: 'detached' });
     await paleta.getByRole('option', { name: /Receta de empanadas/ }).waitFor();
-    assert.equal(await paleta.getByRole('option', { name: /Plan de estudio/ }).count(), 0);
+    // La receta ya estaba en la lista sin filtrar: se espera a que el filtro saque al otro chat.
+    await paleta.getByRole('option', { name: /Plan de estudio/ }).waitFor({ state: 'detached' });
     await campo.fill('empanadas');
     await paleta.getByRole('option', { name: /Receta de empanadas/ }).waitFor();
+    await pagina.waitForFunction(() => {
+      const c = document.querySelector('#p-busca');
+      return /Receta de empanadas/.test(document.getElementById(c.getAttribute('aria-activedescendant'))?.textContent ?? '');
+    });
     assert.match(await activa(), /Receta de empanadas/);
     await pagina.keyboard.press('Enter');
     await pagina.waitForFunction(() => location.hash === '#/chat/e');

@@ -9,10 +9,10 @@
 // Las claves nunca se escriben en la página: solo viven en el campo de contraseña mientras se pegan.
 import { t, TEXTOS } from './textos.js';
 import { icono } from './marca.js';
-import { abrirFormulario, abrirMenu, aviso } from './flotantes.js';
+import { abrirFormulario, abrirMenu, aviso, cambiarOpciones, soltarPopover } from './flotantes.js';
 import { api, usarClaves } from './api.js';
 import {
-  borrarClave, borrarTodas, encabezado, guardarClave, leerClaves, MAX_CLAVE, tieneClaves,
+  borrarClave, borrarTodas, CLAVE, encabezado, guardarClave, leerClaves, MAX_CLAVE, tieneClaves,
 } from './claves.js';
 import {
   mandarConEnter, ponerMandarConEnter, ponerVistaAlAbrir, ponerVoz, vistaAlAbrir, VISTAS_AL_ABRIR, vocesEnEspanol, vozElegida,
@@ -20,14 +20,15 @@ import {
 import { almacenDeLaApp } from './almacen.js';
 // app.js, chat.js y paginas.js también importan de este módulo: lo de ellos se usa solo adentro de
 // funciones, después del arranque.
-import { colorDeEmpresa, elegirModelo, estado, irA, ponerProyectoNuevo, ponerTema, ponerVista } from './app.js';
+import { colorDeEmpresa, elegirModelo, esRetirada, estado, irA, ponerProyectoNuevo, ponerTema, ponerVista } from './app.js';
 import { cambiarChat, chatActual, detenerTodo } from './chat.js';
 import { exportarTodo, importarTodo, verArchivados } from './paginas.js';
 import { sumarALaPaleta } from './paleta.js';
 import { recargarPlugins } from './plugins.js';
 
 const POCOS = 5; // con 5 mensajes o menos (35 de 40 usados) el anillo se resalta
-const MS_ESPERA_MODELOS = 2500; // lo que espera el selector a los modelos de las claves antes de abrirse
+const MAX_COMENTARIO = 1000; // letras, como src/comentarios.js
+const ESPERA_LISTA = 1500; // ms que un mensaje en Auto espera /api/modelos, solo si hay claves guardadas
 const DETALLE_PROVEEDORES = 4; // "OpenAI, Anthropic, Google, xAI y 15 más"
 
 const $ = (id) => document.getElementById(id);
@@ -55,21 +56,51 @@ const proveedor = (id) => estado.proveedores.find((p) => p.id === id);
 const nombreDeProveedor = (id) => proveedor(id)?.nombre ?? id;
 const nombreCorto = (nombre) => String(nombre).replace(/\s*\(.*\)\s*$/, '');
 
+// La única clave propia que usa Auto: la primera que haya según el orden del Worker, y solo en los
+// pedidos de código (armarCadena, src/auto.js). null: no hay ninguna que pueda usar.
+function claveDeAuto(claves = leerClaves()) {
+  return estado.propiosParaCodigo.find((id) => claves[id]) ?? null;
+}
+
+// Espera a que llegue (o falle) /api/modelos, pero poco: si tarda o tocan Detener, se sigue sin ella.
+function esperarLista(signal) {
+  if (estado.listaLista || signal?.aborted) return Promise.resolve();
+  return new Promise((seguir) => {
+    const escuchas = new AbortController();
+    const listo = () => { escuchas.abort(); clearTimeout(reloj); seguir(); };
+    const reloj = setTimeout(listo, ESPERA_LISTA);
+    window.addEventListener('quantum:modelos', listo, { signal: escuchas.signal });
+    signal?.addEventListener('abort', listo, { signal: escuchas.signal });
+  });
+}
+
+// El encabezado con las claves que un pedido puede usar: con Auto, la de Auto (hace falta la lista para
+// saber cuál es: si no llega, ninguna); con un modelo de una clave propia, la suya; con una IA de la
+// casa, ninguna.
+async function encabezadoPara(modelo, signal) {
+  if (modelo === 'auto' && tieneClaves()) await esperarLista(signal);
+  const claves = leerClaves();
+  const id = modelo === 'auto' ? claveDeAuto(claves) : String(modelo).slice(0, Math.max(0, String(modelo).indexOf(':')));
+  return id && Object.hasOwn(claves, id) ? encabezado({ [id]: claves[id] }) : null;
+}
+
 // ---- modelos de las claves propias ----
 
-// proveedor -> { estado: 'cargando' | 'listo' | 'clave' | 'error', modelos: [{ id, nombre }], promesa }
+// proveedor -> { estado: 'cargando' | 'listo' | 'clave' | 'error', modelos: [{ id, nombre }], promesa, clave }
+// (clave: con cuál se pidió, solo en memoria, para saber si cambió).
 const propios = new Map();
 
-// Pide (una vez por clave guardada) los modelos de un proveedor, con solo su clave en el encabezado.
-function cargarPropios(id, { forzar = false } = {}) {
+// Pide los modelos de un proveedor, con solo su clave en el encabezado: una vez por clave. Si falló
+// por la red o el proveedor, se vuelve a pedir la próxima vez; si no aceptó la clave, hasta que cambie.
+function cargarPropios(id) {
   const clave = leerClaves()[id];
   if (!clave) {
     propios.delete(id);
     return Promise.resolve(null);
   }
   const previa = propios.get(id);
-  if (previa && !forzar) return previa.promesa;
-  const entrada = { estado: 'cargando', modelos: [] };
+  if (previa && previa.clave === clave && previa.estado !== 'error') return previa.promesa;
+  const entrada = { estado: 'cargando', modelos: [], clave };
   entrada.promesa = api.modelosPropios(id, encabezado({ [id]: clave })).then(({ estado: http, modelos }) => {
     if (propios.get(id) === entrada) {
       entrada.estado = http === 200 ? 'listo' : http === 401 || http === 403 ? 'clave' : 'error';
@@ -98,6 +129,33 @@ export function ponerModelo(id, opciones = {}) {
   elegirModelo(id, { ...opciones, nombre: opciones.nombre || nombreDePropio(id) });
 }
 
+// Si la IA guardada en un chat todavía se puede usar. null: no se sabe (la lista de /api/modelos
+// todavía no llegó). Una de la casa tiene que estar en el catálogo; una propia, tener su clave.
+function modeloUsable(id) {
+  if (!id || id === 'auto') return true;
+  if (esRetirada(id)) return false;
+  if (!estado.proveedores.length) return null;
+  if (estado.modelos.some((m) => m.id === id)) return true;
+  const corte = id.indexOf(':');
+  const p = corte > 0 ? proveedor(id.slice(0, corte)) : null;
+  return Boolean(p && p.casa === false && leerClaves()[p.id]);
+}
+
+// Pone en la caja la IA de un chat que se abre. Si ya no se puede usar, la caja queda en Auto y se
+// avisa; el chat la conserva hasta que la persona mande o elija otra (si vuelve la clave, vuelve).
+export function ponerModeloDelChat(id, { avisar = true } = {}) {
+  const usable = modeloUsable(id);
+  if (usable !== false) {
+    ponerModelo(id || 'auto', { avisar: false, animar: false });
+    return;
+  }
+  ponerModelo('auto', { avisar: false, animar: false });
+  if (!avisar) return;
+  const corte = id.indexOf(':');
+  const p = proveedor(id.slice(0, corte));
+  aviso(p && p.casa === false ? t('selector.sinSuClave', p.nombre) : t('selector.yaNoEsta'));
+}
+
 // La elegida en el selector: se ve en la caja y queda guardada en el chat que se ve.
 function elegir(id, { nombre = '' } = {}) {
   ponerModelo(id, { nombre });
@@ -107,81 +165,88 @@ function elegir(id, { nombre = '' } = {}) {
 
 // ---- selector de IA ----
 
-const sinPesados = () => Boolean(cupo) && (cupo.pesadosDisponibles === false
-  || (Number.isFinite(cupo.pesado?.usados) && cupo.pesado.usados >= cupo.pesado.limite));
-
 function itemsDelSelector() {
+  // Cada opción lleva una acción estable, con el id del modelo y no su lugar en la lista: si la lista
+  // se rearma con el menú abierto (llegaron los modelos de una clave), el foco sigue en la misma IA.
   const acciones = new Map();
-  const sumar = (item, que) => {
-    const accion = `s${acciones.size}`;
+  const sumar = (accion, item, que) => {
     acciones.set(accion, que);
     return { ...item, accion };
   };
-  const items = [sumar({
+  const items = [sumar('auto', {
     texto: t('caja.auto'), detalle: t('selector.autoDetalle'), q: true, marcado: estado.modelo === 'auto',
   }, { id: 'auto' })];
   items.push({ titulo: t('selector.gratis') });
-  const pesadosNo = sinPesados();
   for (const m of estado.modelos) {
-    const sinCupo = Boolean(m.pesado) && pesadosNo;
-    items.push(sumar({
-      texto: m.nombre, detalle: sinCupo ? t('selector.sinCupo') : m.para, color: colorDeEmpresa(m.empresa),
-      marcado: estado.modelo === m.id, deshabilitado: sinCupo,
+    items.push(sumar(`casa:${m.id}`, {
+      texto: m.nombre, detalle: m.para, color: colorDeEmpresa(m.empresa), marcado: estado.modelo === m.id,
     }, { id: m.id }));
   }
   items.push({ titulo: t('selector.conClave') });
   const claves = leerClaves();
   const conClave = proveedoresPropios().filter((p) => claves[p.id]);
+  const deAuto = claveDeAuto(claves);
   const rechazadas = conClave.filter((p) => propios.get(p.id)?.estado === 'clave');
   for (const p of conClave) {
     if (rechazadas.includes(p)) continue;
     const cargados = propios.get(p.id);
+    if (!cargados || cargados.estado === 'cargando') {
+      items.push({ accion: `cargando:${p.id}`, texto: p.nombre, detalle: t('selector.cargando'), icono: 'llave', deshabilitado: true });
+      continue;
+    }
     // Sin la lista (todavía o porque falló), el modelo que Auto usa con esa clave.
     const modelos = cargados?.estado === 'listo' && cargados.modelos.length
-      ? cargados.modelos
+      ? [...cargados.modelos]
       : [{ id: p.recomendado, nombre: p.recomendado }].filter((m) => typeof m.id === 'string' && m.id);
+    // El que usa Auto está siempre, aunque el proveedor no lo nombre en su lista: ahí va la marca.
+    if (p.id === deAuto && p.recomendado && !modelos.some((m) => m.id === p.recomendado)) {
+      modelos.unshift({ id: p.recomendado, nombre: p.recomendado });
+    }
     for (const m of modelos) {
       const id = `${p.id}:${m.id}`;
-      const detalle = m.id === p.recomendado ? t('selector.recomendado', p.nombre) : t('selector.deProveedor', p.nombre);
-      items.push(sumar({ texto: m.nombre, detalle, color: colorDeEmpresa(null), marcado: estado.modelo === id }, { id, nombre: m.nombre }));
+      const usaAuto = m.id === p.recomendado && p.id === deAuto;
+      const detalle = usaAuto ? t('selector.recomendado', p.nombre) : t('selector.deProveedor', p.nombre);
+      items.push(sumar(`propio:${id}`, {
+        texto: m.nombre, detalle, color: colorDeEmpresa(null), marcado: estado.modelo === id,
+      }, { id, nombre: m.nombre }));
     }
   }
   // Las claves que el proveedor no aceptó van después de las que andan: llevan a revisarlas.
   for (const p of rechazadas) {
-    items.push(sumar({ texto: t('selector.revisar', p.nombre), detalle: t('selector.noAcepto'), icono: 'llave' }, { revisar: p.id }));
+    items.push(sumar(`revisar:${p.id}`, { texto: t('selector.revisar', p.nombre), detalle: t('selector.noAcepto'), icono: 'llave' }, { revisar: p.id }));
   }
   const todos = proveedoresPropios().map((p) => nombreCorto(p.nombre));
-  items.push(sumar({
+  items.push(sumar('agregar', {
     texto: t('selector.agregar'), icono: 'llave',
     detalle: t('selector.agregarDetalle', todos.slice(0, DETALLE_PROVEEDORES), Math.max(0, todos.length - DETALLE_PROVEEDORES)),
   }, { agregar: true }));
   return { items, acciones };
 }
 
-let abriendoSelector = false;
+// Se abre en el momento con lo que ya se sabe; los modelos de las claves que se están cargando
+// aparecen como "Cargando tus modelos…" y se suman cuando llegan, con el menú abierto.
+let refrescarSelector = null; // mientras el selector está abierto, lo rearma con lo último
 
 async function abrirSelector() {
   const b = $('modelo');
-  if (abriendoSelector) return;
-  // Si ya está abierto, tocarlo otra vez lo cierra (abrirMenu lo resuelve sin esperar nada).
-  if (b.getAttribute('aria-expanded') !== 'true') {
-    abriendoSelector = true;
-    try {
-      await Promise.race([cargarTodosLosPropios(), new Promise((r) => setTimeout(r, MS_ESPERA_MODELOS))]);
-    } finally {
-      abriendoSelector = false;
-    }
-  }
-  const { items, acciones } = itemsDelSelector();
-  const elegido = await abrirMenu(b, items, {
+  const cargas = cargarTodosLosPropios();
+  let { items, acciones } = itemsDelSelector();
+  const menuAbierto = abrirMenu(b, items, {
     arriba: estado.ruta?.nombre === 'chat', derecha: true, ancho: 340, etiqueta: t('selector.etiqueta'),
   });
+  const refrescar = () => {
+    const nuevo = itemsDelSelector();
+    if (cambiarOpciones(b, nuevo.items)) ({ items, acciones } = nuevo);
+  };
+  refrescarSelector = refrescar;
+  cargas.then(refrescar);
+  const elegido = await menuAbierto;
+  if (refrescarSelector === refrescar) refrescarSelector = null;
   const que = acciones.get(elegido);
   if (!que) return;
   if (que.agregar) abrirAjustes('modelos');
   else if (que.revisar) abrirAjustes('modelos', { proveedor: que.revisar });
   else elegir(que.id, { nombre: que.nombre });
-  actualizarCupo(); // para la próxima: "Sin cupo hoy" al día
 }
 
 // ---- cupo: el anillo, el menú de la persona y "Agregá tu clave" en la caja ----
@@ -299,7 +364,6 @@ export async function abrirComentario(origen, { tipo, arriba = false, derecha = 
   }
   const area = el('textarea');
   area.rows = 3;
-  area.maxLength = 1000;
   area.value = borrador.texto;
   area.setAttribute('aria-label', t('comentarios.campo'));
   const privado = el('p', 'privado', t('comentarios.privado'));
@@ -318,7 +382,15 @@ export async function abrirComentario(origen, { tipo, arriba = false, derecha = 
     for (const x of opciones.querySelectorAll('[data-motivo]')) x.setAttribute('aria-pressed', String(x.dataset.motivo === motivo));
     actualizar();
   });
-  area.addEventListener('input', actualizar);
+  // El tope es de 1.000 letras, contadas como el servidor (un emoji es una), no en unidades de UTF-16.
+  // Mientras se compone con un IME no se toca: cortar ahí rompe lo que se está escribiendo.
+  const alEscribir = (ev) => {
+    const letras = [...area.value];
+    if (!ev.isComposing && letras.length > MAX_COMENTARIO) area.value = letras.slice(0, MAX_COMENTARIO).join('');
+    actualizar();
+  };
+  area.addEventListener('input', alEscribir);
+  area.addEventListener('compositionend', alEscribir); // este evento no trae isComposing: corta
   actualizar();
   pad.append(opciones, area, privado, enviar);
 
@@ -402,9 +474,10 @@ function mostrarSeccion(id, opciones = {}) {
 // Abre Configuración en una sección. proveedor: en Modelos y claves, abre su clave y le da el foco.
 export function abrirAjustes(seccion = 'general', { proveedor: idProveedor = null } = {}) {
   if (!dialogo.open) {
-    // Desde la paleta: se cierra primero, y el foco vuelve a donde estaba antes de abrirla.
+    // Desde la paleta o un menú abierto: se cierran primero, y el foco vuelve a quien los abrió.
     const paleta = document.getElementById('paleta');
     if (paleta?.open) paleta.close();
+    soltarPopover();
     abridor = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
     dialogo.showModal();
   }
@@ -430,6 +503,8 @@ function avisar(texto) {
 }
 
 function alCerrarAjustes() {
+  // Un close que llega tarde (el diálogo ya se volvió a abrir) no toca el que está abierto.
+  if (dialogo.open) return;
   $('ajustes-anuncio').textContent = '';
   const destino = abridor;
   abridor = null;
@@ -622,6 +697,10 @@ function crearFilaDeClave(p, { abierta = false } = {}) {
   entrada.setAttribute('spellcheck', 'false');
   entrada.setAttribute('autocapitalize', 'off');
   entrada.setAttribute('autocorrect', 'off');
+  // Que los gestores de contraseñas no ofrezcan guardarla ni completarla.
+  entrada.setAttribute('data-1p-ignore', '');
+  entrada.setAttribute('data-lpignore', 'true');
+  entrada.setAttribute('data-bwignore', '');
   entrada.setAttribute('aria-label', t('claves.campo', p.nombre));
   entrada.maxLength = MAX_CLAVE + 64; // se avisa si es más larga, en vez de cortarla en silencio
   entrada.placeholder = t('claves.placeholder');
@@ -675,6 +754,21 @@ function repintarFila(id, { foco = null } = {}) {
   vieja.replaceWith(nueva);
   if (foco) nueva.querySelector(`[data-accion="${foco}"]`)?.focus({ preventScroll: true });
   pintarBorrarTodas();
+  pintarUsoDeAuto();
+}
+
+// La marca "Auto la usa en código", solo en la clave que Auto usaría, y lo que dice la introducción.
+// Se rehace al guardar o borrar: la marca puede pasar a otra fila.
+function pintarUsoDeAuto(raiz = panel) {
+  const deAuto = claveDeAuto();
+  for (const li of raiz.querySelectorAll('.prov')) {
+    const marca = li.dataset.proveedor === deAuto ? [' ', el('span', 'prov-auto', t('claves.autoCodigo'))] : [];
+    li.querySelector('.prov-t b').replaceChildren(nombreDeProveedor(li.dataset.proveedor), ...marca);
+  }
+  const intro = [t('claves.intro', estado.modelos.length)];
+  const nombres = estado.propiosParaCodigo.map((id) => nombreCorto(nombreDeProveedor(id)));
+  if (deAuto) intro.push(t('claves.introConMarca')); else if (nombres.length) intro.push(t('claves.introSinMarca', nombres));
+  raiz.querySelector('.intro-claves').textContent = intro.join(' ');
 }
 
 function pintarBorrarTodas() {
@@ -723,10 +817,38 @@ function borrarDeFila(li) {
   pintarPastillaClave(restoDelCupo()?.resto === 0);
 }
 
-// Si la IA elegida era de una clave que ya no está, se vuelve a Auto (sin la clave no anda).
+// Una clave que se guardó o se borró en otra pestaña: acá cambian las marcas, las filas, el selector y la
+// caja. Una fila con el campo abierto no se rearma, para no perder lo que se está pegando.
+async function alCambiarClavesAfuera(ev) {
+  if (ev.key !== CLAVE && ev.key !== null) return; // null: borraron todo lo del sitio
+  const actualizar = () => {
+    refrescarSelector?.();
+    if (!dialogo.open || seccionActual !== 'modelos') return;
+    for (const li of panel.querySelectorAll('.prov')) {
+      if (!li.querySelector('.prov-form').hidden) continue;
+      const conFoco = li.contains(document.activeElement);
+      repintarFila(li.dataset.proveedor, { foco: conFoco ? 'abrir' : null });
+    }
+    pintarUsoDeAuto();
+    pintarBorrarTodas();
+  };
+  const claves = leerClaves();
+  for (const id of [...propios.keys()].filter((x) => !claves[x])) {
+    propios.delete(id);
+    soltarModeloDe(id);
+  }
+  const cargas = cargarTodosLosPropios();
+  pintarPastillaClave(restoDelCupo()?.resto === 0);
+  actualizar();
+  await cargas;
+  actualizar();
+}
+
+// Si la IA de la caja era de una clave que ya no está, la caja vuelve a Auto (sin la clave no anda).
+// El chat no se toca: si la clave vuelve, al abrirlo vuelve su IA.
 function soltarModeloDe(id) {
   const sinClave = (modelo) => typeof modelo === 'string' && modelo.startsWith(`${id}:`) && !leerClaves()[id];
-  if (sinClave(estado.modelo)) elegir('auto');
+  if (sinClave(estado.modelo)) ponerModelo('auto', { avisar: false, animar: false });
 }
 
 function alTocarModelos(ev) {
@@ -803,7 +925,7 @@ function borrarTodasLasClaves() {
 }
 
 function pintarModelos({ proveedor: abierto = null } = {}) {
-  const intro = el('p', 'tenue', t('claves.intro', estado.modelos.length));
+  const intro = el('p', 'tenue intro-claves');
   const nota = el('p', 'nota-datos');
   nota.insertAdjacentHTML('beforeend', icono('privacidad'));
   nota.append(el('span', null, t('claves.aviso')));
@@ -816,7 +938,11 @@ function pintarModelos({ proveedor: abierto = null } = {}) {
   todas.hidden = !tieneClaves();
   const pie = el('div', 'pie-claves');
   pie.append(todas);
-  return [intro, nota, lista, pie];
+  const partes = [intro, nota, lista, pie];
+  const raiz = document.createDocumentFragment();
+  raiz.append(...partes);
+  pintarUsoDeAuto(raiz);
+  return partes;
 }
 
 // ---- Atajos ----
@@ -979,7 +1105,7 @@ function alTeclado(ev) {
 }
 
 export function iniciarDialogos() {
-  usarClaves(() => encabezado());
+  usarClaves(encabezadoPara);
   dialogo = $('ajustes');
   nav = $('ajustes-nav');
   panel = $('ajustes-panel');
@@ -1026,6 +1152,7 @@ export function iniciarDialogos() {
     ev.preventDefault(); // atendido: chat.js no muestra su aviso de respaldo
     abrirAjustes('modelos', { proveedor: ev.detail?.proveedor ?? null });
   });
+  window.addEventListener('storage', alCambiarClavesAfuera);
   window.addEventListener('quantum:valoracion', alValorar);
   window.addEventListener('quantum:respuesta', actualizarCupo);
   window.addEventListener('quantum:modelos', () => { cargarTodosLosPropios(); });

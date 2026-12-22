@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Cómo funciona Quantum</title>
+<meta name="description" content="Qué pasa cuando mandás un mensaje en Quantum, cómo elige Auto, qué IAs gratis hay y cuántos mensajes tenés por día.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fuentes/atkinson-hyperlegible-next-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/paginas.css">
+<script src="/js/tema-inicial.js"></script>
+</head>
+<body>
+<a class="salto" href="#texto">Saltar al texto</a>
+<header class="p-cab">
+  <a class="p-marca" href="/">
+    <svg class="p-q" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <defs><linearGradient id="espectro" x1="0" y1="0" x2="1" y2="1"><stop offset="0"/><stop offset=".22"/><stop offset=".42"/><stop offset=".6"/><stop offset=".8"/><stop offset="1"/></linearGradient></defs>
+      <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-dasharray="42.27 8" stroke-dashoffset="40"/>
+      <circle cx="18.4" cy="18.4" r="2.9" fill="url(#espectro)"/>
+      <circle cx="12" cy="12" r="2.1" fill="currentColor"/>
+    </svg>
+    Quantum
+  </a>
+  <a class="p-volver" href="/">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 6-6 6 6 6"/></svg>
+    Volver al chat
+  </a>
+</header>
+<main id="texto" class="p-texto">
+  <h1>Cómo funciona Quantum</h1>
+  <p class="p-entrada">Quantum es un chat que reúne varias inteligencias artificiales, elige una para cada pedido y te dice por qué. Es gratis, no hace falta cuenta y es para personas de 18 años o más. Sirve para el día a día: código, textos, ideas, estudio y planes.</p>
+
+  <h2>Qué pasa cuando mandás un mensaje</h2>
+  <ol class="p-pasos">
+    <li><b>Viaja al servidor de Quantum.</b> Van tu mensaje, todos los anteriores de ese chat y las instrucciones del proyecto, si tiene.</li>
+    <li><b>Se elige la IA.</b> La elige Auto, o es la que marcaste vos.</li>
+    <li><b>La IA responde.</b> El servidor le manda el pedido y te pasa la respuesta a medida que llega. La IA recibe hasta 48.000 caracteres de mensajes: si el chat es más largo, quedan afuera los más viejos. Y si tu último mensaje solo ya pasa ese límite, la IA no recibe el principio.</li>
+    <li><b>Queda en tu navegador.</b> El servidor de Quantum no guarda la conversación.</li>
+  </ol>
+
+  <h2>Cómo elige Auto</h2>
+  <p>Auto mira tu mensaje y decide de qué tipo es. Primero usa reglas simples: palabras como “código” o “compará”, o el largo del texto. Si no le queda claro, le manda tu mensaje a un modelo chico de Groq para que lo clasifique.</p>
+  <p>Cada tipo tiene su lista. Si la primera IA no responde, prueba con la que sigue:</p>
+  <div class="p-grilla">
+    <section class="p-tarjeta">
+      <h3>Charla</h3>
+      <p>Preguntas y mensajes cortos</p>
+      <ol id="auto-charla">
+        <li>GPT-OSS 20B</li>
+        <li>Gemma 4</li>
+        <li>GLM 4.7 Flash</li>
+      </ol>
+    </section>
+    <section class="p-tarjeta">
+      <h3>Razonar</h3>
+      <p>Análisis, planes y textos largos</p>
+      <ol id="auto-razonar">
+        <li>GPT-OSS 120B</li>
+        <li>Qwen 3.8</li>
+        <li>GLM 4.7 Flash</li>
+      </ol>
+    </section>
+    <section class="p-tarjeta">
+      <h3>Código</h3>
+      <p>Programar y arreglar errores</p>
+      <ol id="auto-codigo">
+        <li>Qwen 3.8</li>
+        <li>GPT-OSS 120B</li>
+        <li>GLM 4.7 Flash</li>
+      </ol>
+    </section>
+  </div>
+  <p>Arriba de cada respuesta ves qué IA la hizo y el motivo. Tocá el motivo para ver más. Si elegís una IA a mano, solo responde esa.</p>
+
+  <h2>Las 7 IAs gratis</h2>
+  <p>Una IA puede ser de una empresa y funcionar en los servidores de otra. Acá están agrupadas por quién recibe tu mensaje:</p>
+  <div class="p-grilla dos">
+    <section class="p-tarjeta">
+      <h3>En Groq</h3>
+      <ul id="ias-groq">
+        <li>GPT-OSS 20B <small>de OpenAI</small></li>
+        <li>GPT-OSS 120B <small>de OpenAI</small></li>
+        <li>Qwen 3.8 <small>de Alibaba</small></li>
+      </ul>
+    </section>
+    <section class="p-tarjeta">
+      <h3>En Cloudflare</h3>
+      <ul id="ias-cloudflare">
+        <li>Gemma 4 <small>de Google</small></li>
+        <li>Mistral Small 3.1 <small>de Mistral</small></li>
+        <li>Llama 4 Scout <small>de Meta</small></li>
+        <li>GLM 4.7 Flash <small>de Z.ai</small></li>
+      </ul>
+    </section>
+  </div>
+  <p>GPT-OSS 20B y GPT-OSS 120B también funcionan en Cloudflare: si en Groq no hay lugar o falla, la misma IA te responde desde ahí. En la vista Detallada ves quién la hizo andar.</p>
+
+  <h2>Cuántos mensajes tenés</h2>
+  <ul>
+    <li><b>40 mensajes por día</b> con las IAs gratis.</li>
+    <li>Reintentar gasta un mensaje. Comparar gasta uno por cada IA que suma.</li>
+    <li>Si todas las IAs fallan antes de empezar a responder, el mensaje no se descuenta. Si una empieza y se corta, o termina sin escribir nada, sí.</li>
+    <li>El cupo se renueva a las 21:00 de Argentina (medianoche UTC).</li>
+    <li>Se cuenta por conexión a internet: si varias personas usan la misma, pueden compartir el cupo.</li>
+    <li>Además, Groq y Cloudflare ponen límites a las IAs gratis, y son los mismos para todas las personas juntas. Si se llenan, Quantum te avisa y ese mensaje no se descuenta.</li>
+  </ul>
+
+  <h2>Tus propias claves</h2>
+  <p>Si tenés una clave de otra IA, como Claude, GPT o Grok, podés sumarla en Configuración, en Modelos y claves. Los mensajes que responde esa clave no gastan el cupo gratis; los cobra o los limita el proveedor. Con algunas claves, Auto prueba primero la tuya cuando pedís código. Si tenés varias de esas, usa siempre la misma: la que está marcada en Modelos y claves.</p>
+  <p>La clave queda guardada en tu navegador. Viaja al servidor de Quantum cuando elegís uno de sus modelos y para pedir la lista de esos modelos. La que usa Auto va con cada mensaje que mandás con Auto. En <a href="/privacidad/#claves">Privacidad</a> están los detalles.</p>
+  <p>Si agregás una clave de Google sin la facturación activada, Google puede usar lo que escribís para mejorar sus productos, salvo que estés en el Espacio Económico Europeo, Suiza o el Reino Unido. Está explicado en <a href="/privacidad/#clave-google">Privacidad</a>.</p>
+
+  <h2>Plugins</h2>
+  <p>Un plugin es un texto con instrucciones que le enseña a la IA a hacer mejor una tarea. Algunos vienen con Quantum, otros los podés traer de GitHub o escribir vos. Los de GitHub los escribe otra persona: Quantum te muestra el texto antes de instalarlo, y conviene leerlo.</p>
+
+  <h2>Antes de confiar en una respuesta</h2>
+  <ul>
+    <li>Las IAs se equivocan y a veces inventan datos con mucha seguridad. Revisá lo importante.</li>
+    <li>Pueden no saber cosas recientes.</li>
+    <li>No pegues contraseñas, datos de otras personas ni nada confidencial.</li>
+    <li>Las respuestas tienen un tope de largo. Si una se corta, pedile que siga.</li>
+  </ul>
+
+  <h2>¿Algo no anda?</h2>
+  <p>En el chat, tocá tu cupo, abajo en la barra, y elegí <b>Enviar comentarios</b>. También podés leer los <a href="/terminos/">Términos y condiciones</a> y la <a href="/privacidad/">Política de privacidad</a>.</p>
+</main>
+<footer class="p-pie">
+  <nav aria-label="Páginas de Quantum">
+    <a href="/como-funciona/" aria-current="page">Cómo funciona</a>
+    <a href="/terminos/">Términos</a>
+    <a href="/privacidad/">Privacidad</a>
+  </nav>
+  <p>Quantum es un proyecto personal de Juan Ignacio Manfredo.</p>
+</footer>
+</body>
+</html>

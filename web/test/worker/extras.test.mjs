@@ -16,13 +16,12 @@ function simular(responder) {
   return { llamadas, fetchSimulado };
 }
 
-test('cupo de alguien nuevo: 0 de 40 y 0 de 5', async () => {
+test('cupo de alguien nuevo: 0 de 40, y nada más', async () => {
   const r = await pedirA(crearEntorno(), '/api/cupo');
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('cache-control'), 'no-store');
   const c = await r.json();
-  assert.deepEqual(c.mensaje, { usados: 0, limite: 40 });
-  assert.deepEqual(c.pesado, { usados: 0, limite: 5 });
+  assert.deepEqual(c, { mensaje: { usados: 0, limite: 40 } });
 });
 
 test('modelos-propios lista y ordena los modelos del proveedor', async () => {

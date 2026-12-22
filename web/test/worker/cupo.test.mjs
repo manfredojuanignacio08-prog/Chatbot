@@ -15,18 +15,19 @@ test('el mensaje 40 entra y el 41 no', async () => {
   assert.equal(await consumir(DB, { dia, quien, tipo: 'mensaje' }), false);
 });
 
-test('pesado tiene su propio límite de 5', async () => {
+test('los comentarios tienen su propio límite, y no hay otro cupo aparte del de mensajes', async () => {
   const { DB } = crearEntorno();
-  for (let i = 0; i < LIMITES.pesado; i++) assert.equal(await consumir(DB, { dia, quien, tipo: 'pesado' }), true);
-  assert.equal(await consumir(DB, { dia, quien, tipo: 'pesado' }), false);
+  for (let i = 0; i < LIMITES.comentario; i++) assert.equal(await consumir(DB, { dia, quien, tipo: 'comentario' }), true);
+  assert.equal(await consumir(DB, { dia, quien, tipo: 'comentario' }), false);
   assert.equal(await consumir(DB, { dia, quien, tipo: 'mensaje' }), true);
+  await assert.rejects(consumir(DB, { dia, quien, tipo: 'pesado' }));
 });
 
 test('al cambiar el día se reinicia', async () => {
   const { DB } = crearEntorno();
-  for (let i = 0; i < 5; i++) await consumir(DB, { dia, quien, tipo: 'pesado' });
-  assert.equal(await consumir(DB, { dia, quien, tipo: 'pesado' }), false);
-  assert.equal(await consumir(DB, { dia: '2026-12-10', quien, tipo: 'pesado' }), true);
+  for (let i = 0; i < LIMITES.comentario; i++) await consumir(DB, { dia, quien, tipo: 'comentario' });
+  assert.equal(await consumir(DB, { dia, quien, tipo: 'comentario' }), false);
+  assert.equal(await consumir(DB, { dia: '2026-12-10', quien, tipo: 'comentario' }), true);
 });
 
 test('devolver no baja de cero', async () => {
@@ -50,15 +51,6 @@ test('reservarNeuronas rechaza cuando pasaría de 9000', async () => {
   assert.equal(await reservarNeuronas(DB, { dia, neuronas: 100 }), true);
   await devolverNeuronas(DB, { dia, neuronas: 99999 });
   assert.equal(await reservarNeuronas(DB, { dia, neuronas: PRESUPUESTO_NEURONAS }), true);
-});
-
-test('pesadosDisponibles es false con menos de 470 neuronas', async () => {
-  const { DB } = crearEntorno();
-  assert.equal((await estadoCupo(DB, { dia, quien })).pesadosDisponibles, true);
-  await reservarNeuronas(DB, { dia, neuronas: 8530 });
-  assert.equal((await estadoCupo(DB, { dia, quien })).pesadosDisponibles, true);
-  await reservarNeuronas(DB, { dia, neuronas: 1 });
-  assert.equal((await estadoCupo(DB, { dia, quien })).pesadosDisponibles, false);
 });
 
 test('diaUTC da AAAA-MM-DD en UTC', () => {

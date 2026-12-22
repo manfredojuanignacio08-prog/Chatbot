@@ -1,5 +1,5 @@
 // Modo Auto: detecta la intención de un mensaje y arma la cadena ordenada de modelos a probar.
-import { CADENAS_AUTO, CATALOGO, PROVEEDORES } from './modelos.js';
+import { CADENAS_AUTO, CATALOGO, PROPIOS_PARA_CODIGO, PROVEEDORES } from './modelos.js';
 
 const normalizar = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -56,20 +56,19 @@ export async function clasificarConIA(texto, env, fetchImpl = fetch) {
   }
 }
 
-const PRIORIDAD_PROPIOS = ['anthropic', 'openai', 'deepseek', 'moonshot', 'zai', 'nvidia', 'openrouter'];
 const MOTIVOS = {
   codigo: 'porque es código',
   razonar: 'porque pide pensar más',
   charla: 'para responder rápido',
 };
 
-export function armarCadena({ intencion, clavesPropias, pesadosDisponibles }) {
+export function armarCadena({ intencion, clavesPropias }) {
   const clave = Object.hasOwn(CADENAS_AUTO, intencion) ? intencion : 'charla';
   const ids = CADENAS_AUTO[clave];
   const motivo = MOTIVOS[clave];
   const cadena = [];
   if (intencion === 'codigo') {
-    const p = PRIORIDAD_PROPIOS.find((x) => clavesPropias?.has(x) && PROVEEDORES[x] && !PROVEEDORES[x].casa);
+    const p = PROPIOS_PARA_CODIGO.find((x) => clavesPropias?.has(x) && PROVEEDORES[x] && !PROVEEDORES[x].casa);
     if (p) {
       const modelo = PROVEEDORES[p].recomendado;
       cadena.push({ id: `${p}:${modelo}`, proveedor: p, modelo, casa: false });
@@ -77,7 +76,7 @@ export function armarCadena({ intencion, clavesPropias, pesadosDisponibles }) {
   }
   for (const id of ids) {
     const m = CATALOGO.find((x) => x.id === id);
-    if (!m || (m.pesado && !pesadosDisponibles)) continue;
+    if (!m) continue;
     cadena.push({ id: m.id, proveedor: m.proveedor, modelo: m.modelo, casa: true });
   }
   return { cadena, motivo };

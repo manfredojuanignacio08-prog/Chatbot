@@ -1,4 +1,4 @@
-// Tipos de error: 'cupo' | 'clave' | 'proveedor' | 'entrada' | 'no-encontrado'
+// Tipos de error: 'cupo' | 'clave' | 'proveedor' | 'entrada' | 'no-encontrado' | 'interno'
 export function json(datos, estado = 200, encabezados = {}) {
   return new Response(JSON.stringify(datos), {
     status: estado,

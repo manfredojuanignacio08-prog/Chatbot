@@ -7,6 +7,7 @@ import { icono, q } from './marca.js';
 import { renderizarMarkdown, resaltarCodigo } from './markdown.js';
 import { analizarBloques, crearTarjeta } from './artefactos.js';
 import { movimientoReducido } from './luz.js';
+import { tieneClaves } from './claves.js';
 import { estado, colorDeEmpresa } from './app.js';
 
 export const INTENCIONES = ['charla', 'razonar', 'codigo'];
@@ -20,6 +21,9 @@ export const nombreDeProveedor = (id) => estado.proveedores.find((p) => p.id ===
 export function fichaDeModelo(id = '') {
   const m = estado.modelos.find((x) => x.id === id);
   if (m) return { nombre: m.nombre, color: colorDeEmpresa(m.empresa), proveedor: nombreDeProveedor(m.proveedor), casa: true };
+  // Una IA gratis que ya no está: la respuesta vieja sigue diciendo quién la hizo, con su color.
+  const r = estado.retirados.find((x) => x.id === id);
+  if (r) return { nombre: r.nombre, color: colorDeEmpresa(r.empresa), proveedor: r.proveedor, casa: true, retirada: true };
   const corte = id.indexOf(':');
   return {
     nombre: corte > 0 ? id.slice(corte + 1) : id,
@@ -173,9 +177,27 @@ function crearPiensa(ficha) {
 function crearMeta(m, ficha) {
   const d = el('div', 'meta');
   d.append(el('span', null, ficha.nombre));
-  if (ficha.proveedor) d.append(el('span', null, ficha.casa ? ficha.proveedor : `${ficha.proveedor} · ${t('chat.tuClave')}`));
+  // m.donde: una IA de la casa que esta vez respondió desde su respaldo.
+  const proveedor = m.donde ? nombreDeProveedor(m.donde) : ficha.proveedor;
+  if (proveedor) d.append(el('span', null, ficha.casa ? proveedor : `${proveedor} · ${t('chat.tuClave')}`));
   if (Number.isFinite(m.ms)) d.append(el('span', null, t('chat.tiempo', segundos.format(Math.max(0.1, m.ms / 1000)))));
   return d;
+}
+
+// Las IAs gratis sin lugar: es de todas las personas juntas, no de quien escribió. La hora de la
+// renovación va solo si el Worker la sabe, en la hora de la persona.
+function describirCapacidad(error) {
+  const { hoy, renueva, modelo, propiaFallo } = error;
+  const titulo = modelo
+    ? t(hoy ? 'capacidad.unaHoy' : 'capacidad.unaAhora', fichaDeModelo(modelo).nombre)
+    : t(hoy ? 'capacidad.autoHoy' : 'capacidad.autoAhora');
+  const partes = [t(modelo ? 'capacidad.compartidaUna' : 'capacidad.compartida')];
+  if (renueva) {
+    const hora = new Date(renueva).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    partes.push(t('capacidad.renueva', hora));
+  } else if (!hoy) partes.push(t('capacidad.enUnRato'));
+  if (!propiaFallo) partes.push(t('capacidad.propia'));
+  return [titulo, partes.join(' ')];
 }
 
 // [título, detalle, [[accion, texto, proveedor?], ...]] según el tipo de error.
@@ -183,7 +205,13 @@ function describirError(error) {
   const reintentar = ['reintentar', t('chat.reintentar')];
   const otro = ['otro', t('chat.probarOtro')];
   switch (error.tipo) {
+    case 'capacidad': {
+      const claves = ['claves', t(tieneClaves() ? 'errores.tusClaves' : 'errores.agregarClave')];
+      // Por hoy no hay lugar: reintentar lo mismo no sirve.
+      return [...describirCapacidad(error), [otro, ...(error.hoy ? [] : [reintentar]), claves]];
+    }
     case 'cupo': return [error.mensaje || t('errores.cupo'), '', [['claves', t('errores.agregarClave')], otro]];
+    case 'retirada': return [t('retirada.titulo', fichaDeModelo(error.modelo).nombre), t('retirada.detalle'), [otro]];
     case 'clave': return [t('errores.clave', nombreDeProveedor(error.proveedor)), '', [['claves', t('errores.tusClaves'), error.proveedor]]];
     case 'entrada': return [t('errores.entrada'), error.mensaje, [otro]];
     case 'red': return [t('errores.red'), '', [reintentar, otro]];
@@ -415,6 +443,8 @@ export function contenidoPorque(m) {
     }
     tipos.append(li);
   }
+  // La lista de Auto de hoy no es la que usó una IA que ya no está: se muestra solo el tipo de pedido.
+  if (ficha.retirada) return [cabeza, tipos];
   const ids = [...(estado.cadenas?.[m.intencion] ?? [])];
   if (!ids.includes(m.modelo)) ids.unshift(m.modelo); // respondió una clave propia, que va primero
   const elegida = ids.indexOf(m.modelo);
@@ -434,7 +464,13 @@ export function contenidoPorque(m) {
     li.append(num, el('span', 'punto'), textos);
     cadena.append(li);
   });
-  const pie = el('div', 'm-pad pie');
-  pie.append(el('p', null, t('porque.clave')));
-  return [cabeza, tipos, el('div', 'm-tit', t('porque.cadena', t(`porque.intenciones.${m.intencion}`))), cadena, pie];
+  const partes = [cabeza, tipos, el('div', 'm-tit', t('porque.cadena', t(`porque.intenciones.${m.intencion}`))), cadena];
+  // Auto prueba una clave propia solo en código, y solo de estos proveedores (GET /api/modelos).
+  const conClave = (estado.propiosParaCodigo ?? []).map(nombreDeProveedor).filter(Boolean);
+  if (m.intencion === 'codigo' && conClave.length) {
+    const pie = el('div', 'm-pad pie');
+    pie.append(el('p', null, t('porque.clave', conClave)));
+    partes.push(pie);
+  }
+  return partes;
 }

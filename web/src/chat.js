@@ -1,10 +1,10 @@
 // POST /api/chat: valida, elige la cadena de modelos, cuida el cupo y devuelve el streaming del proveedor sin tocarlo.
 import { armarCadena, clasificarConIA, detectarIntencion } from './auto.js';
 import {
-  consumir, devolver, devolverNeuronas, diaUTC, estadoCupo, LIMITES, quienEs, reservarNeuronas,
+  consumir, devolver, devolverNeuronas, diaUTC, estadoCupo, quienEs, reservarNeuronas,
 } from './cupo.js';
 import { leerClaves } from './claves.js';
-import { CATALOGO, PROVEEDORES } from './modelos.js';
+import { CATALOGO, PROVEEDORES, RESPALDOS } from './modelos.js';
 import { ErrorProveedor, pedir } from './proveedores.js';
 import { errorJson } from './respuestas.js';
 import { bloqueDePlugins, revisarPlugins } from './plugins.js';
@@ -88,18 +88,48 @@ function resolverElegido(id, claves) {
   return { paso: { id, proveedor, modelo, casa: false } };
 }
 
-const sinPesados = (estado) => !estado.pesadosDisponibles || estado.pesado.usados >= LIMITES.pesado;
+// Después de cada IA de la casa con respaldo va la misma, en el otro proveedor.
+const conRespaldos = (cadena) => cadena.flatMap((paso) => {
+  const respaldo = paso.casa ? RESPALDOS[paso.id] : undefined;
+  return respaldo ? [paso, { ...paso, proveedor: respaldo.proveedor, modelo: respaldo.modelo, neuronas: respaldo.neuronas }] : [paso];
+});
+
+// Lo que reserva un paso del presupuesto de neuronas (solo los de Cloudflare).
+const neuronasDe = (paso) => (paso.casa ? paso.neuronas ?? fichaDe(paso)?.neuronas ?? 0 : 0);
+
+// El final del motivo si hubo que pasar a otra: la primera que no respondió, o el proveedor si es la misma IA.
+function motivoDe(motivo, primeroQueFallo, paso) {
+  if (!primeroQueFallo) return motivo;
+  if (primeroQueFallo.id !== paso.id) return `${motivo} · ${nombreDe(primeroQueFallo)} no respondió`;
+  const corto = (id) => PROVEEDORES[id].nombre.replace(' Workers AI', '');
+  return `${motivo} · desde ${corto(paso.proveedor)}, porque ${corto(primeroQueFallo.proveedor)} no respondió`;
+}
 
 const errorCupoMensajes = (estado) => errorJson('cupo', 'Se terminó tu cupo gratis de hoy. Agregá tu clave para seguir.', 429, {
   limite: estado.mensaje.limite, usados: estado.mensaje.usados,
 });
 
-const errorCupoPesados = (estado) => errorJson(
-  'cupo',
-  'Por hoy no quedan respuestas con modelos pesados. Probá con otro modelo o agregá tu clave.',
-  429,
-  { limite: estado.pesado.limite, usados: estado.pesado.usados },
-);
+// Las IAs de la casa que se probaron no tienen lugar: su capacidad gratis es una sola para todas las personas.
+// fallas: el límite de cada una (ErrorProveedor.limite). Devuelve null si no fue por eso.
+function errorCapacidad({ fallas, dia, elegido, propiaFallo }) {
+  const llenas = fallas.filter((f) => f.limite === 'dia' || f.limite === 'momento');
+  if (!llenas.length || fallas.some((f) => f.limite === null)) return null;
+  const hoy = llenas.every((f) => f.limite === 'dia');
+  const extra = { hoy };
+  // De Groq no se sabe cuándo vuelve a haber lugar; lo de Workers AI se renueva a la medianoche UTC.
+  if (hoy && llenas.some((f) => f.proveedor === 'cloudflare')) {
+    extra.renueva = new Date(Date.parse(`${dia}T00:00:00Z`) + 24 * 60 * 60 * 1000).toISOString();
+  }
+  if (elegido) extra.modelo = elegido;
+  if (propiaFallo) extra.propiaFallo = true;
+  return errorJson('capacidad', 'Las IAs gratis no tienen lugar: su capacidad es una sola para todas las personas.', 503, extra);
+}
+
+// La IA elegida a mano ya no está gratis (la retiraron o pide un plan pago), tampoco en su respaldo.
+function errorRetirada({ fallas, elegido }) {
+  if (!elegido || !fallas.length || fallas.some((f) => f.limite !== 'retirada')) return null;
+  return errorJson('retirada', 'Esa IA ya no está disponible gratis. Probá con otra.', 410, { modelo: elegido });
+}
 
 function claveDe(paso, claves, env) {
   if (!paso.casa) return claves.get(paso.proveedor);
@@ -121,7 +151,6 @@ export async function manejarChat(request, env) {
   let motivo;
   let intencion = null; // solo en Auto: 'codigo' | 'razonar' | 'charla'
   if (pedido.modelo === 'auto') {
-    const estado = await estadoCupo(db, { dia, quien });
     const texto = pedido.mensajes.at(-1).texto;
     intencion = detectarIntencion(texto);
     // Con un plugin activo, lo que no es código va a la cadena de razonar: sigue mejor las instrucciones.
@@ -129,22 +158,18 @@ export async function manejarChat(request, env) {
     if (porPlugin) intencion = 'razonar';
     // Sin cupo de la casa no se gasta una consulta de la casa en clasificar.
     if (intencion === null) {
+      const estado = await estadoCupo(db, { dia, quien });
       intencion = estado.mensaje.usados < estado.mensaje.limite ? await clasificarConIA(texto, env, fetchImpl) : 'charla';
     }
-    ({ cadena, motivo } = armarCadena({
-      intencion, clavesPropias: new Set(claves.keys()), pesadosDisponibles: !sinPesados(estado),
-    }));
+    ({ cadena, motivo } = armarCadena({ intencion, clavesPropias: new Set(claves.keys()) }));
     if (porPlugin) motivo = 'porque usás un plugin';
   } else {
     const elegido = resolverElegido(pedido.modelo, claves);
     if (elegido.error) return errorJson('entrada', elegido.error, 400);
-    if (fichaDe(elegido.paso)?.pesado) {
-      const estado = await estadoCupo(db, { dia, quien });
-      if (sinPesados(estado)) return errorCupoPesados(estado);
-    }
     cadena = [elegido.paso];
     motivo = 'elegido a mano';
   }
+  cadena = conRespaldos(cadena);
 
   const bloquePlugins = bloqueDePlugins(pedido.plugins);
   const { mensajes, recortado } = recortar(pedido.mensajes, undefined, bloquePlugins.length);
@@ -153,16 +178,15 @@ export async function manejarChat(request, env) {
   // 2. Se prueba la cadena. El mensaje de la casa se consume una sola vez, antes del primer modelo de la casa.
   let mensajeConsumido = false;
   let sinCupoCasa = false;
-  let faltoLugarPesado = false;
-  let intentos = 0;
   let primeroQueFallo = null;
+  let propiaFallo = false;
+  const fallas = []; // de las IAs de la casa que se probaron: { proveedor, limite }
   const devolverMensaje = async () => {
     if (mensajeConsumido) await devolver(db, { dia, quien, tipo: 'mensaje' });
   };
 
   for (let i = 0; i < cadena.length; i++) {
     const paso = cadena[i];
-    const ficha = fichaDe(paso);
     if (paso.casa && !mensajeConsumido && !sinCupoCasa) {
       if (await consumir(db, { dia, quien, tipo: 'mensaje' })) {
         mensajeConsumido = true;
@@ -177,23 +201,14 @@ export async function manejarChat(request, env) {
       continue;
     }
 
-    let reservado = false;
-    if (ficha?.pesado) {
-      if (!(await consumir(db, { dia, quien, tipo: 'pesado' }))) {
-        faltoLugarPesado = true;
-        primeroQueFallo ??= paso;
-        continue;
-      }
-      if (!(await reservarNeuronas(db, { dia, neuronas: ficha.neuronas }))) {
-        await devolver(db, { dia, quien, tipo: 'pesado' });
-        faltoLugarPesado = true;
-        primeroQueFallo ??= paso;
-        continue;
-      }
-      reservado = true;
+    // El presupuesto de neuronas es de todas las personas: si no alcanza, Cloudflare está lleno por hoy.
+    const neuronas = neuronasDe(paso);
+    if (neuronas && !(await reservarNeuronas(db, { dia, neuronas }))) {
+      primeroQueFallo ??= paso;
+      fallas.push({ proveedor: paso.proveedor, limite: 'dia' });
+      continue;
     }
 
-    intentos++;
     try {
       const respuesta = await pedir({
         proveedor: paso.proveedor,
@@ -206,28 +221,27 @@ export async function manejarChat(request, env) {
         env,
         fetchImpl,
       });
-      const motivoFinal = primeroQueFallo ? `${motivo} · ${nombreDe(primeroQueFallo)} no respondió` : motivo;
       const encabezados = {
         'content-type': 'text/event-stream',
         'cache-control': 'no-store',
         'x-quantum-modelo': paso.id,
-        'x-quantum-motivo': encodeURIComponent(motivoFinal),
+        'x-quantum-motivo': encodeURIComponent(motivoDe(motivo, primeroQueFallo, paso)),
         'x-quantum-casa': paso.casa ? '1' : '0',
       };
+      if (paso.casa) encabezados['x-quantum-proveedor'] = paso.proveedor; // dónde anduvo: puede ser el respaldo
       if (intencion) encabezados['x-quantum-intencion'] = intencion;
       if (recortado) encabezados['x-quantum-recortado'] = '1';
       return new Response(respuesta.body, { status: 200, headers: encabezados });
     } catch (e) {
-      if (reservado) {
-        await devolver(db, { dia, quien, tipo: 'pesado' });
-        await devolverNeuronas(db, { dia, neuronas: ficha.neuronas });
-      }
+      if (neuronas) await devolverNeuronas(db, { dia, neuronas });
       if (!paso.casa && e instanceof ErrorProveedor && (e.estado === 401 || e.estado === 403)) {
         await devolverMensaje();
         const { nombre } = PROVEEDORES[paso.proveedor];
         return errorJson('clave', `Tu clave de ${nombre} no funciona.`, 401, { proveedor: paso.proveedor });
       }
       primeroQueFallo ??= paso;
+      if (paso.casa) fallas.push({ proveedor: paso.proveedor, limite: e instanceof ErrorProveedor ? e.limite : null });
+      else propiaFallo = true;
       // Si la persona cortó el pedido, no se sigue probando.
       if (request.signal?.aborted) break;
     }
@@ -235,6 +249,8 @@ export async function manejarChat(request, env) {
 
   // 3. Nadie respondió: se devuelve lo consumido.
   await devolverMensaje();
-  if (intentos === 0 && faltoLugarPesado) return errorCupoPesados(await estadoCupo(db, { dia, quien }));
+  const elegido = pedido.modelo === 'auto' ? null : pedido.modelo;
+  const error = errorCapacidad({ fallas, dia, elegido, propiaFallo }) ?? errorRetirada({ fallas, elegido });
+  if (error) return error;
   return errorJson('proveedor', 'Ningún modelo respondió. Reintentá o probá con otro modelo.', 502);
 }

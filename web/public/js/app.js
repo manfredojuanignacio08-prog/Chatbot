@@ -7,7 +7,7 @@
 // Eventos que manda en window: quantum:ruta { nombre: 'inicio' } | { nombre: 'chat', id } |
 // { nombre: 'pagina', pagina, id? }, quantum:vista { vista } (ya aplicada en <div class="app"
 // data-vista>) y quantum:modelos (llegó /api/modelos: estado.modelos, estado.ias,
-// estado.proveedores y estado.cadenas ya están).
+// estado.proveedores, estado.retirados y estado.cadenas ya están).
 import { t, TEXTOS, ES_MAC, aplicarTextos } from './textos.js';
 import { icono, ponerIconos } from './marca.js';
 import { iniciarLuz, ambiente, alCambiarMovimiento } from './luz.js';
@@ -20,6 +20,7 @@ import { iniciarListaDeChats } from './barra.js';
 import { iniciarPaginas } from './paginas.js';
 import { iniciarPaleta } from './paleta.js';
 import { iniciarDialogos } from './dialogos.js';
+import { iniciarBienvenida } from './bienvenida.js';
 import { vistaAlAbrir } from './ajustes.js';
 import { iniciarPlugins } from './plugins.js';
 import { iniciarTienda } from './plugins-tienda.js';
@@ -37,8 +38,11 @@ export const colorDeEmpresa = (empresa) => COLOR_EMPRESA[empresa] || '--ia-propi
 // Estado compartido con las demás partes de la app.
 export const estado = {
   modelos: [], // tal como llegan de /api/modelos
+  listaLista: false, // /api/modelos ya respondió o falló (sale quantum:modelos)
   proveedores: [], // de /api/modelos: [{ id, nombre, casa, ... }]
+  retirados: [], // de /api/modelos: IAs gratis que ya no están, para nombrar respuestas viejas
   cadenas: {}, // de /api/modelos: las listas de Auto por intención { codigo: [ids], razonar: [...], charla: [...] }
+  propiosParaCodigo: [], // de /api/modelos: los proveedores cuya clave propia Auto prueba primero en código, en orden: usa una sola
   ias: [], // [{ id, nombre, para, empresa, color }], en el mismo orden que los electrones
   elegida: -1, // índice en ias, -1 = Auto
   modelo: 'auto', // id del modelo elegido o 'auto'
@@ -49,6 +53,12 @@ export const estado = {
   enviando: false, // la caja está esperando una respuesta (Mandar es Detener)
   proyectoNuevo: null, // id del proyecto de "Nuevo chat en <proyecto>": el chat que se cree es suyo
 };
+
+// Una IA gratis que ya no está. Las que ya se sabe se reconocen aunque /api/modelos no haya llegado
+// (una prueba las compara con RETIRADOS de src/modelos.js); ningún id de clave propia empieza así.
+export const YA_RETIRADAS = /^(gemini:|cloudflare:@cf\/(moonshotai\/kimi-k2\.|deepseek-ai\/deepseek-v4\.1|zai-org\/glm-5))/;
+export const esRetirada = (id) => typeof id === 'string'
+  && (YA_RETIRADAS.test(id) || estado.retirados.some((m) => m.id === id));
 
 const $ = (id) => document.getElementById(id);
 const angosta = matchMedia('(max-width: 720px)');
@@ -267,11 +277,11 @@ export function ponerProyectoNuevo(proyecto) {
 // Cómo se está moviendo la persona: con el teclado (Tab, Shift+Tab, flechas, Escape o un atajo con
 // Ctrl o ⌘) o con el mouse o el dedo. Queda en <html data-entrada="teclado|puntero">: la caja de
 // escribir muestra el contorno de foco fuerte solo con teclado; tocando o con el mouse, el borde
-// suave de la muestra aprobada. Copiar, pegar, cortar, deshacer y seleccionar todo con Ctrl no
-// cuentan: los usa también quien escribe después de tocar la caja.
+// suave de la muestra aprobada. Copiar, pegar, cortar, deshacer, seleccionar todo, borrar palabras
+// y mandar con Ctrl no cuentan: los usa también quien escribe después de tocar la caja.
 const TECLAS_DE_MOVERSE = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape']);
 const MODIFICADORES = new Set(['Control', 'Meta', 'Shift', 'Alt', 'AltGraph']);
-const DE_EDITAR = new Set(['a', 'c', 'v', 'x', 'z', 'y']);
+const DE_EDITAR = new Set(['a', 'c', 'v', 'x', 'z', 'y', 'backspace', 'delete', 'enter']);
 function iniciarEntrada() {
   const raiz = document.documentElement;
   document.addEventListener('keydown', (ev) => {
@@ -487,7 +497,10 @@ async function iniciarIAs() {
   if (!datos) aviso(t('avisos.sinModelos'));
   estado.modelos = Array.isArray(datos?.modelos) ? datos.modelos : [];
   estado.proveedores = Array.isArray(datos?.proveedores) ? datos.proveedores : [];
+  estado.retirados = Array.isArray(datos?.retirados) ? datos.retirados : [];
   estado.cadenas = datos?.cadenas && typeof datos.cadenas === 'object' ? datos.cadenas : {};
+  estado.propiosParaCodigo = Array.isArray(datos?.propiosParaCodigo)
+    ? datos.propiosParaCodigo.filter((id) => typeof id === 'string') : [];
   estado.ias = estado.modelos.map((m) => ({
     id: m.id, nombre: m.nombre, para: m.para, empresa: m.empresa, color: colorDeEmpresa(m.empresa),
   }));
@@ -505,6 +518,7 @@ async function iniciarIAs() {
   // Si ya había una IA elegida (un chat abierto antes de que llegara la lista), ahora tiene nombre y color.
   const ya = estado.ias.findIndex((ia) => ia.id === estado.modelo);
   if (ya >= 0) elegirIA(ya, { avisar: false, animar: false });
+  estado.listaLista = true;
   window.dispatchEvent(new CustomEvent('quantum:modelos'));
 }
 
@@ -589,6 +603,7 @@ function arrancar() {
   sistemaOscuro.addEventListener('change', () => estado.atomo?.redibujar());
   alCambiarMovimiento(() => estado.atomo?.redibujar());
   iniciarIAs();
+  iniciarBienvenida();
 }
 
 arrancar();

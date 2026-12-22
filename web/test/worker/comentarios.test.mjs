@@ -105,3 +105,11 @@ test('solo se acepta POST', async () => {
   const r = await worker.fetch(pedido(null, { metodo: 'GET' }), crearEntorno());
   assert.equal(r.status, 404);
 });
+
+test('el tope del cuerpo se mide en bytes aunque no venga content-length', async () => {
+  const env = crearEntorno();
+  // 9.000 letras con tilde: 18.000 bytes, pero 9.000 unidades de UTF-16.
+  const r = await enviar(env, { tipo: 'general', texto: 'hola', relleno: 'á'.repeat(9000) });
+  assert.equal(r.status, 400);
+  assert.equal((await filas(env, 'comentarios')).length, 0);
+});

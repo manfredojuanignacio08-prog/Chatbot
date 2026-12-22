@@ -12,7 +12,7 @@
 //   quantum:abrir-claves { proveedor }                pidió "Tus claves" o "Agregá tu clave" (cancelable)
 import { t } from './textos.js';
 import { icono } from './marca.js';
-import { estado, actualizarCaja, mostrarRuta } from './app.js';
+import { estado, actualizarCaja, esRetirada, mostrarRuta } from './app.js';
 import { api, datosDeRespuesta, leerError } from './api.js';
 import { leerEventos } from './sse.js';
 import { acortar, almacenDeLaApp } from './almacen.js';
@@ -26,7 +26,7 @@ import { abrirPanel, artefactosDe, cerrarPanel } from './artefactos.js';
 import { mandarConEnter, vozParaLeer } from './ajustes.js';
 import { pluginsParaPedir } from './plugins.js';
 // dialogos.js también importa de este módulo: solo se usa adentro de funciones, después del arranque.
-import { ponerModelo } from './dialogos.js';
+import { ponerModelo, ponerModeloDelChat } from './dialogos.js';
 
 const MS_ENTRE_PINTADOS = 50; // el texto en vivo se repinta como mucho unas 20 veces por segundo
 const CERCA_DEL_FINAL = 120; // px: si la persona está leyendo más arriba, no se la arrastra hacia abajo
@@ -69,7 +69,7 @@ const FIJOS = new Set(['id', 'rol', 'versiones', 'version', 'archivado', 'pendie
 // Los que la app escribe en una versión. Al pasar a otra versión se copian solo estos: una versión
 // puede venir de un archivo importado y no se le copia nada más (ni una clave __proto__).
 const CAMPOS_DE_VERSION = [
-  'texto', 'fecha', 'pedido', 'modelo', 'motivo', 'intencion', 'origen', 'razonamiento', 'casa', 'recortado',
+  'texto', 'fecha', 'pedido', 'modelo', 'motivo', 'intencion', 'origen', 'razonamiento', 'donde', 'casa', 'recortado',
   'cortado', 'detenido', 'error', 'ms', 'valoracion',
 ];
 const versionDe = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => !FIJOS.has(k)));
@@ -504,6 +504,7 @@ async function recibir(chat, m, envio, { modelo, origen, momento = false, alMost
   m.motivo = origen === 'reintento' ? t('chat.motivoReintento') : datos.motivo;
   if (datos.intencion) m.intencion = datos.intencion;
   if (!datos.casa) m.casa = false;
+  if (datos.donde) m.donde = datos.donde;
   if (datos.recortado) m.recortado = true;
   m.origen = origen;
   const ficha = fichaDeModelo(m.modelo);
@@ -621,10 +622,21 @@ async function regenerar(chat, m, { modelo, origen }) {
   }
 }
 
+// Reintentar vuelve a pedir la misma IA. Si es una gratis que ya no está, prueba con Auto y lo avisa.
+function reintentar(chat, m) {
+  const modelo = m.pedido || chat.modelo || 'auto';
+  if (esRetirada(modelo)) {
+    aviso(t('selector.yaNoEsta'));
+    regenerar(chat, m, { modelo: 'auto', origen: 'auto' });
+    return;
+  }
+  regenerar(chat, m, { modelo, origen: m.origen || 'auto' });
+}
+
 // ---- comparar ----
 
-// Dos IAs más para comparar: de la cadena de Auto de esa intención, sin la que respondió ni las
-// pesadas si no queda cupo de pesadas; si faltan, de las otras cadenas. null: no queda cupo.
+// Dos IAs más para comparar: de la cadena de Auto de esa intención, sin la que respondió; si faltan,
+// de las otras cadenas. null: no queda cupo.
 async function modelosParaComparar(m) {
   const cadenas = estado.cadenas ?? {};
   const intencion = m.intencion || Object.keys(cadenas).find((k) => cadenas[k].includes(m.modelo)) || 'charla';
@@ -633,12 +645,10 @@ async function modelosParaComparar(m) {
   try { cupo = await api.cupo(); } catch { /* sin datos del cupo: el Worker igual lo controla */ }
   const libres = cupo ? Math.max(0, cupo.mensaje.limite - cupo.mensaje.usados) : 2;
   if (libres === 0) return null;
-  const sinPesados = Boolean(cupo) && (!cupo.pesadosDisponibles || cupo.pesado.usados >= cupo.pesado.limite);
   const elegidos = [];
   for (const id of orden) {
     if (elegidos.length >= Math.min(2, libres)) break;
-    const ficha = estado.modelos.find((x) => x.id === id);
-    if (!ficha || id === m.modelo || elegidos.includes(id) || (sinPesados && ficha.pesado)) continue;
+    if (id === m.modelo || elegidos.includes(id) || !estado.modelos.some((x) => x.id === id)) continue;
     elegidos.push(id);
   }
   return elegidos;
@@ -658,6 +668,7 @@ async function pedirColumna(chat, m, col, { mensajes, instrucciones, plugins, si
     const datos = datosDeRespuesta(r);
     col.modelo = datos.modelo || col.modelo;
     if (!datos.casa) col.casa = false;
+    if (datos.donde) col.donde = datos.donde;
     for await (const ev of leerEventos(r.body)) {
       if (ev.tipo === 'texto') col.texto += ev.texto;
       else if (ev.tipo === 'razonamiento') col.razonamiento = (col.razonamiento || '') + ev.texto;
@@ -725,6 +736,7 @@ function quedarme(chat, m, colId) {
   };
   if (col.razonamiento) campos.razonamiento = col.razonamiento;
   if (col.casa === false) campos.casa = false;
+  if (col.donde) campos.donde = col.donde;
   if (col.cortado) campos.cortado = true;
   nuevaVersion(chat, i, campos);
   callarSiSeFue(chat);
@@ -1020,7 +1032,7 @@ function alTocarHilo(ev) {
     case 'voz': leerEnVoz(m); break;
     case 'bien': case 'mal': valorar(chat, m, accion); break;
     case 'reintentar-con': case 'otro': menuReintentar(b, chat, m); break;
-    case 'reintentar': regenerar(chat, m, { modelo: m.pedido || chat.modelo || 'auto', origen: m.origen || 'auto' }); break;
+    case 'reintentar': reintentar(chat, m); break;
     case 'comparar': comparar(chat, m); break;
     case 'quedarme': quedarme(chat, m, b.dataset.col); break;
     case 'mas': menuMas(b, chat, m); break;
@@ -1042,8 +1054,8 @@ function mostrarChat(chat) {
     chat.noLeido = false; // abrirlo es leerlo
     guardar(chat);
   }
-  // La IA elegida es de cada chat: el selector muestra la de este.
-  ponerModelo(chat.modelo || 'auto', { avisar: false, animar: false });
+  // La IA elegida es de cada chat: el selector muestra la de este (o Auto, con un aviso, si ya no anda).
+  ponerModeloDelChat(chat.modelo || 'auto');
   pintarHilo(chat);
   ambiente(colorDelChat(chat));
   actualizarEstadoCaja();
@@ -1118,6 +1130,8 @@ export function iniciarConversacion() {
   // Llegó la lista de modelos: los nombres y colores del chat que se ve ya se pueden poner.
   window.addEventListener('quantum:modelos', () => {
     if (!actual) return;
+    // Recién ahora se sabe si la IA del chat sigue estando (de una retirada ya se avisó al abrirlo).
+    ponerModeloDelChat(actual.modelo || 'auto', { avisar: !esRetirada(actual.modelo) });
     pintarHilo(actual);
     ambiente(colorDelChat(actual));
   });

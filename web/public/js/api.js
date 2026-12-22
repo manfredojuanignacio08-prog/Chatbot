@@ -1,6 +1,7 @@
-// Llamadas a /api del Worker. Las claves propias se suman con usarClaves(): una función que devuelve
-// el valor de x-quantum-claves (base64 de JSON, ver claves.js) o null. Viajan solo a los pedidos que
-// las usan (chat y modelos-propios), nunca en la dirección, y no van si no hay ninguna.
+// Llamadas a /api del Worker. Las claves propias se suman con usarClaves(): una función que, para el
+// modelo de un mensaje ('auto' o un id) y su señal de corte, devuelve (o promete) el valor de x-quantum-claves (base64 de JSON, ver
+// claves.js) con las que ese pedido puede usar, o null. Viajan solo a los pedidos que las usan (chat y
+// modelos-propios), nunca en la dirección.
 
 let obtenerClaves = () => null;
 
@@ -8,15 +9,11 @@ export function usarClaves(fn) {
   obtenerClaves = typeof fn === 'function' ? fn : () => null;
 }
 
-function conClaves(extra = {}, claves = undefined) {
-  const h = { ...extra };
-  let valor = claves;
-  if (valor === undefined) {
-    try { valor = obtenerClaves(); } catch { valor = null; }
-  }
-  if (valor) h['x-quantum-claves'] = valor;
-  return h;
+async function clavesPara(modelo, signal) {
+  try { return await obtenerClaves(modelo, signal); } catch { return null; }
 }
+
+const conClaves = (claves, extra = {}) => (claves ? { ...extra, 'x-quantum-claves': claves } : extra);
 
 async function leerJson(ruta) {
   const r = await fetch(ruta);
@@ -26,13 +23,15 @@ async function leerJson(ruta) {
 
 export const api = {
   // Devuelve la Response tal cual: con r.ok, el cuerpo es el streaming del proveedor.
-  chat({ modelo = 'auto', mensajes, instrucciones, plugins, signal } = {}) {
+  async chat({ modelo = 'auto', mensajes, instrucciones, plugins, signal } = {}) {
     const cuerpo = { modelo, mensajes };
     if (instrucciones) cuerpo.instrucciones = instrucciones;
     if (Array.isArray(plugins) && plugins.length) cuerpo.plugins = plugins;
+    const claves = await clavesPara(modelo, signal);
+    // Si mientras tanto tocaron Detener, fetch corta solo: el pedido no sale.
     return fetch('/api/chat', {
       method: 'POST',
-      headers: conClaves({ 'content-type': 'application/json' }),
+      headers: conClaves(claves, { 'content-type': 'application/json' }),
       body: JSON.stringify(cuerpo),
       signal,
     });
@@ -44,7 +43,7 @@ export const api = {
   async modelosPropios(proveedor, claves, { signal } = {}) {
     let r;
     try {
-      r = await fetch(`/api/modelos-propios?proveedor=${encodeURIComponent(proveedor)}`, { headers: conClaves({}, claves), signal });
+      r = await fetch(`/api/modelos-propios?proveedor=${encodeURIComponent(proveedor)}`, { headers: conClaves(claves), signal });
     } catch {
       return { estado: 0, modelos: [] };
     }
@@ -94,8 +93,12 @@ export function datosDeRespuesta(r) {
     motivo = ''; // mal codificado: mejor sin motivo que con basura
   }
   const intencion = r.headers.get('x-quantum-intencion');
+  const modelo = r.headers.get('x-quantum-modelo') || '';
+  // Dónde anduvo una IA de la casa, solo si no fue donde siempre (los GPT-OSS tienen respaldo en Cloudflare).
+  const donde = r.headers.get('x-quantum-proveedor') || '';
   return {
-    modelo: r.headers.get('x-quantum-modelo') || '',
+    modelo,
+    donde: donde === modelo.slice(0, modelo.indexOf(':')) ? '' : donde,
     motivo,
     intencion: ['charla', 'razonar', 'codigo'].includes(intencion) ? intencion : null,
     casa: r.headers.get('x-quantum-casa') !== '0',
@@ -104,11 +107,13 @@ export function datosDeRespuesta(r) {
 }
 
 // El error de una respuesta que no salió bien: { tipo, mensaje, proveedor?, limite?, usados?, estado }.
-// tipo: 'cupo' | 'clave' | 'proveedor' | 'entrada' | 'red' (lo demás cuenta como 'proveedor').
+// tipo: 'cupo' | 'capacidad' | 'retirada' | 'clave' | 'proveedor' | 'entrada' | 'red' (lo demás cuenta como 'proveedor').
+// Con 'capacidad' (las IAs gratis sin lugar): hoy, renueva? (fecha ISO), modelo? (el elegido a mano) y propiaFallo?.
+// Con 'retirada' (esa IA ya no está gratis): modelo.
 export async function leerError(r) {
   let datos = {};
   try { datos = await r.json(); } catch { /* el cuerpo no es JSON */ }
-  const tipos = ['cupo', 'clave', 'proveedor', 'entrada'];
+  const tipos = ['cupo', 'capacidad', 'retirada', 'clave', 'proveedor', 'entrada'];
   const error = {
     tipo: tipos.includes(datos?.error) ? datos.error : 'proveedor',
     mensaje: typeof datos?.mensaje === 'string' ? datos.mensaje : '',
@@ -117,5 +122,11 @@ export async function leerError(r) {
   if (typeof datos?.proveedor === 'string') error.proveedor = datos.proveedor;
   if (Number.isFinite(datos?.limite)) error.limite = datos.limite;
   if (Number.isFinite(datos?.usados)) error.usados = datos.usados;
+  if (typeof datos?.modelo === 'string') error.modelo = datos.modelo;
+  if (error.tipo === 'capacidad') {
+    error.hoy = datos.hoy === true;
+    if (typeof datos.renueva === 'string' && !Number.isNaN(Date.parse(datos.renueva))) error.renueva = datos.renueva;
+    if (datos.propiaFallo === true) error.propiaFallo = true;
+  }
   return error;
 }

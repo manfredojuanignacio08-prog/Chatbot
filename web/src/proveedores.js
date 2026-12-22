@@ -2,7 +2,36 @@
 import { PROVEEDORES } from './modelos.js';
 
 const MAX_DETALLE = 300;
+// Los modelos de Groq que piensan, salvo GPT-OSS (que no acepta reasoning_format y ya lo manda aparte):
+// si no se pide 'parsed', lo que piensan llega entre etiquetas <think> dentro del texto. Según Groq, Qwen
+// con el esfuerzo por defecto no devuelve lo que piensa; se pide igual, por si lo hace.
+// https://console.groq.com/docs/reasoning
+const APARTE = { reasoning_format: 'parsed' };
+const EXTRAS_GROQ = {
+  'qwen/qwen3.8-27b': APARTE, 'minimaxai/minimax-m2.7': APARTE, 'meta-models/muse-spark-open': APARTE,
+};
+const ES_GROQ = new Set(['groq', 'groq-propia']);
 const ROLES = { usuario: 'user', asistente: 'assistant' };
+
+// GLM 4.7 Flash piensa por defecto y no tiene niveles: lo que piensa saldría del tope de la respuesta y del
+// presupuesto de neuronas. Va apagado, así tampoco puede mezclarse con el texto.
+const EXTRAS_CLOUDFLARE = { '@cf/zai-org/glm-4.7-flash': { chat_template_kwargs: { enable_thinking: false } } };
+
+// Qué dice un error del proveedor. 'dia' o 'momento': no hay lugar (se terminó lo de hoy, o muchas personas a
+// la vez). 'retirada': esa IA ya no está gratis (la sacaron o pide el plan pago). 'no-cuenta': no puede con
+// este pedido (muy largo). null: falló.
+// Groq avisa con un 429. Workers AI no trae estado: el código viene en el texto, "3036: ...".
+// https://developers.cloudflare.com/workers-ai/platform/errors/
+function limiteDe(proveedor, estado, detalle) {
+  if (proveedor === 'cloudflare') {
+    const codigo = /(?:^|\s)(\d{4}):/.exec(detalle)?.[1];
+    return { 3036: 'dia', 3040: 'momento', 3006: 'no-cuenta', 5028: 'retirada', 5035: 'retirada' }[codigo] ?? null;
+  }
+  if (estado === 413) return 'no-cuenta';
+  if (estado === 404 || (estado === 400 && /decommissioned/i.test(detalle))) return 'retirada';
+  if (estado !== 429) return null;
+  return /\bper day\b/i.test(detalle) ? 'dia' : 'momento';
+}
 
 export class ErrorProveedor extends Error {
   constructor(proveedor, estado, detalle) {
@@ -11,6 +40,7 @@ export class ErrorProveedor extends Error {
     this.proveedor = proveedor;
     this.estado = estado;
     this.detalle = detalle;
+    this.limite = limiteDe(proveedor, estado, String(detalle));
   }
 }
 
@@ -43,11 +73,12 @@ async function enviar(proveedor, fetchImpl, url, init) {
 export function pedirOpenAICompat({
   proveedor = 'openai', base, clave, modelo, sistema, mensajes, maxTokens, signal, fetchImpl = fetch,
 }) {
+  const extras = ES_GROQ.has(proveedor) && Object.hasOwn(EXTRAS_GROQ, modelo) ? EXTRAS_GROQ[modelo] : {};
   return enviar(proveedor, fetchImpl, `${base}/chat/completions`, {
     method: 'POST',
     headers: { authorization: `Bearer ${clave}`, 'content-type': 'application/json' },
     body: JSON.stringify({
-      model: modelo, messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens,
+      model: modelo, messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens, ...extras,
     }),
     signal,
   });
@@ -68,7 +99,7 @@ export async function pedirWorkersAI({ ai, modelo, sistema, mensajes, maxTokens 
   let flujo;
   try {
     flujo = await ai.run(modelo, {
-      messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens,
+      messages: aMensajesOpenAI(sistema, mensajes), stream: true, max_tokens: maxTokens, ...EXTRAS_CLOUDFLARE[modelo],
     });
   } catch (e) {
     throw new ErrorProveedor('cloudflare', 0, String(e?.message ?? e).slice(0, MAX_DETALLE));

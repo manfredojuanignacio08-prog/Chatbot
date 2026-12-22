@@ -1,0 +1,8 @@
+# Encabezados de seguridad de todo lo que sirve Cloudflare desde public/ (la app, las páginas y la 404).
+# El servidor de las pruebas (test/ui/servidor.cjs) lee este mismo archivo. Las respuestas de /api/* las
+# arma el Worker y no pasan por acá.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), geolocation=()
