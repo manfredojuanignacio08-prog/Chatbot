@@ -12,7 +12,7 @@
 
 Esta es la primera de cinco etapas (sección 8 del diseño). Las etapas 2 a 5 (archivos y voz, herramientas, compartir y funciones nuevas, cierre) tienen su propio plan, que se escribe al terminar esta, con lo aprendido de las APIs reales.
 
-**Cambio del 22/12/2026 (decisión de Juan):** no hay más Gemini con clave de la casa, por las condiciones de Google; queda solo con la clave propia (`google`). Qwen 3.8, en Groq, toma su lugar en las listas de Auto. **Segundo cambio, el mismo día:** Quantum sigue en el plan gratis de Cloudflare, que ya no incluye Kimi (retirados el 20/11/2026), DeepSeek V4.1 Flash ni GLM 5.3 (piden el plan pago). Las IAs gratis quedan en 7, entra GLM 4.7 Flash, los GPT-OSS tienen respaldo en Cloudflare y no hay más modelos ni cupo "pesados". Este plan ya refleja los dos cambios. **Tercer cambio, el mismo día, después de la revisión final:** Auto decide solo con reglas (no hay más `clasificarConIA`); hay un contador `intento` de 80 por día que no se devuelve, una parte de 1.500 neuronas por persona, 10 pedidos por minuto (`RITMO`) y un freno (`IAS_GRATIS`); IPv6 cuenta por su /64; los POST salen solo de la propia página; `/api/chat` lee hasta 1 MB y usa los últimos 200 mensajes; las claves propias usan el parámetro de largo de cada proveedor; y una limpieza diaria borra los contadores de más de 7 días. Donde las tareas de abajo digan otra cosa, vale esto y el código.
+**Cambio del 22/12/2026 (decisión de Juan):** no hay más Gemini con clave de la casa, por las condiciones de Google; queda solo con la clave propia (`google`). Qwen 3.8, en Groq, toma su lugar en las listas de Auto. **Segundo cambio, el mismo día:** Quantum sigue en el plan gratis de Cloudflare, que ya no incluye Kimi (retirados el 20/11/2026), DeepSeek V4.1 Flash ni GLM 5.3 (piden el plan pago). Las IAs gratis quedan en 7, entra GLM 4.7 Flash, los GPT-OSS tienen respaldo en Cloudflare y no hay más modelos ni cupo "pesados". Este plan ya refleja los dos cambios. **Tercer cambio, el mismo día, después de la revisión final:** Auto decide solo con reglas (no hay más `clasificarConIA`); hay un contador `intento` de 60 por día que no se devuelve, una parte de 1.500 neuronas por persona (no vuelven si se corta con Cloudflare ya trabajando), 10 pedidos por minuto (`RITMO`) y un freno (`IAS_GRATIS`); IPv6 cuenta por su /64; los POST salen solo de la propia página; `/api/chat` lee hasta 1 MB y usa los últimos 200 mensajes; las claves propias usan el parámetro de largo de cada proveedor; y una limpieza diaria borra los contadores de más de 7 días. Donde las tareas de abajo digan otra cosa, vale esto y el código.
 
 ## Global Constraints
 
@@ -23,7 +23,7 @@ Esta es la primera de cinco etapas (sección 8 del diseño). Las etapas 2 a 5 (a
 - Claves de la casa solo como secretos del Worker: `GROQ_API_KEY`, `SAL`. Workers AI por binding `AI`; D1 por binding `DB`.
 - Las claves propias viven solo en `localStorage` del navegador y viajan en el encabezado `x-quantum-claves`, solo las que el pedido puede usar (con Auto, como mucho una; con una IA de la casa, ninguna). El Worker nunca las escribe en registros, en D1 ni en respuestas. Nada de `console.log` de encabezados ni de cuerpos.
 - El Worker no parsea el streaming token por token (límite de 10 ms de CPU del plan gratis): devuelve `response.body` del proveedor tal cual.
-- Cupo de la casa por persona y por día (UTC): 40 mensajes. Pedidos a las IAs de la casa: 80 por día, que no se devuelven. Presupuesto global diario de Workers AI: 9.000 neuronas (de las 10.000 gratis), y hasta 1.500 por persona. Unos 10 pedidos al chat por minuto y por persona. Con clave propia no se cuenta cupo de la casa, pero sí el ritmo.
+- Cupo de la casa por persona y por día (UTC): 40 mensajes. Pedidos a las IAs de la casa: 60 por día, que no se devuelven. Presupuesto global diario de Workers AI: 9.000 neuronas (de las 10.000 gratis), y hasta 1.500 por persona. Unos 10 pedidos al chat por minuto y por persona. Con clave propia no se cuenta cupo de la casa, pero sí el ritmo.
 - Respuestas: hasta 2.048 tokens con claves de la casa y 8.192 con clave propia (4.096 en Groq); entrada recortada a 200 mensajes y 48.000 caracteres.
 - Primero celular, modo claro y oscuro, accesible con teclado y lector de pantalla, movimiento que respeta "reducir movimiento".
 - La interfaz sigue `web/DISENO.md` y usa solo los tokens de `public/css/tokens.css`. `docs/diseno/propuesta-aprobada.html` es la referencia visual aprobada: se mira, no se copia su código.
@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS presupuesto (dia TEXT NOT NULL, quien TEXT NOT NULL, 
 ```
 
 - Produces (en `src/cupo.js`):
-  - `LIMITES = { mensaje: 40, intento: 80, comentario: 10, github: 20 }`, `NEURONAS_POR_PERSONA = 1500`, `PRESUPUESTO_NEURONAS = 9000`.
+  - `LIMITES = { mensaje: 40, intento: 60, comentario: 10, github: 20 }`, `NEURONAS_POR_PERSONA = 1500`, `PRESUPUESTO_NEURONAS = 9000`.
   - `diaUTC(fecha = new Date()) -> 'AAAA-MM-DD'`.
   - `quienEs(request, sal, dia) -> Promise<string>`: SHA-256 en hex de `sal + '|' + dia + '|' + ip`, con `ip` de `cf-connecting-ip` (o `'sin-ip'`).
   - `consumir(db, { dia, quien, tipo }) -> Promise<boolean>`: suma 1 solo si `usados < LIMITES[tipo]`, en una sola sentencia (`INSERT ... ON CONFLICT ... DO UPDATE SET usados = usados + 1 WHERE usados < ? RETURNING usados`); `false` si no había lugar.

@@ -529,6 +529,7 @@ test('los topes que cuidan la capacidad de todas las personas están contados, c
     assert.match(texto, /una sexta parte/);
   }
   assert.match(como, /si tocás Detener antes de que empiece la respuesta/);
+  assert.match(como, /Si tocás Detener antes de que empiece la respuesta y una de ellas ya estaba trabajando, el mensaje se devuelve, pero lo que gastó no\./);
   assert.ok(privacidad.includes(`más de ${simple.limit} pedidos por minuto`));
   assert.match(privacidad, /le pasa ese mismo código al limitador de Cloudflare/);
   // IPv6: la red, no la dirección entera.

@@ -320,6 +320,10 @@ async function responder(request, env) {
         return errorIntentos(dia);
       }
     }
+    if (signal.aborted) { // se fue mientras se anotaba: todavía no se llamó a nadie
+      await devolverReserva();
+      break;
+    }
 
     try {
       const respuesta = await pedir({
@@ -350,7 +354,10 @@ async function responder(request, env) {
       if (recortado || pedido.faltan) encabezados['x-quantum-recortado'] = '1';
       return new Response(respuesta.body, { status: 200, headers: encabezados });
     } catch (e) {
-      await devolverReserva();
+      // Si la persona se va con Cloudflare ya trabajando, lo que gastó no vuelve: si no, mandar y Detener chats largos
+      // se llevaría la capacidad de todas. Un rechazo con código (lleno, retirada, plan pago) no gastó nada.
+      const yaTrabajaba = signal.aborted && !(e instanceof ErrorProveedor && e.limite);
+      if (!yaTrabajaba) await devolverReserva();
       const motivoPropia = !paso.casa && ((e instanceof ErrorProveedor && e.motivo) || 'otro');
       if (motivoPropia === 'clave') {
         const { nombre } = PROVEEDORES[paso.proveedor];

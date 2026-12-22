@@ -20,6 +20,18 @@ test('detecta razonar, acentuadas o no', () => {
   }
 });
 
+test('"error" solo no alcanza para ser código: hace falta otra señal técnica', () => {
+  for (const t of [
+    'cometí un error con mi novia', 'fue un error mudarme tan lejos, extraño a mis amigos', 'Error mío, perdón, era el martes', 'me da miedo cometer un error en la entrevista',
+    'el error más grande de mi vida', 'tuve un error con la fecha del turno', 'corregime los errores de ortografía',
+  ]) assert.notEqual(detectarIntencion(t), 'codigo', t);
+  for (const t of [
+    'me tira un error', 'me da error', 'me dio un error raro', 'me sale este error', 'me aparece un error', 'tengo un error', 'analizá este error', 'solucioname este error',
+    'TypeError: x is not a function', 'NullPointerException en la línea 12', 'error 404', 'error de sintaxis', 'hay un error al compilar', 'un error en la consola',
+    'error al instalar Windows', 'no entiendo el error del servidor', 'un error en python', 'un error en mi código',
+  ]) assert.equal(detectarIntencion(t), 'codigo', t);
+});
+
 test('código gana sobre razonar', () => {
   assert.equal(detectarIntencion('analizá este error'), 'codigo');
 });

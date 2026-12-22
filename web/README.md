@@ -34,8 +34,8 @@ Las IAs gratis salen de una sola cuenta de Groq y una de Cloudflare: su capacida
 | Tope | Valor | Dónde se cambia |
 |---|---|---|
 | Mensajes por persona y por día | 40; se devuelven si nadie respondió | `LIMITES.mensaje`, `src/cupo.js` |
-| Pedidos a las IAs gratis por persona y por día | 80; no se devuelven nunca | `LIMITES.intento`, `src/cupo.js` |
-| Neuronas de Cloudflare por persona y por día | 1.500 | `NEURONAS_POR_PERSONA`, `src/cupo.js` |
+| Pedidos a las IAs gratis por persona y por día | 60 (los 40 mensajes y 20 más, cortados o fallidos); no se devuelven nunca | `LIMITES.intento`, `src/cupo.js` |
+| Neuronas de Cloudflare por persona y por día | 1.500; no se devuelven si la persona corta con la IA ya trabajando | `NEURONAS_POR_PERSONA`, `src/cupo.js` |
 | Neuronas de Cloudflare entre todas, por día | 9.000, de las 10.000 gratis | `PRESUPUESTO_NEURONAS`, `src/cupo.js` |
 | Pedidos al chat por minuto y por persona | unos 10 | `ratelimits`, `wrangler.jsonc` |
 | Comentarios y repositorios revisados por día | 10 y 20 | `LIMITES`, `src/cupo.js` |

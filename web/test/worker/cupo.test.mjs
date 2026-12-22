@@ -15,10 +15,10 @@ test('el mensaje 40 entra y el 41 no', async () => {
   assert.equal(await consumir(DB, { dia, quien, tipo: 'mensaje' }), false);
 });
 
-test('el intento 80 entra y el 81 no, aparte de los mensajes', async () => {
+test('el intento 60 entra y el 61 no, aparte de los mensajes', async () => {
   const { DB } = crearEntorno();
-  assert.equal(LIMITES.intento, 80);
-  for (let i = 0; i < 80; i++) assert.equal(await consumir(DB, { dia, quien, tipo: 'intento' }), true);
+  assert.equal(LIMITES.intento, 60);
+  for (let i = 0; i < 60; i++) assert.equal(await consumir(DB, { dia, quien, tipo: 'intento' }), true);
   assert.equal(await consumir(DB, { dia, quien, tipo: 'intento' }), false);
   assert.equal(await consumir(DB, { dia, quien, tipo: 'mensaje' }), true);
 });

@@ -1,11 +1,11 @@
 // Cupo diario por persona y presupuesto de neuronas de Workers AI (el de todas las personas y la parte de cada una).
 // "mensaje" es el cupo que ve la persona: se devuelve si nadie respondió. "intento" cuenta los pedidos que llegaron
 // a una IA de la casa y no se devuelve nunca: sin eso, mandar y Detener sin parar gastaría gratis la capacidad de
-// Groq, que es una sola para todas las personas.
+// Groq, que es una sola para todas las personas. Son 60: los 40 mensajes y 20 más, cortados o fallidos.
 // "comentario" cuenta los comentarios del día (POST /api/comentario) con el mismo código anónimo:
 // la fila del contador vive en cupos y el comentario, en su propia tabla, sin ese código.
 // "github" cuenta los repositorios revisados en el día (POST /api/plugins/github).
-export const LIMITES = { mensaje: 40, intento: 80, comentario: 10, github: 20 };
+export const LIMITES = { mensaje: 40, intento: 60, comentario: 10, github: 20 };
 export const PRESUPUESTO_NEURONAS = 9000; // por día, entre todas las personas
 export const NEURONAS_POR_PERSONA = 1500; // por día, para que nadie se lleve lo de todas
 

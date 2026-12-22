@@ -262,8 +262,9 @@ tamaño y nunca ve las claves.
   dictado por día. Además, un presupuesto diario global de neuronas: cada IA de Cloudflare reserva las
   suyas y, cuando se terminan, cuenta como llena por hoy. Si no hay lugar en ninguna, Quantum avisa que la
   capacidad gratis es de todas las personas juntas y no descuenta el mensaje. Con clave propia no hay cupo de la casa para ese proveedor.
-- Topes que cuidan esa capacidad compartida (22/12/2026): 80 pedidos por día a las IAs de la casa, que no
-  se devuelven aunque se devuelva el mensaje; 1.500 neuronas por persona y por día, de las 9.000 de todas;
+- Topes que cuidan esa capacidad compartida (22/12/2026): 60 pedidos por día a las IAs de la casa, que no
+  se devuelven aunque se devuelva el mensaje; 1.500 neuronas por persona y por día, de las 9.000 de todas, que no
+  se devuelven si se corta con la IA de Cloudflare ya trabajando;
   unos 10 pedidos por minuto; y un freno, `IAS_GRATIS=apagadas`, que apaga las IAs de la casa y deja andar
   las claves propias. Una persona es su IPv4 o su red /64 de IPv6. Los POST salen solo de la propia página.
 - Tope de largo de respuesta: 2.048 tokens con claves de la casa y 8.192 con clave propia (4.096 en Groq).

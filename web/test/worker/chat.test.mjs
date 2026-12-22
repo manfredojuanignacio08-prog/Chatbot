@@ -679,7 +679,7 @@ const pedidoCortable = (cuerpo) => {
   return { control, request: new Request(pedido(cuerpo), { signal: control.signal }) };
 };
 
-test('Detener antes de la respuesta corta la IA, no prueba las que siguen y devuelve el mensaje y las neuronas', async () => {
+test('Detener antes de la respuesta corta la IA, no prueba las que siguen y devuelve el mensaje; lo que Cloudflare ya empezó no vuelve', async () => {
   for (const cuerpo of [hola, razonar, { ...hola, modelo: `cloudflare:${GEMMA_CF}` }]) {
     const { control, request } = pedidoCortable(cuerpo);
     const probados = [];
@@ -699,8 +699,59 @@ test('Detener antes de la respuesta corta la IA, no prueba las que siguen y devu
     assert.equal(probados.length, 1, probados.join());
     assert.equal(cortados, 1);
     assert.equal((await cupoDe(env)).mensaje.usados, 0);
-    assert.equal(await neuronasUsadas(env), 0);
+    assert.equal(await neuronasUsadas(env), cuerpo.modelo === 'auto' ? 0 : neuronasDe(GEMMA_CF, cuerpo));
   }
+});
+
+test('Detener con Cloudflare trabajando no devuelve las neuronas, ni a la persona ni al total: no se puede gastar de más', async () => {
+  const largo = { modelo: `cloudflare:${MISTRAL_CF}`, mensajes: [{ rol: 'usuario', texto: 'palabra '.repeat(6000) }] };
+  const cada = neuronasPara(precioDe(MISTRAL_CF), SISTEMA_BASE.length + 48000);
+  let llamadas = 0;
+  const env = crearEntorno({ ai: { run: (_, __, { signal }) => new Promise((_ok, no) => { llamadas += 1; signal.addEventListener('abort', () => no(new Error('aborted'))); }) } });
+  for (let i = 0; i < 10; i++) {
+    const { control, request } = pedidoCortable(largo);
+    const { ctx, fin } = conCtx();
+    const listo = worker.fetch(request, env, ctx);
+    setTimeout(() => control.abort(), 5);
+    await listo;
+    await fin();
+  }
+  const entran = Math.floor(1500 / cada);
+  assert.equal(llamadas, entran);
+  assert.equal(await neuronasUsadas(env), cada * entran);
+  const { dia, quien } = await identidad(env);
+  assert.equal(await env.DB.prepare('SELECT neuronas FROM presupuesto WHERE dia = ? AND quien = ?').bind(dia, quien).first('neuronas'), cada * entran);
+  assert.equal((await cupoDe(env)).mensaje.usados, 0);
+});
+
+test('si la persona se va y Cloudflare había rechazado el pedido, las neuronas se devuelven', async () => {
+  for (const texto of [SIN_NEURONAS, '3040: Capacity temporarily exceeded', '5028: x was deprecated', '5035: This model requires a Workers Paid plan.', '5007: No such model', '3006: Request is too large']) {
+    const { control, request } = pedidoCortable({ ...hola, modelo: `cloudflare:${GEMMA_CF}` });
+    // Rechaza y enseguida la persona se va, antes de que el Worker anote nada.
+    const env = crearEntorno({ ai: { run: () => { const p = Promise.reject(new Error(texto)); p.catch(() => control.abort()); return p; } } });
+    const { ctx, fin } = conCtx();
+    await worker.fetch(request, env, ctx);
+    await fin();
+    assert.deepEqual([await neuronasUsadas(env), (await cupoDe(env)).mensaje.usados], [0, 0], texto);
+  }
+});
+
+test('si la persona se va antes de llamar a Cloudflare, no se la llama y se devuelve todo', async () => {
+  const { control, request } = pedidoCortable({ ...hola, modelo: `cloudflare:${GEMMA_CF}` });
+  const { modelos, ai } = simularAI({ [GEMMA_CF]: SSE });
+  const env = crearEntorno({ ai });
+  const { prepare } = env.DB;
+  // Se va mientras se anota el intento, con las neuronas ya reservadas.
+  env.DB.prepare = (sql) => {
+    const s = prepare(sql);
+    return { bind: (...v) => { if (v.includes('intento')) control.abort(); return s.bind(...v); } };
+  };
+  const { ctx, fin } = conCtx();
+  await worker.fetch(request, env, ctx);
+  await fin();
+  env.DB.prepare = prepare;
+  assert.deepEqual(modelos, []);
+  assert.deepEqual([await neuronasUsadas(env), (await cupoDe(env)).mensaje.usados], [0, 0]);
 });
 
 test('wrangler.jsonc pide la señal de que el cliente se fue: sin eso Detener no llega al Worker', () => {
@@ -735,14 +786,14 @@ test('si la persona ya se había ido no se reserva y no se llama a nadie', async
   }
 });
 
-test('si la IA contesta justo cuando la persona se fue, no se descuenta y se suelta el streaming', async () => {
+test('si la IA contesta justo cuando la persona se fue, el mensaje no se descuenta y se suelta el streaming', async () => {
   const { control, request } = pedidoCortable({ ...hola, modelo: `cloudflare:${GEMMA_CF}` });
   let soltado = false;
   const env = crearEntorno({ ai: { run: async () => { control.abort(); return new ReadableStream({ cancel() { soltado = true; } }); } } });
   await worker.fetch(request, env, conCtx().ctx);
   assert.equal(soltado, true);
   assert.equal((await cupoDe(env)).mensaje.usados, 0);
-  assert.equal(await neuronasUsadas(env), 0);
+  assert.equal(await neuronasUsadas(env), neuronasDe(GEMMA_CF, hola), 'Cloudflare ya había trabajado');
 });
 
 // ---- los topes que cuidan la capacidad de todas las personas ----
@@ -771,7 +822,7 @@ test('una clave falsa en Auto no gasta nada de la casa: ni un pedido a Groq, ni 
   assert.deepEqual([await usadosDe(env, 'intento'), await usadosDe(env, 'mensaje')], [0, 0]);
 });
 
-test('mandar y Detener 200 veces llega a la casa 80 veces, no más: el mensaje se devuelve y el intento no', async () => {
+test('mandar y Detener 200 veces llega a la casa 60 veces, no más: el mensaje se devuelve y el intento no', async () => {
   let llamadas = 0;
   const env = crearEntorno({ fetchSimulado: (_, init) => new Promise((_ok, no) => { llamadas += 1; init.signal.addEventListener('abort', () => no(new Error('aborted'))); }) });
   for (let i = 0; i < 200; i++) {
@@ -782,22 +833,22 @@ test('mandar y Detener 200 veces llega a la casa 80 veces, no más: el mensaje s
     await listo;
     await fin();
   }
-  assert.equal(llamadas, 80);
-  assert.deepEqual([await usadosDe(env, 'intento'), await usadosDe(env, 'mensaje')], [80, 0]);
+  assert.equal(llamadas, 60);
+  assert.deepEqual([await usadosDe(env, 'intento'), await usadosDe(env, 'mensaje')], [60, 0]);
 });
 
 test('sin intentos responde 429 "intentos" con cuándo se renueva, sin llamar a nadie ni descontar; la clave propia sigue', async () => {
   const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse, [URL_DEEPSEEK]: sse });
   const { modelos, ai } = simularAI({ [GEMMA_CF]: SSE });
   const env = crearEntorno({ fetchSimulado, ai });
-  await gastar(env, 'intento', 80);
+  await gastar(env, 'intento', 60);
   for (const cuerpo of [hola, codigo, { ...hola, modelo: `cloudflare:${GEMMA_CF}` }]) {
     const r = await enviar(env, cuerpo);
     assert.equal(r.status, 429);
     const datos = await r.json();
     assert.deepEqual([datos.error, datos.renueva, typeof datos.mensaje], ['intentos', medianocheUTC(), 'string']);
   }
-  assert.deepEqual([llamadas.length, modelos.length, await usadosDe(env, 'mensaje'), await usadosDe(env, 'intento'), await neuronasUsadas(env)], [0, 0, 0, 80, 0]);
+  assert.deepEqual([llamadas.length, modelos.length, await usadosDe(env, 'mensaje'), await usadosDe(env, 'intento'), await neuronasUsadas(env)], [0, 0, 0, 60, 0]);
   const propia = await enviar(env, codigo, { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) });
   assert.equal(propia.status, 200);
   await propia.text();
