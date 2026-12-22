@@ -93,8 +93,8 @@ export async function pluginsParaPedir({ signal } = {}) {
       lista.push({ nombre: p.nombre, instrucciones });
     }
   });
-  if (sinCargar.length) aviso(t('plugins.sinCargar', sinCargar.join(', ')));
-  else if (sinLugar.length) aviso(t('plugins.sinLugar', sinLugar.join(', ')));
+  const faltan = [sinCargar.length && t('plugins.sinCargar', sinCargar), sinLugar.length && t('plugins.sinLugar', sinLugar)].filter(Boolean);
+  if (faltan.length) aviso(faltan.join(' '));
   return lista;
 }
 
@@ -140,11 +140,19 @@ async function porQueNoEntra(p) {
   return largo > MAX_INSTRUCCIONES_TOTAL ? 'largos' : null;
 }
 
-export const textoDelMotivo = (motivo) => t(`plugins.motivos.${motivo}`, MAX_PLUGINS);
+export const textoDelMotivo = (motivo, n = 1) => t(`plugins.motivos.${motivo}`, MAX_PLUGINS, n);
 
-// Prende o apaga un plugin (sin decir cuál, lo contrario de como está). Devuelve cómo quedó. avisar:
-// dónde se cuenta por qué no se pudo prender.
-export function alternar(id, prender, { avisar = aviso } = {}) {
+// Un solo aviso para todos: un aviso nuevo reemplaza al anterior y se perderían los nombres. clave: el
+// texto de plugins.* que los cuenta ('noSePrendio' o 'quedoApagado'). lista: [[nombre, motivo]].
+export function avisarJuntos(clave, lista) {
+  const porMotivo = new Map();
+  for (const [nombre, motivo] of lista) porMotivo.set(motivo, [...(porMotivo.get(motivo) ?? []), nombre]);
+  if (porMotivo.size) aviso([...porMotivo].map(([motivo, nombres]) => t(`plugins.${clave}`, nombres, textoDelMotivo(motivo, nombres.length))).join(' '));
+}
+
+// Prende o apaga un plugin (sin decir cuál, lo contrario de como está). Devuelve cómo quedó.
+// avisar(texto, motivo): dónde se cuenta por qué no se pudo prender.
+export function alternar(id, prender, { avisar = (texto) => aviso(texto) } = {}) {
   return enCola(async () => {
     const p = pluginPorId(id);
     if (!p?.instalado) return false;
@@ -152,7 +160,7 @@ export function alternar(id, prender, { avisar = aviso } = {}) {
     if (si === p.activo) return si;
     const motivo = si ? await porQueNoEntra(p) : null;
     if (motivo) {
-      avisar(t('plugins.noSePrendio', p.nombre, textoDelMotivo(motivo)));
+      avisar(t('plugins.noSePrendio', [p.nombre], textoDelMotivo(motivo)), motivo);
       cambio({ soloActivos: true });
       return false;
     }
@@ -238,6 +246,7 @@ function apagarSobrantes() {
   return enCola(async () => {
     const vistos = activos();
     const largos = await Promise.all(vistos.map((p) => textoDe(p).then((texto) => texto.length, () => 0)));
+    const apagados = [];
     let cuantos = 0;
     let total = 0;
     for (const [i, p] of vistos.entries()) {
@@ -249,9 +258,10 @@ function apagarSobrantes() {
       }
       p.activo = false;
       cambio({ soloActivos: true });
-      aviso(t('plugins.quedoApagado', p.nombre, textoDelMotivo(motivo)));
+      apagados.push([p.nombre, motivo]);
       await guardar(registroDe(p, { activo: false }));
     }
+    avisarJuntos('quedoApagado', apagados);
   });
 }
 

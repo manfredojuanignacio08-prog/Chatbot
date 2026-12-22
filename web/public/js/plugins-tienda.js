@@ -15,7 +15,7 @@ import { cabecera, sumarPagina } from './paginas.js';
 import { cerrarAjustes, sumarSeccion } from './dialogos.js';
 import { sumarALaPaleta } from './paleta.js';
 import {
-  alternar, desinstalar, deTerceros, instalados, instalar, listaDePlugins, pluginPorId, sumarPlugins, textoDe,
+  alternar, avisarJuntos, desinstalar, deTerceros, instalados, instalar, listaDePlugins, pluginPorId, sumarPlugins, textoDe,
   textoDelMotivo,
 } from './plugins.js';
 import {
@@ -129,16 +129,20 @@ function crearTarjeta(p) {
 }
 
 // El botón "Usar ahora" de un aviso: prende los que se acaban de sumar y lleva a un chat nuevo, donde se
-// ven las pastillas. Si alguno no entra, alternar() dice por qué.
+// ven las pastillas. Los que no entran se cuentan juntos, con el porqué.
 const usarAhora = (ids) => ({
   accion: {
     texto: t('plugins.usarAhora'),
     hacer: async () => {
       const prendidos = [];
-      for (const id of ids) if (await alternar(id, true)) prendidos.push(pluginPorId(id).nombre);
-      if (!prendidos.length) return;
-      irA('#/');
-      if (prendidos.length === ids.length) aviso(t('plugins.prendido', prendidos.join(', ')));
+      const afuera = [];
+      for (const id of ids) {
+        const { nombre } = pluginPorId(id) ?? {};
+        if (await alternar(id, true, { avisar: (_, motivo) => afuera.push([nombre, motivo]) })) prendidos.push(nombre);
+      }
+      if (prendidos.length) irA('#/');
+      if (afuera.length) avisarJuntos('noSePrendio', afuera);
+      else if (prendidos.length) aviso(t('plugins.prendido', prendidos.join(', ')));
     },
   },
 });
@@ -176,7 +180,7 @@ function ponerFiltro(nuevo) {
   pintarTarjetas();
 }
 
-// Los de terceros ya revisados que todavía no se instalaron: solo llevan a su repositorio.
+// Colecciones de terceros ya revisadas (indice.json): llevan a su repositorio, con la vista previa de siempre.
 function seccionTerceros() {
   const lista = deTerceros();
   if (!lista.length) return null;
@@ -186,7 +190,7 @@ function seccionTerceros() {
   cont.append(...lista.map((p) => {
     const li = el('li', 'tj');
     const textos = el('div');
-    const link = el('a', 'enlace', p.url.replace('https://github.com/', ''));
+    const link = el('a', 'enlace', p.url.split('/').slice(3, 5).join('/'));
     link.href = p.url;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';

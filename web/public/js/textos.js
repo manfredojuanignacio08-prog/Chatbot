@@ -7,6 +7,9 @@ export const ES_MAC = typeof navigator !== 'undefined'
   && /mac|iphone|ipad|ipod/i.test(navigator.userAgentData?.platform || navigator.platform || '');
 const mod = () => (ES_MAC ? '⌘' : 'Ctrl');
 
+// "Uno", "Uno y Dos", "Uno, Dos y Tres"
+const enLista = (nombres) => (nombres.length < 2 ? nombres.join('') : `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}`);
+
 export const TEXTOS = {
   app: {
     nombre: 'Quantum',
@@ -492,18 +495,18 @@ export const TEXTOS = {
     sinPaquete: 'No pude cargar los plugins de Quantum. Recargá la página para probar de nuevo.',
     prendido: (nombre) => `${nombre}: activado. Queda así en todos tus chats.`,
     seApago: (nombre) => `${nombre}: apagado`,
-    // Por qué uno no queda prendido.
+    // Por qué uno (o varios: n) no queda prendido.
     motivos: {
       muchos: (max) => `podés usar hasta ${max} plugins a la vez`,
-      largos: () => 'no entra con los que ya tenés activos (entre todos son demasiado largos)',
-      noCargo: () => 'no lo pude cargar, probá de nuevo',
+      largos: (max, n = 1) => `${n > 1 ? 'no entran' : 'no entra'} con los que ya tenés activos (entre todos son demasiado largos)`,
+      noCargo: (max, n = 1) => `no ${n > 1 ? 'los' : 'lo'} pude cargar, probá de nuevo`,
     },
-    noSePrendio: (nombre, motivo) => `No prendí ${nombre}: ${motivo}.`,
+    noSePrendio: (nombres, motivo) => `No prendí ${enLista(nombres)}: ${motivo}.`,
     volvioApagado: (nombre, motivo) => `${nombre} volvió apagado: ${motivo}.`,
-    quedoApagado: (nombre, motivo) => `${nombre} quedó apagado: ${motivo}.`,
+    quedoApagado: (nombres, motivo) => `${enLista(nombres)} ${nombres.length > 1 ? 'quedaron apagados' : 'quedó apagado'}: ${motivo}.`,
     noCargo: (nombre) => `No pude cargar ${nombre}. Probá de nuevo.`,
-    sinCargar: (nombres) => `Este mensaje fue sin ${nombres}: no pude cargarlo.`,
-    sinLugar: (nombres) => `Este mensaje fue sin ${nombres}: no entra con los demás que tenés activos.`,
+    sinCargar: (nombres) => `Este mensaje fue sin ${enLista(nombres)}: no pude ${nombres.length > 1 ? 'cargarlos' : 'cargarlo'}.`,
+    sinLugar: (nombres) => `Este mensaje fue sin ${enLista(nombres)}: no ${nombres.length > 1 ? 'entran' : 'entra'} con los demás que tenés activos.`,
     // Los que la persona puede sumar desde su repositorio, ya revisados (salen de plugins/indice.json).
     terceros: 'Para instalar desde GitHub',
     tercerosAyuda: 'Los hicieron otras personas. Vas a ver qué dice cada uno antes de instalarlo.',

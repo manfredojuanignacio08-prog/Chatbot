@@ -165,8 +165,10 @@ test('el paquete aparece instalado y filtra por categoría', async () => {
     assert.equal(await tarjeta(pagina, 'Presentaciones').count(), 1);
     await pagina.getByLabel('Buscar plugins').fill('zzz');
     await pagina.getByText('No hay plugins con ese nombre.').waitFor();
-    // Sin plugins de terceros revisados, esa sección no se muestra.
-    assert.equal(await pagina.locator('#pagina .terceros').count(), 0);
+    // Las cinco colecciones de terceros revisadas, aparte de los instalados.
+    const terceros = pagina.locator('#pagina .terceros');
+    assert.equal(await terceros.locator('li').count(), 5);
+    for (const link of await terceros.getByRole('link').all()) assert.match(await link.getAttribute('href'), /^https:\/\/github\.com\/[\w-]+\/[\w-]+\/tree\/main\//);
   });
 });
 
@@ -936,4 +938,43 @@ test('el interruptor del + cambia junto con la pastilla, sin esperar a que se gu
     await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 1);
     assert.equal(await interruptor(pagina, 'Tutor paso a paso').getAttribute('aria-checked'), 'true');
   });
+});
+
+test('sin colecciones de terceros, esa sección no se muestra', async () => {
+  await abrirApp(async (pagina) => {
+    await pagina.locator('.plug').first().waitFor();
+    assert.equal(await pagina.locator('#pagina .terceros').count(), 0);
+  }, {
+    hash: '#/plugins',
+    antes: (p) => p.route('**/plugins/indice.json', async (r) => r.fulfill({ json: { ...await (await r.fetch()).json(), terceros: [] } })),
+  });
+});
+
+test('varios plugins que no entran se cuentan en un solo aviso, con todos los nombres', async () => {
+  await abrirApp(async (pagina) => {
+    // Al abrir: 11 prendidos, tres de más.
+    const ocho = ['tutor', 'fichas', 'resumen', 'explicamelo', 'mails', 'corrector', 'informes', 'plan'];
+    await conPlugins(pagina, [...delPaquete(...ocho), ...['Aa', 'Bb', 'Cc'].map((n, i) => propio(`mio-${i}`, n, 10, { activo: true, creado: i + 1 }))]);
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 8);
+    await aviso(pagina, 'Aa, Bb y Cc quedaron apagados: podés usar hasta 8 plugins a la vez.');
+
+    // "Usar ahora" con dos nuevos y los lugares ocupados.
+    await pagina.locator('#barra [data-pagina="plugins"]').click();
+    await simularGitHub(pagina, VISTA);
+    await pagina.getByRole('button', { name: 'Agregar desde GitHub' }).click();
+    await dialogo(pagina).getByLabel('Link del repositorio').fill(REPO);
+    await pagina.keyboard.press('Enter');
+    await dialogo(pagina).getByRole('button', { name: 'Instalar 2 plugins' }).click();
+    await pagina.locator('#aviso').getByRole('button', { name: 'Usar ahora' }).click();
+    await aviso(pagina, 'No prendí Poeta y Otro: podés usar hasta 8 plugins a la vez.');
+  });
+});
+
+test('un mensaje al que le faltan plugins por dos motivos los nombra en un solo aviso', async () => {
+  await abrirApp(async (pagina) => {
+    await conPlugins(pagina, [...delPaquete('mails', 'corrector'), propio('mio-a', 'Aa', 11000, { activo: true }), propio('mio-b', 'Bb', 11000, { activo: true })]);
+    await pagina.waitForFunction(() => document.querySelectorAll('#activos .pastilla').length === 4);
+    await mandar(pagina, 'hola');
+    await aviso(pagina, 'Este mensaje fue sin Mails y mensajes y Corrector de estilo: no pude cargarlos.');
+  }, { antes: (p) => p.route(/plugins\/(mails|corrector)\/SKILL\.md/, (r) => r.abort()), permitidos: /Failed to load resource/ });
 });

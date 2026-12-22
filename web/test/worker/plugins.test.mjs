@@ -388,7 +388,14 @@ const PAQUETE = fileURLToPath(new URL('../../public/plugins/', import.meta.url))
 test('el paquete: 17 plugins, cada SKILL.md completo, corto y de acuerdo con indice.json', () => {
   const indice = JSON.parse(readFileSync(`${PAQUETE}indice.json`, 'utf8'));
   assert.equal(indice.plugins.length, 17);
-  assert.ok(Array.isArray(indice.terceros));
+  // Las colecciones de terceros: solo links a GitHub que el Worker sabe leer, sin repetir.
+  assert.equal(indice.terceros.length, 5);
+  for (const p of indice.terceros) {
+    assert.deepEqual(Object.keys(p).sort(), ['descripcion', 'nombre', 'url']);
+    assert.ok(analizarUrl(p.url)?.ruta, `${p.nombre}: la carpeta, no el repositorio entero`);
+    assert.ok(p.nombre.length <= 60 && p.descripcion.length <= 200, p.nombre);
+  }
+  assert.equal(new Set(indice.terceros.map((p) => p.url)).size, 5);
   const cuantos = {};
   for (const p of indice.plugins) cuantos[p.categoria] = (cuantos[p.categoria] ?? 0) + 1;
   assert.deepEqual(cuantos, { estudio: 3, comprension: 2, codigo: 4, diseno: 2, escritura: 3, datos: 1, trabajo: 2 });

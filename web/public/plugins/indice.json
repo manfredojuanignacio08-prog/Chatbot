@@ -18,5 +18,11 @@
     {"id":"presentaciones","nombre":"Presentaciones","descripcion":"Arma el guion de una presentación: una idea por diapositiva, qué mostrar en cada una y qué decir al pasarla.","categoria":"trabajo","icono":"presentacion","claves":["una presentacion","diapositiva","powerpoint","un pitch","canva","slides"],"palabras":["presentacion","exponer","exposicion","oral","diapositivas","guion","publico","charla"]},
     {"id":"plan","nombre":"Modo plan","descripcion":"Te muestra los pasos antes de hacer una tarea y espera tu visto bueno para empezar.","categoria":"trabajo","icono":"plan","claves":["armame un plan","un plan para","haceme un plan","organizame","como me organizo","plan de estudio"],"palabras":["plan","organiz","pasos","cronograma","proyecto","planear","planific","semanas","evento"]}
   ],
-  "terceros": []
+  "terceros": [
+    {"nombre":"Diseño de interfaces y textos","descripcion":"7 de Anthropic: critican una pantalla, escriben los textos de botones y errores, y revisan la accesibilidad. En inglés.","url":"https://github.com/anthropics/knowledge-work-plugins/tree/main/design"},
+    {"nombre":"Ingeniería de software","descripcion":"10 de Anthropic: depurar, revisar código, decidir la arquitectura, planear pruebas y documentar. En inglés.","url":"https://github.com/anthropics/knowledge-work-plugins/tree/main/engineering"},
+    {"nombre":"Servidores y bases de datos","descripcion":"13 de sheitabrk: consultas, seguridad, errores, permisos y rendimiento, con criterio de quien ya tuvo que arreglarlo. En inglés.","url":"https://github.com/sheitabrk/backend-design/tree/main/skills"},
+    {"nombre":"Animaciones y detalles de interfaz","descripcion":"23 de Emil Kowalski: cuándo animar, con qué curva y cuánto tiempo, y cómo pulir una pantalla. 10 son largos y se cortan. En inglés.","url":"https://github.com/emilkowalski/skills/tree/main/skills"},
+    {"nombre":"Pensar y enseñar mejor","descripcion":"7 de Matt Pocock: te hace preguntas hasta aclarar una idea, te enseña un tema y arma cuestionarios. En inglés.","url":"https://github.com/mattpocock/skills/tree/main/skills/productivity"}
+  ]
 }

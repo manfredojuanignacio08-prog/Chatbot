@@ -625,6 +625,7 @@ a.boton{text-decoration:none}
 .lista-terceros{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:10px}
 .lista-terceros li{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .lista-terceros li>div{flex:1 1 240px;overflow-wrap:anywhere}
+.lista-terceros .enlace{font-size:var(--t-2);font-weight:400;color:var(--texto-2)}
 /* el diálogo: detalle, GitHub y editor */
 .dlg-p{width:min(640px,calc(100vw - 24px));max-width:calc(100vw - 16px);max-height:min(760px,calc(100dvh - 32px));overflow:hidden}
 .dlg-p[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
