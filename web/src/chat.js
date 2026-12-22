@@ -7,6 +7,7 @@ import { leerClaves } from './claves.js';
 import { CATALOGO, PROVEEDORES } from './modelos.js';
 import { ErrorProveedor, pedir } from './proveedores.js';
 import { errorJson } from './respuestas.js';
+import { bloqueDePlugins, revisarPlugins } from './plugins.js';
 
 export const SISTEMA_BASE = 'Sos Quantum, un asistente para tareas de trabajo del día a día: código, ideas, textos y diseño simple. Respondé en español rioplatense, claro y directo, con ejemplos cuando ayuden. Si no sabés algo, decilo. Usá Markdown.';
 
@@ -35,9 +36,9 @@ export function recortar(mensajes, maxCaracteres = 48000) {
   return { mensajes: resto, recortado: true };
 }
 
-function armarSistema(instrucciones) {
-  const extra = (instrucciones ?? '').trim();
-  return extra ? `${SISTEMA_BASE}\n\n${extra}` : SISTEMA_BASE;
+// Las reglas de la casa siempre primero; después las instrucciones del proyecto y los plugins activos.
+function armarSistema(instrucciones, plugins) {
+  return [SISTEMA_BASE, (instrucciones ?? '').trim(), bloqueDePlugins(plugins)].filter(Boolean).join('\n\n');
 }
 
 async function leerPedido(request) {
@@ -48,7 +49,7 @@ async function leerPedido(request) {
     return { error: 'El pedido no es JSON válido.' };
   }
   if (!cuerpo || typeof cuerpo !== 'object' || Array.isArray(cuerpo)) return { error: 'El pedido no es JSON válido.' };
-  const { modelo = 'auto', mensajes, instrucciones } = cuerpo;
+  const { modelo = 'auto', mensajes, instrucciones, plugins } = cuerpo;
   if (typeof modelo !== 'string') return { error: 'Ese modelo no existe.' };
   if (!Array.isArray(mensajes) || mensajes.length === 0) return { error: 'Faltan los mensajes.' };
   if (!mensajes.every((m) => m && ROLES.has(m.rol) && typeof m.texto === 'string')) {
@@ -58,7 +59,9 @@ async function leerPedido(request) {
   if (instrucciones != null && (typeof instrucciones !== 'string' || instrucciones.length > MAX_INSTRUCCIONES)) {
     return { error: 'Las instrucciones del proyecto tienen que ser un texto de hasta 4.000 caracteres.' };
   }
-  return { modelo, mensajes: mensajes.map(({ rol, texto }) => ({ rol, texto })), instrucciones };
+  const errorPlugins = revisarPlugins(plugins);
+  if (errorPlugins) return { error: errorPlugins };
+  return { modelo, mensajes: mensajes.map(({ rol, texto }) => ({ rol, texto })), instrucciones, plugins: plugins ?? [] };
 }
 
 const esPropio = (proveedor) => Object.hasOwn(PROVEEDORES, proveedor) && PROVEEDORES[proveedor].casa === false;
@@ -118,6 +121,9 @@ export async function manejarChat(request, env) {
     const estado = await estadoCupo(db, { dia, quien });
     const texto = pedido.mensajes.at(-1).texto;
     intencion = detectarIntencion(texto);
+    // Con un plugin activo, lo que no es código va a la cadena de razonar: sigue mejor las instrucciones.
+    const porPlugin = pedido.plugins.length > 0 && (intencion === null || intencion === 'charla');
+    if (porPlugin) intencion = 'razonar';
     // Sin cupo de la casa no se gasta una consulta de la casa en clasificar.
     if (intencion === null) {
       intencion = estado.mensaje.usados < estado.mensaje.limite ? await clasificarConIA(texto, env, fetchImpl) : 'charla';
@@ -125,6 +131,7 @@ export async function manejarChat(request, env) {
     ({ cadena, motivo } = armarCadena({
       intencion, clavesPropias: new Set(claves.keys()), pesadosDisponibles: !sinPesados(estado),
     }));
+    if (porPlugin) motivo = 'porque usás un plugin';
   } else {
     const elegido = resolverElegido(pedido.modelo, claves);
     if (elegido.error) return errorJson('entrada', elegido.error, 400);
@@ -137,7 +144,7 @@ export async function manejarChat(request, env) {
   }
 
   const { mensajes, recortado } = recortar(pedido.mensajes);
-  const sistema = armarSistema(pedido.instrucciones);
+  const sistema = armarSistema(pedido.instrucciones, pedido.plugins);
 
   // 2. Se prueba la cadena. El mensaje de la casa se consume una sola vez, antes del primer modelo de la casa.
   let mensajeConsumido = false;
