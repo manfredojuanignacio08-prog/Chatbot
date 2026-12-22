@@ -26,6 +26,13 @@ const propio = (nombre, base, linkClave, desbloquea, recomendado, tope, tipo = '
 // El largo máximo de una respuesta, en tokens. En los modelos que piensan, lo que piensan sale de ahí.
 export const MAX_RESPUESTA = { casa: 2048, propia: 8192 };
 
+// Lo que se le manda a Groq, en letras: las reglas, los plugins y los últimos mensajes, todo junto. Su plan gratis deja
+// 8.000 tokens por minuto y por modelo, contando el largo pedido para la respuesta (console.groq.com/docs/rate-limits):
+// quedan 5.952 para la entrada. En español son unas 4 letras por token y, en lo más apretado que medimos (CSS), 3,08:
+// 18.000 letras son como mucho unos 5.850. Un pedido más grande vuelve siempre con un 413, y así los chats largos
+// terminaban todos en Cloudflare y gastaban en 5 mensajes la parte del día.
+export const MAX_ENTRADA_GROQ = 18000;
+
 export const PROVEEDORES = {
   groq: { nombre: 'Groq', tipo: 'openai', base: 'https://api.groq.com/openai/v1', casa: true, secreto: 'GROQ_API_KEY', tope: NUEVO },
   cloudflare: { nombre: 'Cloudflare Workers AI', tipo: 'workers-ai', casa: true },
@@ -58,8 +65,8 @@ export const PROVEEDORES = {
     'Cientos de modelos con una sola clave', '~openai/gpt-sol-latest', VIEJO),
   nvidia: propio('NVIDIA', 'https://integrate.api.nvidia.com/v1', 'https://build.nvidia.com/meta/llama-3_1-8b-instruct',
     'Modelos abiertos en la nube de NVIDIA', 'nvidia/nemotron-3-super-120b-a12b', VIEJO),
-  // Con una clave gratis, Groq deja 8.000 tokens por minuto contando la entrada y el largo pedido: con 8.192 no
-  // entraría nada.
+  // Una clave gratis tiene el mismo tope de 8.000 tokens por minuto: con 8.192 de respuesta no entraría nada. Una
+  // paga tiene mucho más, y no se sabe cuál es: si no entra, se prueba de nuevo como con la de la casa (chat.js).
   'groq-propia': {
     ...propio('Groq (tu clave)', 'https://api.groq.com/openai/v1', 'https://console.groq.com/keys',
       'Todos los modelos de Groq, sin los topes de la casa', 'openai/gpt-oss-120b', NUEVO),
@@ -118,6 +125,14 @@ export function conRespaldos(pasos) {
   const ultima = pasos.findLastIndex((p) => p.proveedor === 'groq');
   const respaldos = pasos.filter((p) => Object.hasOwn(RESPALDOS, p.id)).map((p) => ({ ...p, ...RESPALDOS[p.id] }));
   return pasos.toSpliced(ultima + 1, 0, ...respaldos);
+}
+
+// Para un mensaje que no entra entero en Groq: antes las de Cloudflare, que lo reciben entero, de la que menos gasta
+// a la que más. Las de Groq quedan para el final, con el mensaje cortado. La clave propia sigue primera.
+export function cloudflarePrimero(pasos, caracteres) {
+  const gasto = (p) => neuronasPara(p.precio ?? CATALOGO.find((m) => m.id === p.id)?.precio, caracteres);
+  const deCloudflare = pasos.filter((p) => p.proveedor === 'cloudflare').sort((a, b) => gasto(a) - gasto(b));
+  return [...pasos.filter((p) => !p.casa), ...deCloudflare, ...pasos.filter((p) => p.proveedor === 'groq')];
 }
 
 // IAs gratis que ya no están. No se pueden pedir: quedan solo para que las respuestas viejas, guardadas

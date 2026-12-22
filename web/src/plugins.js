@@ -105,7 +105,6 @@ class ErrorGitHub extends Error {
   }
 }
 
-// Lee un cuerpo hasta max bytes contados de verdad (no por content-length) y corta la descarga si se pasa.
 // Lee hasta max bytes; si se pasa o lo corta alLeer, es un ErrorGitHub.
 const leer = (respuesta, max, alLeer) => leerHasta(respuesta, max, alLeer)
   .catch((e) => { throw e instanceof ErrorLectura ? new ErrorGitHub(e.tipo) : e; });

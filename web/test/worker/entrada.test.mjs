@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../../src/index.js';
-import { diaUTC, estadoCupo, quienEs, redDe } from '../../src/cupo.js';
+import { redDe } from '../../src/cupo.js';
 import { unirRoles } from '../../src/chat.js';
 import { crearEntorno } from '../ayudas/entorno.mjs';
 
@@ -21,11 +21,6 @@ const chat = (mensajes, extra = {}) => ({ modelo: 'groq:openai/gpt-oss-20b', men
 const de = (rol) => (texto) => ({ rol, texto });
 const u = de('usuario');
 const a = de('asistente');
-const usados = async (env, ip) => {
-  const dia = diaUTC();
-  const pedido = new Request('https://q.test/', { headers: ip ? { 'cf-connecting-ip': ip } : {} });
-  return (await estadoCupo(env.DB, { dia, quien: await quienEs(pedido, env.SAL, dia) })).mensaje.usados;
-};
 const filasDeCupos = async (env) => (await env.DB.prepare('SELECT COUNT(*) AS c FROM cupos').first()).c;
 
 // ---- de quién es ----
@@ -185,13 +180,19 @@ test('de un chat larguísimo se usan los últimos 200 mensajes, y se avisa', asy
 });
 
 test('un último mensaje vacío o solo con espacios responde 400 y no gasta nada', async () => {
-  for (const texto of ['', '   ', '\n\t \u00a0\u2003', `hola${' '.repeat(50_000)}`]) {
+  for (const texto of ['', '   ', '\n\t \u00a0\u2003', `hola${' '.repeat(50_000)}`, '\u200b', ' \u200b\u200d\ufeff ', '\u2060\u00ad', '\u3164', '\u115f\u1160\uffa0', '\u2800', '\ufe0f', '\u0000\u0007', '\u{e0020}']) {
     const { env, llamadas } = entorno();
     const r = await worker.fetch(post(chat([u('antes'), a('sí'), u(texto)])), env, {});
     assert.equal(r.status, 400, JSON.stringify(texto.slice(0, 9)));
     assert.equal((await r.json()).error, 'entrada');
     assert.equal(llamadas.length, 0);
     assert.equal(await filasDeCupos(env), 0);
+  }
+});
+
+test('un mensaje que no es solo invisible pasa: un emoji, un signo o una letra alcanzan', async () => {
+  for (const texto of ['👍', '❤️', '👨‍👩‍👧', '?', '.', 'ñ', '\u200bhola', '好', 'ا']) {
+    assert.equal((await worker.fetch(post(chat([u(texto)])), entorno().env, {})).status, 200, JSON.stringify(texto));
   }
 });
 
@@ -255,9 +256,8 @@ test('lo que recibe cualquier proveedor alterna usuario y asistente, y empieza p
 
 test('el recorte no parte un emoji por la mitad', async () => {
   const { env, llamadas } = entorno();
-  await worker.fetch(post(chat([u(`x${'😀'.repeat(24_100)}a`)])), env, {});
+  await worker.fetch(post({ modelo: 'mistral:m', mensajes: [u(`x${'😀'.repeat(24_100)}a`)] }, { ...JSON_, 'x-quantum-claves': btoa('{"mistral":"k"}') }), env, {});
   const texto = llamadas[0].messages.at(-1).content;
   assert.ok(texto.isWellFormed());
   assert.ok(texto.length <= 48_000 && texto.length > 47_990);
-  assert.equal(await usados(env), 1);
 });

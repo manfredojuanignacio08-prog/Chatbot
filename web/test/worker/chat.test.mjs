@@ -1046,6 +1046,159 @@ test('en Auto, quien usó su parte saltea Cloudflare: responde Groq, y si Groq n
   assert.deepEqual([datos.error, datos.hoy, 'tuParte' in datos], ['capacidad', true, false]);
 });
 
+// ---- lo que recibe cada IA: Groq deja 8.000 tokens por minuto, contando la respuesta ----
+
+// Groq como el de verdad: rechaza lo que no entra en sus 8.000 tokens. 3,05 letras por token es el peor caso medido.
+const groqConTope = (llamadas = [], letrasPorToken = 3.05) => async (url, init) => {
+  const cuerpo = JSON.parse(init.body);
+  const letras = cuerpo.messages.reduce((n, m) => n + m.content.length, 0);
+  llamadas.push({ url, modelo: cuerpo.model, letras, tope: cuerpo.max_completion_tokens, mensajes: cuerpo.messages });
+  if (letras / letrasPorToken + cuerpo.max_completion_tokens > 8000) return new Response('Request too large on tokens per minute (TPM): Limit 8000', { status: 413 });
+  return sse();
+};
+const aiQueGuarda = (vistos) => ({ run: async (modelo, { messages }) => { vistos.push({ modelo, letras: messages.slice(1).reduce((n, m) => n + m.content.length, 0), mensajes: messages }); return new Response(SSE).body; } });
+const chatDe = (largo, ultimo) => {
+  const mensajes = [];
+  for (let i = 0; i < largo / 2000; i++) mensajes.push({ rol: i % 2 ? 'asistente' : 'usuario', texto: `m${i} `.padEnd(2000, 'x') });
+  if (mensajes.at(-1).rol === 'usuario') mensajes.pop();
+  return [...mensajes, { rol: 'usuario', texto: ultimo }];
+};
+
+test('un chat largo llega a los 40 mensajes del día mientras Groq tenga lugar, y no gasta nada de Cloudflare', async () => {
+  for (const largo of [20000, 30000, 48000]) {
+    for (const [intencion, ultimo] of [['razonar', 'analizá esto'], ['charla', 'y qué más?'], ['codigo', 'arreglá este script']]) {
+      const vistos = [];
+      const env = crearEntorno({ fetchSimulado: groqConTope(), ai: aiQueGuarda(vistos) });
+      for (let i = 0; i < 40; i++) {
+        const r = await enviar(env, { modelo: 'auto', mensajes: chatDe(largo, ultimo) });
+        assert.equal(r.status, 200, `${largo} ${intencion} ${i}`);
+        assert.equal(r.headers.get('x-quantum-intencion'), intencion);
+        await r.text();
+      }
+      assert.equal((await enviar(env, { modelo: 'auto', mensajes: chatDe(largo, ultimo) })).status, 429);
+      assert.deepEqual([vistos.length, await neuronasUsadas(env)], [0, 0], `${largo} ${intencion}`);
+    }
+  }
+});
+
+test('x-quantum-recortado dice lo que recibió la IA que respondió, no la que falló', async () => {
+  const mensajes = chatDe(30000, 'y qué más?');
+  const llamadas = [];
+  const enGroq = await enviar(crearEntorno({ fetchSimulado: groqConTope(llamadas) }), { modelo: 'auto', mensajes });
+  assert.equal(enGroq.headers.get('x-quantum-recortado'), '1');
+  await enGroq.text();
+  assert.ok(llamadas[0].letras <= 18000 && llamadas[0].letras > 14000, String(llamadas[0].letras));
+  assert.equal(llamadas[0].mensajes.at(-1).content, 'y qué más?');
+  assert.equal(llamadas[0].mensajes[1].role, 'user');
+  // Groq sin lugar: la que responde está en Cloudflare y recibe el chat entero.
+  const vistos = [];
+  const enCf = await enviar(crearEntorno({ fetchSimulado: simular({ [URL_GROQ]: falla(429) }).fetchSimulado, ai: aiQueGuarda(vistos) }), { modelo: 'auto', mensajes });
+  assert.equal(enCf.headers.get('x-quantum-proveedor'), 'cloudflare');
+  assert.equal(enCf.headers.get('x-quantum-recortado'), null);
+  await enCf.text();
+  assert.equal(vistos[0].letras, mensajes.reduce((n, m) => n + m.texto.length, 0));
+  // Un chat que entra en Groq viaja entero.
+  const corto = await enviar(crearEntorno({ fetchSimulado: groqConTope() }), { modelo: 'auto', mensajes: chatDe(14000, 'y qué más?') });
+  assert.equal(corto.headers.get('x-quantum-recortado'), null);
+  await corto.text();
+});
+
+test('si el último mensaje no entra entero en Groq, Auto va primero a Cloudflare, que lo recibe entero y por la IA que menos gasta', async () => {
+  const largo = { modelo: 'auto', mensajes: [{ rol: 'usuario', texto: `PRINCIPIO ${'palabra '.repeat(3200)}FIN` }] };
+  const llamadas = [];
+  const vistos = [];
+  const env = crearEntorno({ fetchSimulado: groqConTope(llamadas), ai: aiQueGuarda(vistos) });
+  const r = await enviar(env, largo);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-quantum-recortado'), null);
+  assert.equal(r.headers.get('x-quantum-modelo'), `cloudflare:${GLM_CF}`);
+  assert.equal(decodeURIComponent(r.headers.get('x-quantum-motivo')), 'porque tu mensaje es muy largo');
+  await r.text();
+  assert.equal(llamadas.length, 0);
+  assert.match(vistos[0].mensajes[1].content, /^PRINCIPIO .*FIN$/);
+  // Sin su parte de Cloudflare queda Groq: responde con el final del mensaje y lo dice.
+  const { dia, quien } = await identidad(env);
+  await reservarNeuronas(env.DB, { dia, quien, neuronas: 1500 - await neuronasUsadas(env) });
+  const cortado = await enviar(env, largo);
+  assert.equal(cortado.status, 200);
+  assert.equal(cortado.headers.get('x-quantum-proveedor'), 'groq');
+  assert.equal(cortado.headers.get('x-quantum-recortado'), '1');
+  await cortado.text();
+  assert.match(llamadas[0].mensajes.at(-1).content, /FIN$/);
+});
+
+test('elegida a mano con un mensaje que no entra en Groq: GPT-OSS responde entero desde Cloudflare; Qwen, que está solo en Groq, recibe el final y se avisa', async () => {
+  const mensajes = [{ rol: 'usuario', texto: 'p'.repeat(30000) }];
+  const llamadas = [];
+  const vistos = [];
+  const env = crearEntorno({ fetchSimulado: groqConTope(llamadas), ai: aiQueGuarda(vistos) });
+  const oss = await enviar(env, { modelo: `groq:${GPT120}`, mensajes });
+  assert.deepEqual([oss.headers.get('x-quantum-proveedor'), oss.headers.get('x-quantum-recortado'), llamadas.length, vistos[0].letras], ['cloudflare', null, 0, 30000]);
+  assert.equal(decodeURIComponent(oss.headers.get('x-quantum-motivo')), 'elegido a mano');
+  await oss.text();
+  const qwen = await enviar(env, { modelo: `groq:${QWEN}`, mensajes });
+  assert.deepEqual([qwen.status, qwen.headers.get('x-quantum-proveedor'), qwen.headers.get('x-quantum-recortado')], [200, 'groq', '1']);
+  await qwen.text();
+});
+
+test('con plugins que casi llenan Groq, se prueba primero Cloudflare y las instrucciones nunca se cortan', async () => {
+  const plugins = [{ nombre: 'A', instrucciones: 'a'.repeat(12000) }, { nombre: 'B', instrucciones: 'b'.repeat(12000) }];
+  const llamadas = [];
+  const vistos = [];
+  const env = crearEntorno({ fetchSimulado: groqConTope(llamadas), ai: aiQueGuarda(vistos) });
+  const r = await enviar(env, { modelo: 'auto', plugins, mensajes: [{ rol: 'usuario', texto: 'hola' }] });
+  assert.deepEqual([r.status, r.headers.get('x-quantum-proveedor'), llamadas.length], [200, 'cloudflare', 0]);
+  assert.equal(decodeURIComponent(r.headers.get('x-quantum-motivo')), 'porque usás un plugin', 'lo largo no es el mensaje');
+  await r.text();
+  assert.ok(vistos[0].mensajes[0].content.includes('a'.repeat(12000)) && vistos[0].mensajes[0].content.includes('b'.repeat(12000)));
+  const uno = await enviar(env, { modelo: 'auto', plugins: plugins.slice(0, 1), mensajes: chatDe(20000, 'seguí') });
+  assert.deepEqual([uno.headers.get('x-quantum-proveedor'), uno.headers.get('x-quantum-recortado')], ['groq', '1']);
+  await uno.text();
+  assert.ok(llamadas[0].letras <= 18000);
+  assert.ok(llamadas[0].mensajes[0].content.includes('a'.repeat(12000)));
+});
+
+test('la clave propia de Groq prueba con el chat entero y, si es gratis y no entra, una vez más con lo que entra', async () => {
+  const conClave = { 'x-quantum-claves': claves({ 'groq-propia': CLAVE_PROPIA }) };
+  const pedir = async (mensajes, fetchSimulado) => enviar(crearEntorno({ fetchSimulado }), { modelo: `groq-propia:${GPT120}`, mensajes }, conClave);
+  const gratis = [];
+  const r = await pedir(chatDe(30000, 'seguí'), groqConTope(gratis));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-quantum-recortado'), '1');
+  await r.text();
+  assert.deepEqual(gratis.map((l) => l.tope), [4096, 2048]);
+  assert.ok(gratis[0].letras > 28000 && gratis[1].letras <= 18000);
+  // Con un plan pago entra a la primera, entero.
+  const pago = [];
+  const p = await pedir(chatDe(30000, 'seguí'), async (url, init) => { pago.push(JSON.parse(init.body)); return sse(); });
+  assert.deepEqual([p.status, p.headers.get('x-quantum-recortado'), pago.length], [200, null, 1]);
+  await p.text();
+  // Si tampoco entra así, se dice y no se insiste.
+  let veces = 0;
+  const no = await pedir(chatDe(30000, 'seguí'), async () => { veces += 1; return new Response('Request too large, tokens per minute (TPM)', { status: 413 }); });
+  assert.deepEqual([no.status, (await no.json()).motivo, veces], [502, 'limite', 2]);
+});
+
+test('las otras claves propias reciben hasta 48.000 caracteres', async () => {
+  const { llamadas, fetchSimulado } = simular({ [URL_OPENAI]: sse });
+  const r = await enviar(crearEntorno({ fetchSimulado }), { modelo: 'openai:x', mensajes: chatDe(46000, 'seguí') }, { 'x-quantum-claves': claves({ openai: CLAVE_PROPIA }) });
+  assert.equal(r.headers.get('x-quantum-recortado'), null);
+  await r.text();
+  assert.ok(llamadas[0].cuerpo.messages.slice(1).reduce((n, m) => n + m.content.length, 0) > 44000);
+});
+
+test('recortar: del mensaje de la persona que no entra queda el final, para que una pregunta sobre un texto pegado tenga con qué', () => {
+  const u = (texto) => ({ rol: 'usuario', texto });
+  const a = (texto) => ({ rol: 'asistente', texto });
+  const r = recortar([u(`INICIO${'d'.repeat(9000)}FINAL`), a('listo'), u('y el punto 3?')], 5000);
+  assert.equal(r.recortado, true);
+  assert.deepEqual(r.mensajes.slice(1), [a('listo'), u('y el punto 3?')]);
+  assert.match(r.mensajes[0].texto, /^d+FINAL$/);
+  assert.equal(r.mensajes.reduce((n, m) => n + m.texto.length, 0), 5000);
+  // Si el que no entra es del asistente, sale entero.
+  assert.deepEqual(recortar([u('a'), a('b'.repeat(9000)), u('c')], 5000).mensajes, [u('c')]);
+});
+
 // ---- si falla la base ----
 
 // Hace fallar las primeras `veces` sentencias que coincidan.
@@ -1216,14 +1369,16 @@ test('el escape de <plugin> cubre los invisibles, los signos en el medio y las l
 });
 
 test('los plugins cuentan dentro de los 48.000 caracteres: salen mensajes viejos, nunca el último', async () => {
-  const { llamadas, fetchSimulado } = simular({ [URL_GROQ]: sse });
+  const { llamadas, fetchSimulado } = simular({ [URL_DEEPSEEK]: sse });
   const env = crearEntorno({ fetchSimulado });
+  const modelo = 'deepseek:x'; // una clave propia: Groq tiene su propio tope, más chico
+  const conClave = { 'x-quantum-claves': claves({ deepseek: CLAVE_PROPIA }) };
   const par = (i) => [{ rol: 'usuario', texto: `u${i} `.padEnd(5000, 'x') }, { rol: 'asistente', texto: `a${i} `.padEnd(5000, 'y') }];
   const mensajes = [...par(1), ...par(2), ...par(3), ...par(4), { rol: 'usuario', texto: 'la última' }];
   const plugins = [{ nombre: 'P', instrucciones: 'p'.repeat(12000) }, { nombre: 'Q', instrucciones: 'q'.repeat(12000) }];
-  const sin = await enviar(env, conPlugins([], { mensajes }));
+  const sin = await enviar(env, conPlugins([], { mensajes, modelo }), conClave);
   assert.equal(sin.headers.get('x-quantum-recortado'), null, 'sin plugins entran todos');
-  const con = await enviar(env, conPlugins(plugins, { mensajes }));
+  const con = await enviar(env, conPlugins(plugins, { mensajes, modelo }), conClave);
   assert.equal(con.headers.get('x-quantum-recortado'), '1');
   const van = llamadas[1].cuerpo.messages;
   const total = van.slice(1).reduce((n, m) => n + m.content.length, 0);
@@ -1233,7 +1388,7 @@ test('los plugins cuentan dentro de los 48.000 caracteres: salen mensajes viejos
 
   // Un último mensaje largo viaja entero aunque los plugins ocupen la mitad: por ellos no se corta.
   const largo = 'z'.repeat(40000);
-  const r = await enviar(env, conPlugins(plugins, { mensajes: [...par(1), { rol: 'usuario', texto: largo }] }));
+  const r = await enviar(env, conPlugins(plugins, { mensajes: [...par(1), { rol: 'usuario', texto: largo }], modelo }), conClave);
   assert.equal(r.status, 200);
   assert.deepEqual(llamadas[2].cuerpo.messages.slice(1).map((m) => m.content), [largo]);
 });

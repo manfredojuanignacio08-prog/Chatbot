@@ -5,7 +5,7 @@ import {
 } from './cupo.js';
 import { leerClaves } from './claves.js';
 import { ErrorLectura, leerJson } from './entrada.js';
-import { CATALOGO, conRespaldos, MAX_RESPUESTA, neuronasPara, PROVEEDORES } from './modelos.js';
+import { CATALOGO, cloudflarePrimero, conRespaldos, MAX_ENTRADA_GROQ, MAX_RESPUESTA, neuronasPara, PROVEEDORES } from './modelos.js';
 import { ErrorProveedor, pedir } from './proveedores.js';
 import { errorJson } from './respuestas.js';
 import { bloqueDePlugins, revisarPlugins } from './plugins.js';
@@ -13,9 +13,11 @@ import { bloqueDePlugins, revisarPlugins } from './plugins.js';
 export const SISTEMA_BASE = 'Sos Quantum, un asistente para tareas de trabajo del día a día: código, ideas, textos y diseño simple. Respondé en español rioplatense, claro y directo, con ejemplos cuando ayuden. Si no sabés algo, decilo. Usá Markdown.';
 
 const MAX_INSTRUCCIONES = 4000;
+const MIN_COLA = 500; // menos que eso de un mensaje cortado no ayuda
 const MAX_CUERPO = 1024 * 1024; // bytes: lo más grande que manda la app no llega a la mitad
 const MAX_MENSAJES = 200;
-const MAX_CARACTERES = 48000; // de mensajes, para la IA
+const MAX_CARACTERES = 48000; // de mensajes, para Cloudflare y las claves propias (Groq: MAX_ENTRADA_GROQ)
+const MIN_CARACTERES = 2000; // de mensajes, aunque los plugins casi llenen Groq
 const MAX_ID_MODELO = 200;
 const ROLES = new Set(['usuario', 'asistente']);
 // Claves y nombres de modelos propios: ASCII visible, para que nunca rompan un encabezado.
@@ -28,12 +30,15 @@ function finalDe(texto, max) {
   return /^[\udc00-\udfff]/.test(final) ? final.slice(1) : final;
 }
 
+// Un texto que no muestra nada: espacios, controles y letras invisibles.
+const enBlanco = (texto) => /^[\s\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]*$/u.test(texto);
+
 // Varios proveedores exigen que usuario y asistente se turnen, que empiece el usuario y que nada venga vacío.
 // Al reintentar o cortar quedan dos preguntas seguidas: se juntan, no se pierde ninguna.
 export function unirRoles(mensajes) {
   const unidos = [];
   for (const { rol, texto } of mensajes) {
-    if (!texto.trim() || (!unidos.length && rol !== 'usuario')) continue;
+    if (enBlanco(texto) || (!unidos.length && rol !== 'usuario')) continue;
     const anterior = unidos.at(-1);
     if (anterior?.rol === rol) anterior.texto += `\n\n${texto}`;
     else unidos.push({ rol, texto });
@@ -42,6 +47,7 @@ export function unirRoles(mensajes) {
 }
 
 // Saca los mensajes más viejos hasta entrar; el último (del usuario) nunca sale: si solo él no entra, se corta por el principio.
+// De un mensaje largo de la persona que no entra queda el final, si hay lugar: suele ser el texto del que se habla.
 // reservado: lo que ocupan los plugins, que cuenta dentro del tope. Por ellos salen mensajes viejos, pero
 // el último no se corta: solo lo hace el tope entero.
 export function recortar(mensajes, maxCaracteres = MAX_CARACTERES, reservado = 0) {
@@ -52,6 +58,11 @@ export function recortar(mensajes, maxCaracteres = MAX_CARACTERES, reservado = 0
   const ultimo = mensajes.length - 1;
   let desde = 0;
   while (desde < ultimo && total > lugar) total -= largo(mensajes[desde++]);
+  const libre = lugar - total;
+  const afuera = mensajes[desde - 1];
+  if (afuera?.rol === 'usuario' && libre >= MIN_COLA) {
+    return { mensajes: [{ ...afuera, texto: finalDe(afuera.texto, libre) }, ...mensajes.slice(desde)], recortado: true };
+  }
   // Anthropic exige que la conversación empiece por el usuario.
   while (desde < ultimo && mensajes[desde].rol !== 'usuario') desde++;
   const resto = mensajes.slice(desde);
@@ -92,7 +103,7 @@ async function leerPedido(request) {
   if (errorPlugins) return { error: errorPlugins };
   // Lo que la persona acaba de pedir, sin lo que no va a llegar a la IA: con esto se decide la intención.
   const ultimo = finalDe(mensajes.at(-1).texto, MAX_CARACTERES);
-  if (!ultimo.trim()) return { error: 'Escribí un mensaje.' };
+  if (enBlanco(ultimo)) return { error: 'Escribí un mensaje.' };
   return {
     modelo,
     mensajes: unirRoles(mensajes.map(({ rol, texto }) => ({ rol, texto }))),
@@ -269,10 +280,17 @@ async function responder(request, env) {
   }
   cadena = conRespaldos(cadena);
 
+  // Lo que recibe cada IA: casi todas, el chat entero hasta MAX_CARACTERES; las de Groq, lo que entra ahí.
   const bloquePlugins = bloqueDePlugins(pedido.plugins);
-  const { mensajes, recortado } = recortar(pedido.mensajes, undefined, bloquePlugins.length);
   const sistema = armarSistema(pedido.instrucciones, bloquePlugins);
-  const caracteres = mensajes.reduce((n, m) => n + m.texto.length, sistema.length);
+  const entero = recortar(pedido.mensajes, undefined, bloquePlugins.length);
+  const caracteres = entero.mensajes.reduce((n, m) => n + m.texto.length, sistema.length);
+  const lugarEnGroq = MAX_ENTRADA_GROQ - sistema.length;
+  const paraGroq = () => recortar(pedido.mensajes, Math.max(lugarEnGroq, MIN_CARACTERES));
+  if (pedido.ultimo.length > lugarEnGroq) {
+    cadena = cloudflarePrimero(cadena, caracteres);
+    if (pedido.modelo === 'auto' && cadena[0].casa && pedido.ultimo.length > lugarEnGroq + bloquePlugins.length) motivo = 'porque tu mensaje es muy largo';
+  }
 
   // 2. Se prueba la cadena: la clave propia, si va, siempre es la primera. El mensaje y el intento de la casa se
   // consumen una sola vez, el mensaje antes de reservar y el intento justo antes de llamar a la primera.
@@ -326,17 +344,19 @@ async function responder(request, env) {
     }
 
     try {
-      const respuesta = await pedir({
-        proveedor: paso.proveedor,
-        clave: claveDe(paso, claves, env),
-        modelo: paso.modelo,
-        sistema,
-        mensajes,
-        maxTokens: topeDe(paso),
-        signal,
-        env,
-        fetchImpl,
+      const mandar = ({ mensajes }, maxTokens) => pedir({
+        proveedor: paso.proveedor, clave: claveDe(paso, claves, env), modelo: paso.modelo, sistema, mensajes, maxTokens, signal, env, fetchImpl,
       });
+      let envio = paso.proveedor === 'groq' ? paraGroq() : entero;
+      let respuesta;
+      try {
+        respuesta = await mandar(envio, topeDe(paso));
+      } catch (e) {
+        // Una clave gratis de Groq tiene los mismos topes que la de la casa.
+        if (paso.proveedor !== 'groq-propia' || e.estado !== 413 || signal.aborted) throw e;
+        envio = paraGroq();
+        respuesta = await mandar(envio, MAX_RESPUESTA.casa);
+      }
       if (signal.aborted) { // contestó justo cuando la persona se iba: no lo va a ver
         await respuesta.body?.cancel().catch(() => {});
         throw new Error('cortado');
@@ -351,7 +371,7 @@ async function responder(request, env) {
       if (paso.casa) encabezados['x-quantum-proveedor'] = paso.proveedor; // dónde anduvo: puede ser el respaldo
       if (intencion) encabezados['x-quantum-intencion'] = intencion;
       if (propiaFallo) encabezados['x-quantum-propia-fallo'] = propiaFallo;
-      if (recortado || pedido.faltan) encabezados['x-quantum-recortado'] = '1';
+      if (envio.recortado || pedido.faltan) encabezados['x-quantum-recortado'] = '1';
       return new Response(respuesta.body, { status: 200, headers: encabezados });
     } catch (e) {
       // Si la persona se va con Cloudflare ya trabajando, lo que gastó no vuelve: si no, mandar y Detener chats largos
