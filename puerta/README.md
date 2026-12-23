@@ -10,3 +10,5 @@ Se publica una sola vez, desde esta carpeta y con el Worker `quantum` ya publica
 npx wrangler@4.172.1 pages project create quantum-probalo --production-branch main
 npx wrangler@4.172.1 pages deploy --branch main
 ```
+
+El `package.json` está para que Wrangler reconozca esta carpeta como el proyecto. Sin él, arma su carpeta de trabajo en la del usuario, busca ahí la sesión de Cloudflare y dice que falta un token.
